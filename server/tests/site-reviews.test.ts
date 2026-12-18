@@ -32,6 +32,18 @@ describe("site reviews", () => {
     expect(Object.keys(list.body[0]).sort()).toEqual(["createdAt", "id", "rating", "text", "userName", "userPhotoUrl"]);
   });
 
+  it("GET /site-reviews/mine returns only the caller's reviews and requires auth", async () => {
+    const p = await makePatient(db);
+    const q = await makePatient(db);
+    const mine = await post(p.user.firebaseUid, { rating: 5, text: "Mine review" });
+    await post(q.user.firebaseUid, { rating: 2, text: "Other review" });
+    const res = await request(app).get("/api/site-reviews/mine").set(auth(p.user.firebaseUid));
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: { id: string }) => r.id)).toEqual([mine.body.id]);
+    expect(Object.keys(res.body[0]).sort()).toEqual(["createdAt", "id", "rating", "text", "userName", "userPhotoUrl"]);
+    expect((await request(app).get("/api/site-reviews/mine")).status).toBe(401);
+  });
+
   it("returns at most 50", async () => {
     const p = await makePatient(db);
     await db.insert(siteReviews).values(Array.from({ length: 55 }, (_, i) => ({ userId: p.user.id, rating: 4, text: `review ${i}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)) })));

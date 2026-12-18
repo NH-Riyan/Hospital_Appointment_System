@@ -2,7 +2,7 @@ import React, { useContext, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
 import useMe from "../Hooks/useMe";
-import { FaHospital, FaSignOutAlt, FaUser, FaFlask, FaHistory, FaUserMd, FaFileMedical, FaClipboardList, FaCalendarCheck } from "react-icons/fa";
+import { FaHospital, FaSignOutAlt, FaUser, FaUsers, FaFlask, FaHistory, FaUserMd, FaFileMedical, FaClipboardList, FaCalendarCheck, FaBuilding, FaUpload } from "react-icons/fa";
 
 const Navbar = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -11,7 +11,7 @@ const Navbar = () => {
   const { me, isLoading: meLoading } = useMe();
   const role = me?.role;
   const links = meLoading ? [] : role === "admin" ? [
-    ["/", "Overview", <FaHospital />], ["/docList", "Doctors", <FaUserMd />], ["/reports", "Reports", <FaFileMedical />], ["/admin/report-history", "Report history", <FaHistory />],
+    ["/", "Overview", <FaHospital />], ["/docList", "Doctors", <FaUserMd />], ["/reports", "Reports", <FaFileMedical />], ["/admin/report-history", "Report history", <FaHistory />], ["/admin/direct-upload", "Direct upload", <FaUpload />], ["/admin/users", "Users", <FaUsers />], ["/admin/departments", "Departments", <FaBuilding />],
   ] : role === "doctor" ? [
     ["/", "Today", <FaHospital />], ["/appointments", "Appointments", <FaCalendarCheck />], ["/dashboard/myhistory", "Visit history", <FaHistory />],
   ] : [

@@ -30,9 +30,6 @@ const buildRows = (schedules = []) => {
   });
 };
 
-const inputCls =
-  "w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-400";
-
 const DoctorScheduleEditor = ({ schedules }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
@@ -90,112 +87,125 @@ const DoctorScheduleEditor = ({ schedules }) => {
   const enabledCount = rows.filter((r) => r.enabled).length;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white/80 p-6 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+    <section className="app-surface p-5 sm:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-lg font-bold text-slate-800">Weekly Schedule</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h3 className="app-section-title">Weekly schedule</h3>
+          <p className="text-xs text-muted mt-0.5">
             Toggle the days you see patients ({enabledCount} active day
             {enabledCount === 1 ? "" : "s"}). Disabled days are not saved.
           </p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
-        <div className="space-y-2.5">
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div className="divide-y divide-line border-t border-b border-line">
           {rows.map((row) => {
             const disabled = !row.enabled || saveMutation.isPending;
             const err = rowErrors[row.weekday];
+            const dayId = `schedule-day-${row.weekday}`;
+            const startId = `schedule-start-${row.weekday}`;
+            const endId = `schedule-end-${row.weekday}`;
+            const maxId = `schedule-max-${row.weekday}`;
+            const avgId = `schedule-avg-${row.weekday}`;
+
             return (
-              <div
-                key={row.weekday}
-                className={`rounded-xl border p-3.5 transition ${
-                  row.enabled
-                    ? "border-teal-200 bg-teal-50/30"
-                    : "border-slate-200 bg-slate-50/70"
-                }`}
-              >
+              <div key={row.weekday} className="py-3.5">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                  <label className="md:col-span-3 flex items-center gap-3 cursor-pointer py-2">
+                  <div className="md:col-span-3 flex items-center gap-3 py-2">
                     <input
+                      id={dayId}
                       type="checkbox"
-                      className="toggle toggle-sm toggle-primary"
+                      className="h-4 w-4 rounded cursor-pointer"
                       checked={row.enabled}
                       disabled={saveMutation.isPending}
                       onChange={(e) =>
                         updateRow(row.weekday, { enabled: e.target.checked })
                       }
                     />
-                    <span
-                      className={`text-sm font-semibold ${
-                        row.enabled ? "text-slate-800" : "text-slate-400"
+                    <label
+                      htmlFor={dayId}
+                      className={`text-sm font-semibold cursor-pointer ${
+                        row.enabled ? "text-ink" : "text-muted"
                       }`}
                     >
                       {WEEKDAYS[row.weekday]}
-                    </span>
-                  </label>
+                    </label>
+                  </div>
 
-                  <label className="md:col-span-2 grid gap-1 text-xs font-medium text-slate-600">
-                    Start time
+                  <div className="md:col-span-2 app-field">
+                    <label htmlFor={startId} className="app-label text-xs">
+                      Start time
+                    </label>
                     <input
+                      id={startId}
                       type="time"
-                      className={inputCls}
+                      className="app-input text-sm"
                       value={row.startTime}
                       disabled={disabled}
                       onChange={(e) =>
                         updateRow(row.weekday, { startTime: e.target.value })
                       }
                     />
-                  </label>
+                  </div>
 
-                  <label className="md:col-span-2 grid gap-1 text-xs font-medium text-slate-600">
-                    End time
+                  <div className="md:col-span-2 app-field">
+                    <label htmlFor={endId} className="app-label text-xs">
+                      End time
+                    </label>
                     <input
+                      id={endId}
                       type="time"
-                      className={inputCls}
+                      className="app-input text-sm"
                       value={row.endTime}
                       disabled={disabled}
                       onChange={(e) =>
                         updateRow(row.weekday, { endTime: e.target.value })
                       }
                     />
-                  </label>
+                  </div>
 
-                  <label className="md:col-span-2 grid gap-1 text-xs font-medium text-slate-600">
-                    Max patients
+                  <div className="md:col-span-2 app-field">
+                    <label htmlFor={maxId} className="app-label text-xs">
+                      Max patients
+                    </label>
                     <input
+                      id={maxId}
                       type="number"
                       min={1}
                       max={200}
                       step={1}
-                      className={inputCls}
+                      className="app-input text-sm"
                       value={row.maxPatients}
                       disabled={disabled}
                       onChange={(e) =>
                         updateRow(row.weekday, { maxPatients: e.target.value })
                       }
                     />
-                  </label>
+                  </div>
 
-                  <label className="md:col-span-3 grid gap-1 text-xs font-medium text-slate-600">
-                    Avg. minutes / patient
+                  <div className="md:col-span-3 app-field">
+                    <label htmlFor={avgId} className="app-label text-xs">
+                      Avg. minutes / patient
+                    </label>
                     <input
+                      id={avgId}
                       type="number"
                       min={1}
                       max={120}
                       step={1}
-                      className={inputCls}
+                      className="app-input text-sm"
                       value={row.avgMinutes}
                       disabled={disabled}
                       onChange={(e) =>
                         updateRow(row.weekday, { avgMinutes: e.target.value })
                       }
                     />
-                  </label>
+                  </div>
                 </div>
 
                 {err && (
-                  <p role="alert" className="text-xs text-red-600 mt-2">
+                  <p role="alert" className="app-error-text mt-2">
                     {err}
                   </p>
                 )}
@@ -205,23 +215,23 @@ const DoctorScheduleEditor = ({ schedules }) => {
         </div>
 
         {saveError && (
-          <p role="alert" className="text-sm text-red-700">
+          <div role="alert" className="app-notice app-notice-danger">
             {saveError}
-          </p>
+          </div>
         )}
         {savedMsg && (
-          <p role="status" className="text-sm text-emerald-700">
+          <div role="status" className="app-notice app-notice-success">
             {savedMsg}
-          </p>
+          </div>
         )}
 
-        <div className="flex justify-end pt-2">
+        <div className="flex justify-end pt-1">
           <button
             type="submit"
             disabled={saveMutation.isPending}
-            className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-indigo-500 via-blue-500 to-teal-500 hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="app-action"
           >
-            {saveMutation.isPending ? "Saving schedule…" : "Save Schedule"}
+            {saveMutation.isPending ? "Saving schedule…" : "Save schedule"}
           </button>
         </div>
       </form>

@@ -62,7 +62,7 @@ const DoctorAppointmentActions = ({ appointment, role }) => {
         type="button"
         onClick={handleComplete}
         disabled={complete.isPending}
-        className="px-8 py-5 bg-gradient-to-r from-teal-600 to-emerald-600 text-white text-sm font-semibold rounded-xl hover:from-teal-700 hover:to-emerald-700 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        className="app-action"
       >
         {complete.isPending ? "Completing…" : "Mark completed"}
       </button>

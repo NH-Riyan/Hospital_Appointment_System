@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
+import { StatusBadge } from "../UI";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 import { ACCEPT_ATTR, validateRecordFile } from "../../utils/records";
 import { MAX_DOCUMENTS } from "./doctorProfileUtils";
@@ -12,9 +13,6 @@ const MIME_LABEL = {
   "image/jpeg": "JPEG",
   "image/png": "PNG",
 };
-
-const inputCls =
-  "w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-700 focus:ring-2 focus:ring-teal-400 outline-none";
 
 const DoctorDocumentsSection = ({ documents = [] }) => {
   const axiosSecure = useAxiosSecure();
@@ -107,32 +105,35 @@ const DoctorDocumentsSection = ({ documents = [] }) => {
   const atLimit = documents.length >= MAX_DOCUMENTS;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white/80 p-6 shadow-sm space-y-5">
+    <section className="app-surface p-5 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-lg font-bold text-slate-800">
-            Certificates &amp; Documents
+          <h3 className="app-section-title">
+            Certificates &amp; documents
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-muted mt-0.5">
             Upload your medical degree, BMDC certificate, or supporting credentials (PDF, JPEG, PNG; max 10 MB; up to {MAX_DOCUMENTS} files).
           </p>
         </div>
-        <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+        <StatusBadge tone="neutral">
           {documents.length} / {MAX_DOCUMENTS}
-        </span>
+        </StatusBadge>
       </div>
 
       <form
         onSubmit={handleUpload}
-        className="grid gap-4 sm:grid-cols-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+        className="grid gap-4 sm:grid-cols-2 border-t border-line pt-4"
         noValidate
       >
-        <label className="grid gap-1 text-sm font-medium text-slate-700">
-          Document label
+        <div className="app-field">
+          <label htmlFor="doc-upload-label" className="app-label">
+            Document label
+          </label>
           <input
+            id="doc-upload-label"
             type="text"
             maxLength={120}
-            className={inputCls}
+            className="app-input"
             placeholder="e.g. BMDC Certificate"
             value={label}
             disabled={uploadMutation.isPending || atLimit}
@@ -141,66 +142,69 @@ const DoctorDocumentsSection = ({ documents = [] }) => {
               setUploadError("");
             }}
           />
-        </label>
+        </div>
 
-        <label className="grid gap-1 text-sm font-medium text-slate-700">
-          File (PDF, JPEG, PNG &middot; max 10 MB)
+        <div className="app-field">
+          <label htmlFor="doc-upload-file" className="app-label">
+            File (PDF, JPEG, PNG &middot; max 10 MB)
+          </label>
           <input
+            id="doc-upload-file"
             ref={fileRef}
             type="file"
             accept={ACCEPT_ATTR}
-            className={inputCls}
+            className="app-input"
             disabled={uploadMutation.isPending || atLimit}
             onChange={(e) => {
               setFile(e.target.files?.[0] || null);
               setUploadError("");
             }}
           />
-        </label>
+        </div>
 
         {uploadError && (
-          <p role="alert" className="sm:col-span-2 text-sm text-red-700">
+          <div role="alert" className="sm:col-span-2 app-notice app-notice-danger">
             {uploadError}
-          </p>
+          </div>
         )}
 
         <div className="sm:col-span-2 flex justify-end">
           <button
             type="submit"
             disabled={uploadMutation.isPending || atLimit}
-            className="px-5 py-2 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="app-action"
           >
-            {uploadMutation.isPending ? "Uploading…" : "Upload Document"}
+            {uploadMutation.isPending ? "Uploading…" : "Upload document"}
           </button>
         </div>
       </form>
 
       {documents.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+        <div className="border-t border-line pt-5 text-center text-sm text-muted">
           No certificates or documents uploaded yet. Upload at least one document before submitting for review.
         </div>
       ) : (
-        <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+        <ul className="divide-y divide-line border-t border-line">
           {documents.map((doc) => {
             const isDeleting = deleteMutation.isPending && deletingId === doc.id;
             return (
               <li
                 key={doc.id}
-                className="flex items-center justify-between gap-3 px-4 py-3"
+                className="flex items-center justify-between gap-3 py-3 first:pt-4 last:pb-0"
               >
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-800 break-words">
+                <div className="min-w-0 flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold text-ink break-words">
                     {doc.label}
                   </p>
-                  <span className="inline-block mt-0.5 text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                  <StatusBadge tone="neutral">
                     {MIME_LABEL[doc.mimeType] || doc.mimeType}
-                  </span>
+                  </StatusBadge>
                 </div>
                 <button
                   type="button"
                   onClick={() => confirmDelete(doc)}
                   disabled={deleteMutation.isPending}
-                  className="px-3 py-1.5 rounded-lg border border-red-200 text-xs font-semibold text-red-600 hover:bg-red-600 hover:text-white transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                  className="app-action app-action-danger app-action-sm shrink-0"
                 >
                   {isDeleting ? "Deleting…" : "Delete"}
                 </button>

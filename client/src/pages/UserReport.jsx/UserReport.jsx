@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { FaFilePdf, FaClock, FaCheckCircle, FaFlask, FaCalendarAlt, FaTimesCircle } from "react-icons/fa";
+import { FaFilePdf, FaClock, FaCheckCircle, FaTimesCircle } from "react-icons/fa";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { EmptyState, ErrorState, LoadingState, StatusBadge } from "../../component/UI";
+import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../../component/UI";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import { formatTaka } from "../../utils/dhakaDate";
 
 const TABS = [
-  ["pending", "Pending", <FaClock key="p" className="text-xs" />],
-  ["completed", "Completed", <FaCheckCircle key="c" className="text-xs" />],
-  ["cancelled", "Cancelled", <FaTimesCircle key="x" className="text-xs" />],
+  ["pending", "Pending", <FaClock key="p" className="w-3.5 h-3.5" />],
+  ["completed", "Completed", <FaCheckCircle key="c" className="w-3.5 h-3.5" />],
+  ["cancelled", "Cancelled", <FaTimesCircle key="x" className="w-3.5 h-3.5" />],
 ];
 const TONE = { pending: "warning", completed: "success", cancelled: "danger" };
 
@@ -27,37 +27,58 @@ const UserReport = () => {
   const counts = Object.fromEntries(TABS.map(([v]) => [v, orders.filter((o) => o.status === v).length]));
   const list = orders.filter((o) => o.status === activeTab);
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-600 via-white to-teal-600 p-6 md:p-10">
-      <div className="max-w-5xl mx-auto">
-        <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-900 flex items-center gap-3">
-              <FaFlask className="text-sky-600" />
-              My lab orders
-            </h1>
-            <p className="text-slate-500 mt-2">Track your lab tests and open reports once they are ready.</p>
-          </div>
-          <Link to="/tests" className="app-action">Order lab tests</Link>
-        </div>
+  const renderAction = (order, fullWidth = false) => {
+    if (order.status === "completed" && order.reportRecordId) {
+      return (
+        <OpenRecordButton
+          recordId={order.reportRecordId}
+          className={`app-action app-action-secondary app-action-sm${fullWidth ? " w-full" : ""}`}
+        >
+          <FaFilePdf className="w-3.5 h-3.5" aria-hidden="true" />
+          View report
+        </OpenRecordButton>
+      );
+    }
+    if (order.status === "pending") {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+          <FaClock className="w-3.5 h-3.5" aria-hidden="true" />
+          Processing…
+        </span>
+      );
+    }
+    return (
+      <span className="text-xs text-muted">
+        {order.status === "cancelled" ? "Order cancelled" : "Report not available"}
+      </span>
+    );
+  };
 
-        <div className="flex gap-4 mb-8 border-b border-slate-200 pb-1" role="tablist">
-          {TABS.map(([value, label, icon]) => (
-            <button
-              key={value}
-              role="tab"
-              aria-selected={activeTab === value}
-              onClick={() => setActiveTab(value)}
-              className={`px-6 py-3 rounded-t-xl font-semibold text-sm transition-all flex items-center gap-2 ${
-                activeTab === value
-                  ? "bg-white text-teal-700 border-t border-x border-slate-200 shadow-sm -mb-[1px]"
-                  : "text-slate-500 hover:text-slate-700 hover:bg-slate-100/50"
-              }`}
-            >
-              {icon}
-              {label} ({counts[value]})
-            </button>
-          ))}
+  return (
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content">
+        <PageHeader
+          title="My lab orders"
+          description="Track your lab tests and open reports once they are ready."
+          action={<Link to="/tests" className="app-action">Order lab tests</Link>}
+        />
+
+        <div className="mb-6">
+          <div className="app-tabs" role="tablist" aria-label="Lab order status">
+            {TABS.map(([value, label, icon]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === value}
+                onClick={() => setActiveTab(value)}
+                className="app-tab inline-flex items-center gap-2"
+              >
+                <span aria-hidden="true">{icon}</span>
+                {label} ({counts[value]})
+              </button>
+            ))}
+          </div>
         </div>
 
         {isLoading ? (
@@ -70,63 +91,88 @@ const UserReport = () => {
             description={activeTab === "pending" ? "You have no pending lab orders." : activeTab === "completed" ? "No reports are ready yet." : "You have no cancelled orders."}
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {list.map((order) => (
-              <div key={order.id} className="bg-white/90 rounded-2xl shadow-sm border border-slate-100 hover:shadow-md transition-all duration-300 overflow-hidden flex flex-col">
-                <div className="p-6 border-b border-slate-50 bg-gradient-to-b from-white to-slate-50/30">
-                  <div className="flex items-start justify-between mb-2">
+          <>
+            <div className="hidden md:block app-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ordered</th>
+                    <th>Tests</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                    <th className="text-right">Report</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((order) => (
+                    <tr key={order.id}>
+                      <td className="align-top whitespace-nowrap">
+                        <p className="text-sm font-semibold text-ink">
+                          {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
+                        </p>
+                        <p className="text-xs text-muted mt-0.5">
+                          {new Date(order.createdAt).toLocaleTimeString()} · ID {order.id.slice(0, 8)}
+                        </p>
+                      </td>
+                      <td className="align-top">
+                        <ul className="space-y-1 text-sm text-ink">
+                          {order.tests.map((t) => (
+                            <li key={t.code} className="flex items-center justify-between gap-4">
+                              <span>{t.name}</span>
+                              <span className="text-xs text-muted tabular-nums">{formatTaka(t.price)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </td>
+                      <td className="align-top text-sm font-bold text-ink whitespace-nowrap">
+                        {formatTaka(order.total)}
+                      </td>
+                      <td className="align-top">
+                        <StatusBadge tone={TONE[order.status]}>{order.status}</StatusBadge>
+                      </td>
+                      <td className="align-top text-right whitespace-nowrap">
+                        {renderAction(order)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="md:hidden app-surface divide-y divide-line">
+              {list.map((order) => (
+                <li key={order.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h3 className="font-bold text-slate-800 text-lg">
-                        {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-1">Order ID: {order.id.slice(0, 8)}</p>
+                      <p className="text-sm font-semibold text-ink">
+                        {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
+                      </p>
+                      <p className="text-xs text-muted mt-0.5">
+                        {new Date(order.createdAt).toLocaleTimeString()} · ID {order.id.slice(0, 8)}
+                      </p>
                     </div>
                     <StatusBadge tone={TONE[order.status]}>{order.status}</StatusBadge>
                   </div>
-                </div>
 
-                <div className="p-6 flex-1">
-                  <p className="text-xs font-bold text-slate-400 uppercase mb-3">Tests ordered</p>
-                  <ul className="space-y-2 mb-4">
+                  <ul className="space-y-1.5 border-t border-b border-line py-2.5 text-sm">
                     {order.tests.map((t) => (
-                      <li key={t.code} className="text-sm text-slate-700 flex items-center justify-between gap-2 bg-slate-50 p-2 rounded-lg">
-                        <span className="flex items-center gap-2">
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
-                          {t.name}
-                        </span>
-                        <span className="text-slate-500">{formatTaka(t.price)}</span>
+                      <li key={t.code} className="flex items-center justify-between gap-2 text-ink">
+                        <span>{t.name}</span>
+                        <span className="text-muted tabular-nums">{formatTaka(t.price)}</span>
                       </li>
                     ))}
                   </ul>
-                  <div className="flex items-center justify-between text-xs text-slate-500 mt-4 pt-4 border-t border-slate-100">
-                    <span className="flex items-center gap-2">
-                      <FaCalendarAlt /> Ordered {new Date(order.createdAt).toLocaleTimeString()}
-                    </span>
-                    <strong className="text-slate-800 text-sm">Total {formatTaka(order.total)}</strong>
-                  </div>
-                </div>
 
-                <div className="p-4 bg-slate-50 border-t border-slate-100 mt-auto">
-                  {order.status === "completed" && order.reportRecordId ? (
-                    <OpenRecordButton
-                      recordId={order.reportRecordId}
-                      className="w-full py-3 bg-white border border-emerald-200 text-emerald-700 font-bold rounded-xl hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-all flex items-center justify-center gap-2"
-                    >
-                      <FaFilePdf /> View report
-                    </OpenRecordButton>
-                  ) : order.status === "pending" ? (
-                    <div className="w-full py-3 bg-slate-100 text-slate-400 font-bold rounded-xl flex items-center justify-center gap-2">
-                      <FaClock /> Processing…
-                    </div>
-                  ) : (
-                    <div className="w-full py-3 bg-slate-100 text-slate-400 font-bold rounded-xl flex items-center justify-center gap-2">
-                      {order.status === "cancelled" ? "Order cancelled" : "Report not available"}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted font-medium">Total</span>
+                    <strong className="text-ink tabular-nums">{formatTaka(order.total)}</strong>
+                  </div>
+
+                  <div>{renderAction(order, true)}</div>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </div>

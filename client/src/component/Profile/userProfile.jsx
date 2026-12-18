@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthContext } from "../../Context/AuthContext";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
-import { ErrorState, LoadingState } from "../UI";
+import { ErrorState, LoadingState, PageHeader } from "../UI";
 import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -14,8 +14,7 @@ const GENDERS = [
   ["other", "Other"],
 ];
 
-const inputClass =
-  "w-full px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 focus:ring-2 focus:ring-indigo-400 outline-none disabled:bg-slate-50 disabled:text-slate-500";
+const inputClass = "app-input";
 
 const toForm = (p) => ({
   fullName: p.fullName ?? "",
@@ -45,11 +44,11 @@ const toPayload = (v) => {
   };
 };
 
-const Field = ({ label, error, children }) => (
-  <div>
-    <label className="text-sm text-slate-600 mb-1 block">{label}</label>
+const Field = ({ id, label, error, children }) => (
+  <div className="app-field">
+    <label htmlFor={id} className="app-label">{label}</label>
     {children}
-    {error && <p role="alert" className="text-xs text-red-600 mt-1">{error}</p>}
+    {error && <p role="alert" className="app-error-text">{error}</p>}
   </div>
 );
 
@@ -101,102 +100,110 @@ const UserProfile = () => {
   const disabled = !editMode || save.isPending;
 
   return (
-    <div className="relative flex items-center justify-center p-5 overflow-hidden">
-      <div className="relative w-full max-w-2xl rounded-3xl border border-white/10 bg-white/70 backdrop-blur-2xl shadow-2xl p-8">
-        <div className="flex flex-col items-center text-center mb-8">
-          <div className="w-32 h-32 rounded-full overflow-hidden shadow-xl">
-            {user?.photoURL ? (
-              <img src={user.photoURL} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <div className="flex items-center justify-center h-full text-slate-400">No Image</div>
-            )}
-          </div>
-          <h2 className="mt-3 text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-slate-500 via-blue-600 to-slate-800">
-            {profile.fullName}
-          </h2>
-          <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-4 py-1.5 text-sm text-teal-800">
-            <span>আপনার Patient ID</span>
-            <strong data-testid="patient-code" className="font-mono tracking-wide">{profile.patientCode}</strong>
-          </div>
-          <p className="text-slate-400 text-sm mt-4">Manage your personal and medical details</p>
-        </div>
-
-        <div className="flex justify-end mb-6">
+    <div className="app-content">
+      <PageHeader
+        title="My profile"
+        description="Manage your personal and medical details."
+        action={
           <button
             type="button"
             onClick={() => (editMode ? cancelEdit() : (setSaved(false), setEditMode(true)))}
-            className={`px-6 py-2 rounded-full text-sm font-medium transition-all duration-300 shadow-lg hover:scale-105 ${
-              editMode ? "bg-red-500/90 text-white hover:bg-red-600" : "bg-gradient-to-r from-indigo-500 via-blue-500 to-teal-400 text-white"
-            }`}
+            className={editMode ? "app-action app-action-secondary" : "app-action"}
           >
-            {editMode ? "Cancel Edit" : "Edit Profile"}
+            {editMode ? "Cancel edit" : "Edit profile"}
           </button>
+        }
+      />
+
+      <div className="app-surface p-5 sm:p-6 max-w-3xl">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4 pb-6 mb-6 border-b border-line">
+          <div className="w-20 h-20 rounded-full overflow-hidden border border-line bg-slate-100 shrink-0">
+            {user?.photoURL ? (
+              <img src={user.photoURL} alt={profile.fullName || "Profile"} className="w-full h-full object-cover" />
+            ) : (
+              <div className="flex items-center justify-center h-full text-xs text-muted">No image</div>
+            )}
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-ink break-words">{profile.fullName}</h2>
+            <div className="mt-2 inline-flex items-center gap-2 rounded-md border border-line bg-brand-soft px-3 py-1 text-sm text-navy">
+              <span>আপনার Patient ID</span>
+              <strong data-testid="patient-code" className="font-mono tracking-wide">{profile.patientCode}</strong>
+            </div>
+          </div>
         </div>
 
-        <form onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-6" noValidate>
-          <Field label="Patient ID (read-only)">
-            <input className={inputClass} value={profile.patientCode} disabled readOnly />
+        <form onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-5" noValidate>
+          <Field id="profile-patient-code" label="Patient ID (read-only)">
+            <input id="profile-patient-code" className={inputClass} value={profile.patientCode} disabled readOnly />
           </Field>
-          <Field label="Full Name" error={errors.fullName?.message}>
+          <Field id="profile-full-name" label="Full name" error={errors.fullName?.message}>
             <input
+              id="profile-full-name"
               className={inputClass}
               maxLength={120}
               disabled={disabled}
+              aria-invalid={errors.fullName ? "true" : undefined}
               {...register("fullName", { validate: (v) => v.trim().length > 0 || "Full name is required" })}
             />
           </Field>
-          <Field label="Email">
-            <input className={inputClass} value={user?.email || ""} disabled readOnly />
+          <Field id="profile-email" label="Email">
+            <input id="profile-email" className={inputClass} value={user?.email || ""} disabled readOnly />
           </Field>
-          <div className="grid gap-6 sm:grid-cols-2">
-            <Field label="Date of birth" error={errors.dob?.message}>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field id="profile-dob" label="Date of birth" error={errors.dob?.message}>
               <input
+                id="profile-dob"
                 type="date"
                 max={dhakaToday()}
                 className={inputClass}
                 disabled={disabled}
+                aria-invalid={errors.dob ? "true" : undefined}
                 {...register("dob", { validate: (v) => !v || v <= dhakaToday() || "Date of birth cannot be in the future" })}
               />
             </Field>
-            <Field label="Gender">
-              <select className={inputClass} disabled={disabled} {...register("gender")}>
+            <Field id="profile-gender" label="Gender">
+              <select id="profile-gender" className={inputClass} disabled={disabled} {...register("gender")}>
                 <option value="">Not specified</option>
                 {GENDERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </Field>
-            <Field label="Blood group">
-              <select className={inputClass} disabled={disabled} {...register("bloodGroup")}>
+            <Field id="profile-blood-group" label="Blood group">
+              <select id="profile-blood-group" className={inputClass} disabled={disabled} {...register("bloodGroup")}>
                 <option value="">Not specified</option>
                 {BLOOD_GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
               </select>
             </Field>
-            <Field label="Phone">
-              <input className={inputClass} maxLength={20} disabled={disabled} {...register("phone")} />
+            <Field id="profile-phone" label="Phone">
+              <input id="profile-phone" className={inputClass} maxLength={20} disabled={disabled} {...register("phone")} />
             </Field>
-            <Field label="Emergency contact name">
-              <input className={inputClass} maxLength={120} disabled={disabled} {...register("emergencyContactName")} />
+            <Field id="profile-emergency-name" label="Emergency contact name">
+              <input id="profile-emergency-name" className={inputClass} maxLength={120} disabled={disabled} {...register("emergencyContactName")} />
             </Field>
-            <Field label="Emergency contact phone">
-              <input className={inputClass} maxLength={20} disabled={disabled} {...register("emergencyContactPhone")} />
+            <Field id="profile-emergency-phone" label="Emergency contact phone">
+              <input id="profile-emergency-phone" className={inputClass} maxLength={20} disabled={disabled} {...register("emergencyContactPhone")} />
             </Field>
           </div>
-          <Field label="Medical history">
-            <textarea rows={3} maxLength={2000} className={inputClass} disabled={disabled} {...register("medicalHistory")} />
+          <Field id="profile-medical-history" label="Medical history">
+            <textarea id="profile-medical-history" rows={3} maxLength={2000} className={inputClass} disabled={disabled} {...register("medicalHistory")} />
           </Field>
-          <Field label="Allergies">
-            <textarea rows={3} maxLength={2000} className={inputClass} disabled={disabled} {...register("allergies")} />
+          <Field id="profile-allergies" label="Allergies">
+            <textarea id="profile-allergies" rows={3} maxLength={2000} className={inputClass} disabled={disabled} {...register("allergies")} />
           </Field>
 
-          {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
-          {saved && !editMode && <p role="status" className="text-sm text-emerald-700">Profile saved.</p>}
+          {saveError && <p role="alert" className="app-notice app-notice-danger">{saveError}</p>}
+          {saved && !editMode && <p role="status" className="app-notice app-notice-success">Profile saved.</p>}
 
           {editMode && (
-            <button
-              disabled={save.isPending}
-              className="w-full py-3 rounded-xl font-semibold text-white bg-gradient-to-r from-indigo-500 via-blue-500 to-teal-400 hover:opacity-90 transition disabled:opacity-60"
-            >
-              {save.isPending ? "Saving…" : "Save Changes"}
-            </button>
+            <div className="pt-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={save.isPending}
+                className="app-action"
+              >
+                {save.isPending ? "Saving…" : "Save changes"}
+              </button>
+            </div>
           )}
         </form>
       </div>

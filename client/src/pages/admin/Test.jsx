@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FaSearch, FaFlask, FaCheckCircle, FaTimes, FaReceipt } from "react-icons/fa";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { ErrorState, LoadingState } from "../../component/UI";
+import { ErrorState, LoadingState, PageHeader } from "../../component/UI";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 
 const MAX_TESTS = 10;
@@ -59,121 +59,144 @@ const Test = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-12 px-4 sm:px-6 lg:px-8 font-sans">
-      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-5">
-          <form onSubmit={submit} className="bg-white rounded-3xl shadow-xl p-8 sticky top-8 border border-slate-100">
-            <div className="mb-6">
-              <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-3">
-                <div className="p-2 bg-blue-100 rounded-lg text-blue-600"><FaReceipt /></div>
-                Your order
-              </h2>
-              <p className="text-slate-500 text-sm mt-2 ml-1">Tests are ordered on your account. Pick the tests you need.</p>
-            </div>
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content">
+        <PageHeader
+          title="Order lab tests"
+          description="Tests are ordered on your account. Pick the diagnostic tests you need."
+          action={<Link to="/user-reports" className="app-action app-action-secondary">View my lab orders</Link>}
+        />
 
-            {selected.length === 0 ? (
-              <p className="text-sm text-slate-500">No tests selected yet.</p>
-            ) : (
-              <ul className="flex flex-wrap gap-3 max-h-48 overflow-y-auto">
-                {selected.map((test) => (
-                  <li key={test.code} className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg text-sm font-medium text-emerald-900 shadow-sm">
-                    <span>{test.name}</span>
-                    <span className="text-emerald-600 font-bold ml-1">৳{test.price}</span>
-                    <button type="button" aria-label={`Remove ${test.name}`} onClick={() => toggle(test)}
-                      className="ml-2 text-emerald-400 hover:text-red-500 transition-colors p-1 rounded-full hover:bg-red-50">
-                      <FaTimes size={12} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="mt-8 p-5 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl border border-blue-100 shadow-inner">
-              <div className="flex justify-between items-center mb-3">
-                <span className="text-sm font-bold text-blue-800 uppercase tracking-wide">Items Selected</span>
-                <span className="font-bold text-blue-900 bg-white px-3 py-1 rounded-full text-xs shadow-sm">{selected.length}</span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-5">
+            <form onSubmit={submit} className="app-surface p-5 sm:p-6 lg:sticky lg:top-6 space-y-5">
+              <div>
+                <h2 className="app-section-title flex items-center gap-2">
+                  <FaReceipt className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                  Your order
+                </h2>
+                <p className="text-sm text-muted mt-1">Tests are ordered on your account. Pick the tests you need.</p>
               </div>
-              <div className="flex justify-between items-center pt-3 border-t border-blue-200/50">
-                <span className="text-base font-bold text-slate-700">Total Estimate</span>
-                <span className="text-2xl font-extrabold text-blue-600">৳{total}</span>
-              </div>
-            </div>
 
-            {message && <p role="alert" className="mt-4 text-sm text-red-700">{message}</p>}
-
-            <button
-              type="submit"
-              disabled={order.isPending || selected.length === 0}
-              className={`w-full py-4 rounded-xl font-bold text-white shadow-lg transition-all duration-300 flex items-center justify-center gap-2 mt-4 ${
-                order.isPending || selected.length === 0
-                  ? "bg-slate-300 cursor-not-allowed shadow-none"
-                  : "bg-gradient-to-r from-blue-600 to-cyan-500 hover:shadow-blue-500/30 hover:-translate-y-1 active:translate-y-0"
-              }`}
-            >
-              {order.isPending ? "Placing order…" : <>Place order <FaCheckCircle /></>}
-            </button>
-            <Link to="/user-reports" className="block text-center mt-4 text-sm font-semibold text-blue-700 hover:underline">
-              View my lab orders
-            </Link>
-          </form>
-        </div>
-
-        <div className="lg:col-span-7">
-          <div className="bg-white rounded-3xl shadow-xl border border-slate-100 min-h-[600px] flex flex-col">
-            <div className="p-6 border-b border-slate-100 bg-white rounded-t-3xl">
-              <h2 className="text-2xl font-bold text-slate-800 mb-4 flex items-center gap-3">
-                <div className="p-2 bg-cyan-100 rounded-lg text-cyan-600"><FaFlask /></div>
-                Diagnostic Tests
-              </h2>
-              <div className="relative">
-                <FaSearch className="absolute left-4 top-4 text-slate-400" />
-                <input
-                  type="text"
-                  aria-label="Search tests"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search for a test (e.g., CBC, Lipid)..."
-                  className="w-full pl-12 pr-4 py-3.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-cyan-500 focus:ring-4 focus:ring-cyan-500/10 outline-none transition-all"
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-6 space-y-3 bg-slate-50/30">
-              {isLoading ? (
-                <LoadingState label="Loading tests" />
-              ) : isError ? (
-                <ErrorState title="Failed to load the test list" onRetry={refetch} />
-              ) : filtered.length > 0 ? (
-                filtered.map((test) => {
-                  const on = isSelected(test);
-                  return (
-                    <button
-                      type="button"
-                      key={test.code}
-                      aria-pressed={on}
-                      onClick={() => toggle(test)}
-                      className={`w-full text-left group flex items-center justify-between p-4 rounded-2xl border-2 cursor-pointer transition-all duration-200 ${
-                        on ? "border-cyan-500 bg-cyan-50/50 shadow-md" : "border-transparent bg-white hover:border-cyan-200 hover:shadow-lg"
-                      }`}
-                    >
-                      <span className="flex items-center gap-4">
-                        <span className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${on ? "border-cyan-500 bg-cyan-500" : "border-slate-300 group-hover:border-cyan-400"}`}>
-                          {on && <FaCheckCircle className="text-white text-xs" />}
-                        </span>
-                        <span className={`font-semibold text-lg ${on ? "text-cyan-900" : "text-slate-700"}`}>{test.name}</span>
-                      </span>
-                      <span className={`font-bold text-lg ${on ? "text-cyan-700" : "text-slate-500"}`}>৳{test.price}</span>
-                    </button>
-                  );
-                })
+              {selected.length === 0 ? (
+                <p className="text-sm text-muted py-2">No tests selected yet.</p>
               ) : (
-                <div className="text-center py-20 text-slate-400">
-                  <p className="text-lg font-medium">
-                    {catalog.length === 0 ? "No tests are available right now." : `No tests found matching "${searchTerm}"`}
-                  </p>
-                </div>
+                <ul className="divide-y divide-line border border-line rounded-lg max-h-56 overflow-y-auto bg-white">
+                  {selected.map((test) => (
+                    <li key={test.code} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
+                      <span className="font-medium text-ink min-w-0 break-words">{test.name}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-semibold text-ink tabular-nums">৳ {test.price}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${test.name}`}
+                          onClick={() => toggle(test)}
+                          className="p-1.5 rounded text-muted hover:text-danger hover:bg-danger-soft transition-colors"
+                        >
+                          <FaTimes className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
+
+              <dl className="app-stats">
+                <div className="app-stat">
+                  <dt>Items selected</dt>
+                  <dd>{selected.length}</dd>
+                </div>
+                <div className="app-stat">
+                  <dt>Total estimate</dt>
+                  <dd className="text-brand">৳ {total}</dd>
+                </div>
+              </dl>
+
+              {message && <p role="alert" className="app-notice app-notice-danger">{message}</p>}
+
+              <button
+                type="submit"
+                disabled={order.isPending || selected.length === 0}
+                className="app-action w-full"
+              >
+                {order.isPending ? "Placing order…" : <>Place order <FaCheckCircle className="w-4 h-4" aria-hidden="true" /></>}
+              </button>
+              <Link to="/user-reports" className="app-link block text-center text-sm">
+                View my lab orders
+              </Link>
+            </form>
+          </div>
+
+          <div className="lg:col-span-7">
+            {isLoading ? (
+              <LoadingState label="Loading tests" />
+            ) : isError ? (
+              <ErrorState title="Failed to load the test list" onRetry={refetch} />
+            ) : (
+              <section className="app-surface p-5 sm:p-6 space-y-5">
+                <div className="space-y-4">
+                  <h2 className="app-section-title flex items-center gap-2">
+                    <FaFlask className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                    Diagnostic tests
+                  </h2>
+                  <div className="app-field">
+                    <label htmlFor="lab-test-search" className="app-label">Search tests</label>
+                    <div className="relative">
+                      <FaSearch className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                      <input
+                        id="lab-test-search"
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder="Search for a test (e.g., CBC, Lipid)..."
+                        className="app-input"
+                        style={{ paddingLeft: "2.5rem" }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {filtered.length > 0 ? (
+                  <div className="divide-y divide-line border border-line rounded-lg max-h-[540px] overflow-y-auto bg-white">
+                    {filtered.map((test) => {
+                      const on = isSelected(test);
+                      return (
+                        <button
+                          type="button"
+                          key={test.code}
+                          aria-pressed={on}
+                          onClick={() => toggle(test)}
+                          className={`w-full text-left flex items-center justify-between gap-4 px-4 py-3.5 cursor-pointer transition-colors ${
+                            on ? "bg-brand-soft text-navy" : "bg-white hover:bg-slate-50 text-ink"
+                          }`}
+                        >
+                          <span className="flex items-center gap-3 min-w-0">
+                            <span
+                              aria-hidden="true"
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                                on ? "border-brand bg-brand text-white" : "border-line bg-white"
+                              }`}
+                            >
+                              {on && <FaCheckCircle className="w-3 h-3" />}
+                            </span>
+                            <span className="font-medium text-sm sm:text-base break-words">{test.name}</span>
+                          </span>
+                          <span className={`font-semibold text-sm sm:text-base tabular-nums shrink-0 ${on ? "text-brand-strong" : "text-ink"}`}>
+                            ৳ {test.price}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="py-12 px-4 text-center text-sm text-muted border border-line rounded-lg bg-canvas">
+                    <p className="font-medium text-ink">
+                      {catalog.length === 0 ? "No tests are available right now." : `No tests found matching "${searchTerm}"`}
+                    </p>
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         </div>
       </div>

@@ -3,10 +3,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { HiOutlineCalendar, HiOutlineClock, HiChevronRight } from "react-icons/hi2";
-import { TbCurrencyTaka } from "react-icons/tb";
-import { FaStethoscope } from "react-icons/fa";
-import { EmptyState, ErrorState, LoadingState, StatusBadge } from "../../component/UI";
+import { HiChevronRight } from "react-icons/hi2";
+import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../../component/UI";
 import { formatDateLabel, formatTaka } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
 
@@ -22,76 +20,25 @@ const EMPTY_TEXT = {
   cancelled: ["No cancelled appointments", "Appointments you cancel will appear here."],
 };
 
-const AppointmentCard = ({ apt, navigate }) => (
-  <div className="group bg-white/80 rounded-3xl border border-slate-100 shadow-sm hover:shadow-xl hover:border-sky-100 transition-all duration-300 overflow-hidden relative">
-    <div className="h-1.5 w-full bg-gradient-to-r from-sky-500 via-teal-400 to-emerald-400" />
-    <div className="p-6 md:p-8">
-      <div className="flex flex-col lg:flex-row items-start lg:items-center gap-6 lg:gap-8">
-        <div className="flex items-center gap-4 min-w-[240px]">
-          {apt.doctor.photoUrl ? (
-            <img
-              src={apt.doctor.photoUrl}
-              alt={apt.doctor.name}
-              className="w-16 h-16 md:w-20 md:h-20 rounded-2xl object-cover border-2 border-white shadow-md"
-            />
-          ) : (
-            <div className="w-16 h-16 md:w-20 md:h-20 rounded-2xl bg-gradient-to-br from-sky-100 to-teal-100 flex items-center justify-center text-sky-600 text-2xl font-bold shadow-sm border-2 border-white">
-              {apt.doctor.name?.charAt(0)}
-            </div>
-          )}
-          <div>
-            <h3 className="font-bold text-slate-900 text-lg leading-tight">{apt.doctor.name}</h3>
-            <div className="flex items-center gap-1.5 mt-1.5">
-              <FaStethoscope className="text-teal-500 text-sm" />
-              <span className="text-xs font-medium text-slate-500 bg-slate-50 px-2 py-0.5 rounded-md border border-slate-100">
-                {apt.doctor.specialty || "General"}
-              </span>
-            </div>
-            <div className="mt-2">
-              <StatusBadge tone={STATUS_TONE[apt.status]}>{STATUS_LABEL[apt.status] || apt.status}</StatusBadge>
-            </div>
-          </div>
-        </div>
-
-        <div className="hidden lg:block w-px h-16 bg-slate-100 mx-2" />
-
-        <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="flex flex-col gap-1 p-3 rounded-2xl bg-slate-50 border border-slate-100 group-hover:bg-sky-50 group-hover:border-sky-100 transition-colors">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <HiOutlineCalendar className="text-sky-500" /> Date
-            </span>
-            <span className="font-semibold text-slate-700 text-sm">{formatDateLabel(apt.date)}</span>
-          </div>
-          <div className="flex flex-col gap-1 p-3 rounded-2xl bg-slate-50 border border-slate-100 group-hover:bg-teal-50 group-hover:border-teal-100 transition-colors">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <HiOutlineClock className="text-teal-500" /> Est. time
-            </span>
-            <span className="font-semibold text-slate-700 text-sm">{apt.estimatedTime || "To be announced"}</span>
-          </div>
-          <div className="flex flex-col gap-1 p-3 rounded-2xl bg-slate-50 border border-slate-100 group-hover:bg-emerald-50 group-hover:border-emerald-100 transition-colors">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-              <TbCurrencyTaka className="text-emerald-500" /> Fee
-            </span>
-            <span className="font-semibold text-slate-700 text-sm">{formatTaka(apt.fee)}</span>
-          </div>
-        </div>
-
-        <div className="flex flex-col items-end gap-3 min-w-[160px] w-full lg:w-auto">
-          <div className="flex flex-col items-center">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Your Serial</span>
-            <div className="bg-gradient-to-r from-sky-600 to-blue-600 text-white px-5 py-2 rounded-xl shadow-lg shadow-sky-200 font-bold text-lg min-w-[80px] text-center">
-              {apt.serialNo}
-            </div>
-          </div>
-          <button
-            onClick={() => navigate(`/appointment-details/${apt.id}`)}
-            className="w-full lg:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 font-semibold text-sm hover:bg-sky-600 hover:text-white hover:border-sky-200 transition-all"
-          >
-            View Details
-            <HiChevronRight className="text-xs" />
-          </button>
-        </div>
+const DoctorIdentity = ({ doctor }) => (
+  <div className="flex items-center gap-3 min-w-0">
+    {doctor.photoUrl ? (
+      <img
+        src={doctor.photoUrl}
+        alt={doctor.name}
+        className="w-10 h-10 rounded-full object-cover border border-line shrink-0"
+      />
+    ) : (
+      <div
+        aria-hidden="true"
+        className="w-10 h-10 rounded-full bg-brand-soft text-brand flex items-center justify-center text-sm font-bold shrink-0"
+      >
+        {doctor.name?.charAt(0)}
       </div>
+    )}
+    <div className="min-w-0">
+      <p className="font-semibold text-ink text-sm truncate">{doctor.name}</p>
+      <p className="text-xs text-muted truncate">{doctor.specialty || "General"}</p>
     </div>
   </div>
 );
@@ -108,33 +55,30 @@ const PatientAppointments = () => {
   });
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-600 via-white to-teal-600 pb-20">
-      <div className="bg-white border-b border-slate-100 backdrop-blur-md bg-white/80">
-        <div className="max-w-6xl mx-auto px-6 py-8">
-          <p className="text-xs font-bold text-sky-600 uppercase tracking-widest mb-1">Patient Portal</p>
-          <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">My Appointments</h1>
-          <p className="text-slate-500 mt-2 text-sm max-w-lg">Manage your consultations and review past visits.</p>
-          <div className="flex gap-2 mt-6" role="tablist" aria-label="Appointment filter">
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content">
+        <PageHeader
+          title="My appointments"
+          description="Manage your consultations and review past visits."
+        />
+
+        <div className="mb-6">
+          <div className="app-tabs" role="tablist" aria-label="Appointment filter">
             {TABS.map(([value, label]) => (
               <button
                 key={value}
+                type="button"
                 role="tab"
                 aria-selected={tab === value}
                 onClick={() => setTab(value)}
-                className={`px-5 py-2 rounded-xl text-sm font-semibold border transition-all ${
-                  tab === value
-                    ? "bg-sky-600 text-white border-sky-600 shadow-sm"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                }`}
+                className="app-tab"
               >
                 {label}
               </button>
             ))}
           </div>
         </div>
-      </div>
 
-      <div className="max-w-6xl mx-auto px-6 mt-8">
         {isLoading ? (
           <LoadingState label="Loading your appointments" />
         ) : isError ? (
@@ -142,11 +86,98 @@ const PatientAppointments = () => {
         ) : appointments.length === 0 ? (
           <EmptyState title={EMPTY_TEXT[tab][0]} description={EMPTY_TEXT[tab][1]} />
         ) : (
-          <div className="space-y-6">
-            {appointments.map((apt) => (
-              <AppointmentCard key={apt.id} apt={apt} navigate={navigate} />
-            ))}
-          </div>
+          <>
+            <div className="hidden md:block app-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Doctor</th>
+                    <th>Date</th>
+                    <th>Est. time</th>
+                    <th>Serial</th>
+                    <th>Fee</th>
+                    <th>Status</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {appointments.map((apt) => (
+                    <tr key={apt.id}>
+                      <td>
+                        <DoctorIdentity doctor={apt.doctor} />
+                      </td>
+                      <td className="text-sm text-ink whitespace-nowrap">
+                        {formatDateLabel(apt.date)}
+                      </td>
+                      <td className="text-sm text-muted whitespace-nowrap">
+                        {apt.estimatedTime || "To be announced"}
+                      </td>
+                      <td className="text-sm font-bold text-navy whitespace-nowrap">
+                        {apt.serialNo}
+                      </td>
+                      <td className="text-sm font-medium text-ink whitespace-nowrap">
+                        {formatTaka(apt.fee)}
+                      </td>
+                      <td>
+                        <StatusBadge tone={STATUS_TONE[apt.status]}>
+                          {STATUS_LABEL[apt.status] || apt.status}
+                        </StatusBadge>
+                      </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/appointment-details/${apt.id}`)}
+                          className="app-action app-action-secondary app-action-sm"
+                        >
+                          View details
+                          <HiChevronRight className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="md:hidden app-surface divide-y divide-line">
+              {appointments.map((apt) => (
+                <li key={apt.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <DoctorIdentity doctor={apt.doctor} />
+                    <StatusBadge tone={STATUS_TONE[apt.status]}>
+                      {STATUS_LABEL[apt.status] || apt.status}
+                    </StatusBadge>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted">Serial</dt>
+                      <dd className="font-bold text-navy tabular-nums">{apt.serialNo}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">Fee</dt>
+                      <dd className="font-semibold text-ink tabular-nums">{formatTaka(apt.fee)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">Date</dt>
+                      <dd className="font-medium text-ink">{formatDateLabel(apt.date)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">Est. time</dt>
+                      <dd className="text-ink">{apt.estimatedTime || "To be announced"}</dd>
+                    </div>
+                  </dl>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/appointment-details/${apt.id}`)}
+                    className="app-action app-action-secondary app-action-sm w-full"
+                  >
+                    View details
+                    <HiChevronRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </div>

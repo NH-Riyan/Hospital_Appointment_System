@@ -7,8 +7,6 @@ import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 import { ACCEPT_ATTR, CATEGORIES, categoryLabel, formatSize, validateRecordFile } from "../../utils/records";
 
-const field = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100";
-
 const UploadForm = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
@@ -54,32 +52,40 @@ const UploadForm = () => {
   };
 
   return (
-    <form onSubmit={submit} className="app-surface p-5 mb-6 grid gap-4 sm:grid-cols-2" aria-label="Upload a record" noValidate>
+    <form onSubmit={submit} className="app-surface p-5 sm:p-6 mb-6 grid gap-4 sm:grid-cols-2" aria-label="Upload a record" noValidate>
       <h2 className="app-section-title sm:col-span-2">Upload a record</h2>
-      <label className="grid gap-1 text-sm font-medium text-slate-700">
-        Category
-        <select className={field} value={category} onChange={(e) => setCategory(e.target.value)}>
+      <div className="app-field">
+        <label htmlFor="record-category" className="app-label">Category</label>
+        <select id="record-category" className="app-input" value={category} onChange={(e) => setCategory(e.target.value)}>
           {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-      </label>
-      <label className="grid gap-1 text-sm font-medium text-slate-700">
-        Title
-        <input className={field} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CBC report, March" />
-      </label>
-      <label className="grid gap-1 text-sm font-medium text-slate-700">
-        Test date (optional)
-        <input type="date" className={field} value={testDate} max={dhakaToday()} onChange={(e) => setTestDate(e.target.value)} />
-      </label>
-      <label className="grid gap-1 text-sm font-medium text-slate-700">
-        Facility (optional)
-        <input className={field} value={facility} maxLength={120} onChange={(e) => setFacility(e.target.value)} />
-      </label>
-      <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">
-        File <span className="font-normal text-slate-500">PDF, JPEG or PNG, up to 10 MB</span>
-        <input ref={fileRef} type="file" accept={ACCEPT_ATTR} className={field}
-          onChange={(e) => { setFile(e.target.files?.[0] || null); setError(""); }} />
-      </label>
-      {error && <p role="alert" className="sm:col-span-2 text-sm text-red-700">{error}</p>}
+      </div>
+      <div className="app-field">
+        <label htmlFor="record-title" className="app-label">Title</label>
+        <input id="record-title" className="app-input" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CBC report, March" />
+      </div>
+      <div className="app-field">
+        <label htmlFor="record-test-date" className="app-label">Test date (optional)</label>
+        <input id="record-test-date" type="date" className="app-input" value={testDate} max={dhakaToday()} onChange={(e) => setTestDate(e.target.value)} />
+      </div>
+      <div className="app-field">
+        <label htmlFor="record-facility" className="app-label">Facility (optional)</label>
+        <input id="record-facility" className="app-input" value={facility} maxLength={120} onChange={(e) => setFacility(e.target.value)} />
+      </div>
+      <div className="app-field sm:col-span-2">
+        <label htmlFor="record-file" className="app-label">
+          File <span className="font-normal text-muted ml-1">PDF, JPEG or PNG, up to 10 MB</span>
+        </label>
+        <input
+          id="record-file"
+          ref={fileRef}
+          type="file"
+          accept={ACCEPT_ATTR}
+          className="app-input"
+          onChange={(e) => { setFile(e.target.files?.[0] || null); setError(""); }}
+        />
+      </div>
+      {error && <p role="alert" className="sm:col-span-2 app-notice app-notice-danger">{error}</p>}
       <div className="sm:col-span-2 flex justify-end">
         <button type="submit" className="app-action" disabled={upload.isPending}>
           {upload.isPending ? "Uploading…" : "Upload record"}
@@ -127,13 +133,21 @@ const RecordsLibrary = () => {
 
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
         <h2 className="app-section-title">Library</h2>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          Category
-          <select className={field} style={{ width: "auto" }} value={category} onChange={(e) => setCategory(e.target.value)}>
+        <div className="flex items-center gap-2">
+          <label htmlFor="records-filter-category" className="app-label whitespace-nowrap">
+            Category
+          </label>
+          <select
+            id="records-filter-category"
+            className="app-input"
+            style={{ width: "auto" }}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
             <option value="">All categories</option>
             {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-        </label>
+        </div>
       </div>
 
       {isLoading ? (
@@ -146,40 +160,100 @@ const RecordsLibrary = () => {
           description={category ? "Try another category or upload a new record." : "Upload your first record above."}
         />
       ) : (
-        <ul className="grid gap-3">
-          {records.map((r) => (
-            <li key={r.id} className="app-surface p-4 flex items-center justify-between gap-4 flex-wrap">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <strong className="text-slate-900 break-words">{r.title}</strong>
-                  <StatusBadge tone={r.source === "hospital" ? "success" : "neutral"}>
-                    {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
-                  </StatusBadge>
+        <>
+          <div className="hidden md:block app-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Category</th>
+                  <th>Details</th>
+                  <th>Source</th>
+                  <th>Size</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((r) => (
+                  <tr key={r.id}>
+                    <td className="font-semibold text-ink text-sm max-w-xs break-words">
+                      {r.title}
+                    </td>
+                    <td className="text-sm text-ink whitespace-nowrap">
+                      {categoryLabel(r.category)}
+                    </td>
+                    <td className="text-sm text-muted">
+                      {[r.testDate, r.facility, r.relatedDoctorName ? `Dr. ${r.relatedDoctorName}` : null]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </td>
+                    <td>
+                      <StatusBadge tone={r.source === "hospital" ? "success" : "neutral"}>
+                        {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
+                      </StatusBadge>
+                    </td>
+                    <td className="text-sm text-muted whitespace-nowrap">
+                      {formatSize(r.sizeBytes)}
+                    </td>
+                    <td className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <OpenRecordButton recordId={r.id} className="app-action app-action-secondary app-action-sm">
+                          Download
+                        </OpenRecordButton>
+                        {r.source === "patient" && (
+                          <button
+                            type="button"
+                            className="app-action app-action-danger app-action-sm"
+                            disabled={remove.isPending}
+                            onClick={() => confirmDelete(r)}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="md:hidden app-surface divide-y divide-line">
+            {records.map((r) => (
+              <li key={r.id} className="p-4 space-y-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <strong className="text-ink break-words">{r.title}</strong>
+                    <StatusBadge tone={r.source === "hospital" ? "success" : "neutral"}>
+                      {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
+                    </StatusBadge>
+                  </div>
+                  <p className="text-sm text-muted mt-1">
+                    {categoryLabel(r.category)}
+                    {r.testDate ? ` · ${r.testDate}` : ""}
+                    {r.facility ? ` · ${r.facility}` : ""}
+                    {r.relatedDoctorName ? ` · Dr. ${r.relatedDoctorName}` : ""} · {formatSize(r.sizeBytes)}
+                  </p>
                 </div>
-                <p className="text-sm text-slate-500 mt-1">
-                  {categoryLabel(r.category)}
-                  {r.testDate ? ` · ${r.testDate}` : ""}
-                  {r.facility ? ` · ${r.facility}` : ""}
-                  {r.relatedDoctorName ? ` · Dr. ${r.relatedDoctorName}` : ""} · {formatSize(r.sizeBytes)}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <OpenRecordButton recordId={r.id}>Download</OpenRecordButton>
-                {r.source === "patient" && (
-                  <button
-                    type="button"
-                    className="app-action app-action-secondary"
-                    style={{ color: "#963d3d" }}
-                    disabled={remove.isPending}
-                    onClick={() => confirmDelete(r)}
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+                <div className="flex flex-wrap gap-2">
+                  <OpenRecordButton recordId={r.id} className="app-action app-action-secondary app-action-sm">
+                    Download
+                  </OpenRecordButton>
+                  {r.source === "patient" && (
+                    <button
+                      type="button"
+                      className="app-action app-action-danger app-action-sm"
+                      disabled={remove.isPending}
+                      onClick={() => confirmDelete(r)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

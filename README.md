@@ -75,5 +75,5 @@ All routes are under `/api`. Every route needs a Firebase ID token in `Authoriza
 - Appointments: `POST /appointments`, `GET /appointments/mine`, `GET /appointments/:id`, `POST /appointments/:id/cancel`, `GET /doctor/me/day`, `POST /doctor/appointments/:id/complete`
 - Records: `POST /records`, `GET /records/mine`, `GET /records/:id/url`, `DELETE /records/:id`
 - Lab: `GET /lab-tests` (public), `POST /lab-orders`, `GET /lab-orders/mine`
-- Site reviews: `GET /site-reviews` (public), `POST /site-reviews`, `DELETE /site-reviews/:id`
+- Site reviews: `GET /site-reviews` (public), `GET /site-reviews/mine`, `POST /site-reviews`, `DELETE /site-reviews/:id` (owner or admin)
 - Admin: `GET /admin/stats`, `GET /admin/users`, `PATCH /admin/users/:id`, `GET /admin/appointments`, `GET /admin/doctors`, `GET /admin/doctors/:id`, `GET /admin/doctors/:id/documents/:docId/url`, `POST /admin/doctors/:id/{approve,reject,suspend,reinstate}`, `GET /admin/lab-orders`, `POST /admin/lab-orders/:id/report`, `GET /admin/patients/lookup`, `POST /admin/records`

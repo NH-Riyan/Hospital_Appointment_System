@@ -41,59 +41,92 @@ const FinishRegistration = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 p-8">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-3 bg-sky-50 text-sky-600 rounded-xl">
-            <FaHospital className="text-2xl" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">Finish registration</h1>
+    <div className="min-h-screen bg-canvas flex items-center justify-center p-4 py-8">
+      <div className="w-full max-w-md app-surface p-6 sm:p-8">
+        <div className="flex items-center gap-2.5 text-navy font-bold text-lg mb-6">
+          <span className="w-9 h-9 rounded-md bg-navy text-white grid place-items-center shrink-0">
+            <FaHospital aria-hidden="true" />
+          </span>
+          <span>MediCare</span>
         </div>
-        <p className="text-slate-500 text-sm mb-6">
-          Your sign-in worked, but your account setup is incomplete. Tell us a little more to continue.
-        </p>
+
+        <div className="mb-6">
+          <h1 className="app-heading">Finish registration</h1>
+          <p className="text-sm text-muted mt-1">
+            Your sign-in worked, but your account setup is incomplete. Tell us a little more to continue.
+          </p>
+        </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-2">I am a</label>
+          <div className="app-field">
+            <label htmlFor="finish-role" className="app-label">
+              I am a
+            </label>
             <select
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-sky-500"
+              id="finish-role"
+              aria-invalid={Boolean(errors.role)}
+              className="app-input"
               {...register("role", { required: "Select type" })}
             >
               <option value="patient">Patient</option>
               <option value="doctor">Doctor</option>
             </select>
-            {errors.role && <p className="text-red-500 text-xs mt-1.5">{errors.role.message}</p>}
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-2">Full name</label>
-            <input
-              type="text"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-sky-500"
-              {...register("name", { required: "Name is required", maxLength: 120 })}
-            />
-            {errors.name && <p className="text-red-500 text-xs mt-1.5">{errors.name.message}</p>}
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-2">Phone</label>
-            <input
-              type="tel"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 outline-none focus:border-sky-500"
-              {...register("phone", { maxLength: { value: 20, message: "Phone is too long" } })}
-            />
-            {errors.phone && <p className="text-red-500 text-xs mt-1.5">{errors.phone.message}</p>}
+            {errors.role && <p className="app-error-text">{errors.role.message}</p>}
           </div>
 
-          {error && <p className="text-red-500 text-sm">{error}</p>}
+          <div className="app-field">
+            <label htmlFor="finish-name" className="app-label">
+              Full name
+            </label>
+            <input
+              id="finish-name"
+              type="text"
+              aria-invalid={Boolean(errors.name)}
+              className="app-input"
+              {...register("name", { required: "Name is required", maxLength: 120 })}
+            />
+            {errors.name && <p className="app-error-text">{errors.name.message}</p>}
+          </div>
+
+          <div className="app-field">
+            <label htmlFor="finish-phone" className="app-label">
+              Phone
+            </label>
+            <input
+              id="finish-phone"
+              type="tel"
+              aria-invalid={Boolean(errors.phone)}
+              className="app-input"
+              {...register("phone", { maxLength: { value: 20, message: "Phone is too long" } })}
+            />
+            {errors.phone && <p className="app-error-text">{errors.phone.message}</p>}
+          </div>
+
+          {error && (
+            <div className="app-notice app-notice-danger" role="alert">
+              {error}
+            </div>
+          )}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3.5 bg-gradient-to-r from-sky-600 to-teal-600 text-white font-bold rounded-xl disabled:opacity-70"
+            className="app-action w-full"
           >
-            {submitting ? <span className="loading loading-infinity loading-md"></span> : "Complete registration"}
+            {submitting ? (
+              <>
+                <span className="loading loading-spinner loading-sm" aria-hidden="true"></span>
+                <span>Completing…</span>
+              </>
+            ) : (
+              "Complete registration"
+            )}
           </button>
-          <button type="button" onClick={logOut} className="w-full text-sm text-slate-500 hover:text-sky-600">
+          <button
+            type="button"
+            onClick={logOut}
+            className="app-action app-action-secondary w-full"
+          >
             Sign out
           </button>
         </form>

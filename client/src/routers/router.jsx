@@ -21,6 +21,8 @@ import HistoryDetails from "../component/History/HistoryDetails";
 import Test from "../pages/admin/Test";
 import ReportSubmit from "../pages/admin/ReportSubmit";
 import ReportHistory from "../pages/admin/ReportHistory";
+import Departments from "../pages/admin/Departments";
+import DirectReportUpload from "../pages/admin/DirectReportUpload";
 import UserReport from "../pages/UserReport.jsx/UserReport.jsx";
 import RecordsLibrary from "../pages/Records/RecordsLibrary";
 
@@ -115,11 +117,31 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        path: "/admin/user/:email",
+        path: "/admin/users",
         element: (
           <PrivateRoutes>
             <RoleRoute roles={["admin"]}>
               <UserDetails></UserDetails>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/departments",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <Departments></Departments>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/direct-upload",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <DirectReportUpload></DirectReportUpload>
             </RoleRoute>
           </PrivateRoutes>
         ),

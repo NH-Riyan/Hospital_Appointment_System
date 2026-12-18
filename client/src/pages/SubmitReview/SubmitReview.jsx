@@ -1,310 +1,310 @@
-import React, { useContext, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
+import { FaEdit, FaStar, FaTrash, FaUserCircle } from "react-icons/fa";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { AuthContext } from "../../Context/AuthContext";
-import { FaStar, FaTrash, FaEdit, FaCheckCircle, FaExclamationTriangle } from "react-icons/fa";
+import useMe from "../../component/Hooks/useMe";
+import { EmptyState, ErrorState, LoadingState, PageHeader } from "../../component/UI";
+import {
+  apiErrorMessage,
+  dhakaToday,
+  formatDateLabel,
+} from "../../utils/dhakaDate";
 
 const SubmitReview = () => {
   const axiosSecure = useAxiosSecure();
-  const { user } = useContext(AuthContext);
+  const queryClient = useQueryClient();
+  const { me } = useMe();
 
-  const [reviewText, setReviewText] = useState("");
   const [rating, setRating] = useState(5);
-  const [submitting, setSubmitting] = useState(false);
+  const [text, setText] = useState("");
+  const [formError, setFormError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
   const [deletingId, setDeletingId] = useState(null);
-  const [successMessage, setSuccessMessage] = useState("");
-  const [errorMessage, setErrorMessage] = useState("");
 
-  // 🔹 Load reviews
   const {
     data: reviews = [],
     isLoading,
+    isError,
+    error,
     refetch,
   } = useQuery({
-    queryKey: ["reviews", user?.email],
-    queryFn: async () => {
-      const res = await axiosSecure.get("/reviews", {
-        params: { email: user?.email },
-      });
-      return res.data || [];
-    },
-    enabled: !!user?.email,
+    queryKey: ["siteReviews"],
+    queryFn: async () => (await axiosSecure.get("/site-reviews")).data,
   });
 
-  // 🔹 Sort latest first
-  const sortedReviews = useMemo(() => {
-    return [...reviews].sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-    );
-  }, [reviews]);
+  const { data: myReviews = [] } = useQuery({
+    queryKey: ["siteReviews", "mine"],
+    enabled: Boolean(me),
+    queryFn: async () => (await axiosSecure.get("/site-reviews/mine")).data,
+  });
 
-  // 🔹 Show success message temporarily
-  const showSuccess = (message) => {
-    setSuccessMessage(message);
-    setTimeout(() => setSuccessMessage(""), 3000);
-  };
+  const mineIds = useMemo(
+    () => new Set(myReviews.map((r) => r.id)),
+    [myReviews],
+  );
 
-  const showError = (message) => {
-    setErrorMessage(message);
-    setTimeout(() => setErrorMessage(""), 3000);
-  };
+  const createMutation = useMutation({
+    mutationFn: async (payload) =>
+      (await axiosSecure.post("/site-reviews", payload)).data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["siteReviews"] });
+      setRating(5);
+      setText("");
+      setFormError("");
+      setSuccessMsg("Your review has been submitted.");
+    },
+    onError: (err) => {
+      setSuccessMsg("");
+      setFormError(apiErrorMessage(err, "Failed to submit review."));
+    },
+  });
 
-  // 🔹 Submit
-  const handleSubmit = async (e) => {
+  const deleteMutation = useMutation({
+    mutationFn: async (id) => axiosSecure.delete(`/site-reviews/${id}`),
+    onMutate: (id) => setDeletingId(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["siteReviews"] });
+      setSuccessMsg("Review deleted.");
+    },
+    onError: (err) => {
+      Swal.fire({
+        icon: "error",
+        title: "Could not delete review",
+        text: apiErrorMessage(err, "Failed to delete review."),
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setDeletingId(null),
+  });
+
+  const handleSubmit = (e) => {
     e.preventDefault();
-
-    if (!reviewText.trim()) {
-      showError("Please write a review before submitting");
+    if (createMutation.isPending) return;
+    const trimmed = text.trim();
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      setSuccessMsg("");
+      setFormError("Select a rating between 1 and 5.");
       return;
     }
-
-    const payload = {
-      email: user.email,
-      name: user.displayName || "Anonymous",
-      review: reviewText.trim(),
-      rating,
-      createdAt: new Date().toISOString(),
-    };
-
-    setSubmitting(true);
-
-    try {
-      await axiosSecure.post("/reviews", payload);
-      setReviewText("");
-      setRating(5);
-      refetch();
-      showSuccess("Review submitted successfully!");
-    } catch (err) {
-      console.error(err);
-      showError("Failed to submit review. Please try again.");
-    } finally {
-      setSubmitting(false);
+    if (trimmed.length < 5) {
+      setSuccessMsg("");
+      setFormError("Review must be at least 5 characters.");
+      return;
     }
+    if (trimmed.length > 1000) {
+      setSuccessMsg("");
+      setFormError("Review must be 1000 characters or fewer.");
+      return;
+    }
+    setFormError("");
+    setSuccessMsg("");
+    createMutation.mutate({ rating, text: trimmed });
   };
 
-  // 🔥 DELETE FUNCTION
   const handleDelete = async (id) => {
+    if (deleteMutation.isPending) return;
     const result = await Swal.fire({
       title: "Delete this review?",
       text: "This action cannot be undone.",
       icon: "warning",
       showCancelButton: true,
+      confirmButtonColor: "#dc2626",
+      cancelButtonColor: "#6b7280",
       confirmButtonText: "Yes, delete it",
       cancelButtonText: "Cancel",
-      confirmButtonColor: "#ef4444",
-      cancelButtonColor: "#64748b",
-      background: "#f8fbff",
-      customClass: {
-        popup: "rounded-2xl shadow-2xl",
-        confirmButton: "rounded-xl",
-        cancelButton: "rounded-xl",
-      },
     });
-
-    if (!result.isConfirmed) return;
-
-    setDeletingId(id);
-
-    try {
-      await axiosSecure.delete(`/reviews/${id}`);
-      refetch();
-      showSuccess("Review deleted successfully!");
-    } catch (err) {
-      console.error(err);
-      showError("Failed to delete review. Please try again.");
-    } finally {
-      setDeletingId(null);
+    if (result.isConfirmed) {
+      deleteMutation.mutate(id);
     }
   };
 
-  if (isLoading) {
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <span className="loading loading-infinity loading-xl"></span>
-    </div>
-  );
-}
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content space-y-6">
+        <PageHeader
+          title="Hospital reviews"
+          description="Share feedback about your care experience and read recent patient reviews."
+        />
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-600 via-white to-teal-600 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-5xl mx-auto space-y-8">
-
-        {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-gray-800 mb-2">My Reviews</h1>
-          <p className="text-gray-600">Share your experience and manage your reviews</p>
-        </div>
-
-        {/* Success/Error Messages */}
-        {successMessage && (
-          <div className="bg-green-50 border-l-4 border-green-500 p-4 rounded-lg shadow-sm animate-fade-in">
-            <div className="flex items-center gap-2">
-              <FaCheckCircle className="text-green-500" />
-              <p className="text-green-700 font-medium">{successMessage}</p>
-            </div>
+        {successMsg && (
+          <div role="status" className="app-notice app-notice-success font-medium">
+            {successMsg}
           </div>
         )}
 
-        
+        {/* Submit Review Form */}
+        <section className="app-surface p-5 sm:p-6 space-y-5 max-w-3xl">
+          <h2 className="app-section-title flex items-center gap-2 pb-4 border-b border-line">
+            <FaEdit className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+            Write a review
+          </h2>
 
-        {/* 🔹 Form */}
-        <div className="bg-white rounded-2xl max-w-4xl mx-auto shadow-lg hover:shadow-xl transition-shadow duration-300 overflow-hidden">
-          <div className="bg-gradient-to-r from-sky-500 to-blue-600 p-6">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <FaEdit /> Write a Review
-            </h2>
-          </div>
-
-          <form onSubmit={handleSubmit} className="p-6 space-y-6">
-            {/* Rating Stars */}
-            <div className="space-y-2">
-              <label className="block text-sm font-semibold text-gray-700">Your Rating</label>
-              <div className="flex gap-2 items-center">
+          <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+            <div className="app-field">
+              <span id="review-rating-label" className="app-label">
+                Your rating
+              </span>
+              <div className="flex items-center gap-1.5" role="group" aria-labelledby="review-rating-label">
                 {[1, 2, 3, 4, 5].map((val) => (
                   <button
                     key={val}
                     type="button"
-                    onClick={() => setRating(val)}
-                    className={`transform transition-all duration-200 hover:scale-110 ${
-                      rating >= val ? "text-yellow-400 scale-110" : "text-gray-300 hover:text-yellow-300"
+                    aria-label={`Rate ${val} out of 5`}
+                    aria-pressed={rating === val}
+                    disabled={createMutation.isPending}
+                    onClick={() => {
+                      setRating(val);
+                      setFormError("");
+                    }}
+                    className={`p-1 rounded transition-colors ${
+                      rating >= val ? "text-warn" : "text-slate-300 hover:text-muted"
                     }`}
                   >
-                    <FaStar className="text-3xl" />
+                    <FaStar className="w-5 h-5" aria-hidden="true" />
                   </button>
                 ))}
-                <span className="ml-3 text-lg font-semibold text-gray-700">
+                <span className="ml-2 text-sm font-semibold text-ink tabular-nums">
                   {rating}/5
                 </span>
               </div>
             </div>
 
-            {/* Review Text */}
-            <div className="space-y-2">
-              <label className="block text-sm font-semibold text-gray-700">Your Review</label>
+            <div className="app-field">
+              <label htmlFor="site-review-text" className="app-label">
+                Your review
+              </label>
               <textarea
-                value={reviewText}
-                onChange={(e) => setReviewText(e.target.value)}
-                placeholder="Share your experience... What did you like? What could be improved?"
-                className="w-full p-4 border-2 border-gray-200 rounded-xl focus:border-sky-500 focus:ring-2 focus:ring-sky-200 transition-all resize-none"
-                rows={5}
-                maxLength={500}
+                id="site-review-text"
+                rows={4}
+                maxLength={1000}
+                value={text}
+                disabled={createMutation.isPending}
+                aria-invalid={formError ? "true" : undefined}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setFormError("");
+                }}
+                placeholder="Write at least 5 characters about your experience…"
+                className="app-input"
               />
-              <div className="flex justify-between text-xs text-gray-500">
-                <span>{reviewText.length}/500 characters</span>
-                <span>{!reviewText.trim() && "Required"}</span>
+              <div className="flex justify-between app-help">
+                <span>5–1000 characters</span>
+                <span className="tabular-nums">{text.trim().length}/1000</span>
               </div>
             </div>
 
-            {/* Submit Button */}
-            <button
-              disabled={submitting || !reviewText.trim()}
-              className="w-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-semibold py-4 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transform transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] shadow-md hover:shadow-lg"
-            >
-              {submitting ? (
-                <span className="flex items-center justify-center gap-2">
-                  <span className="loading loading-infinity loading-xl"></span>
-                  Submitting...
-                </span>
-              ) : (
-                "Submit Review"
-              )}
-            </button>
+            {formError && (
+              <p role="alert" className="app-notice app-notice-danger font-medium">
+                {formError}
+              </p>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={createMutation.isPending}
+                className="app-action"
+              >
+                {createMutation.isPending ? "Submitting…" : "Submit review"}
+              </button>
+            </div>
           </form>
-        </div>
+        </section>
 
-        {/* 🔹 Reviews List */}
-        <div className="bg-white rounded-2xl max-w-4xl mx-auto  shadow-lg overflow-hidden">
-          <div className="bg-gradient-to-r from-indigo-500 to-purple-600 p-6">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              My Reviews
-              <span className="bg-white/20 px-3 py-1 rounded-full text-sm">
-                {sortedReviews.length}
-              </span>
-            </h2>
-          </div>
+        {/* Reviews List */}
+        <section className="space-y-4 max-w-3xl">
+          <h2 className="app-section-title">
+            Recent reviews ({reviews.length})
+          </h2>
 
-          {sortedReviews.length === 0 ? (
-            <div className="p-12 text-center">
-              <div className="text-gray-300 mb-4">
-                <FaStar className="text-2xl inline-block opacity-30" />
-              </div>
-              <p className="text-gray-500 text-lg">No reviews yet</p>
-              <p className="text-gray-400 text-sm mt-2">Be the first to share your experience!</p>
-            </div>
+          {isLoading ? (
+            <LoadingState label="Loading reviews" />
+          ) : isError ? (
+            <ErrorState
+              title="Failed to load reviews"
+              description={apiErrorMessage(
+                error,
+                "Check your connection and try again.",
+              )}
+              onRetry={refetch}
+            />
+          ) : reviews.length === 0 ? (
+            <EmptyState
+              title="No reviews yet"
+              description="Be the first to share your experience above."
+            />
           ) : (
-            <div className="divide-y divide-gray-100">
-              {sortedReviews.map((r) => (
-                <div
-                  key={r._id}
-                  className="p-6 hover:bg-gray-50 transition-colors duration-200 group"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-start gap-4">
-                    {/* Content */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-4 mb-3">
-                        <div>
-                          <h3 className="font-bold text-gray-800 text-lg">{r.name}</h3>
-                          <p className="text-sm text-gray-500 mt-1">
-                            {new Date(r.createdAt).toLocaleDateString('en-US', {
-                              year: 'numeric',
-                              month: 'long',
-                              day: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })}
-                          </p>
+            <div className="app-surface divide-y divide-line">
+              {reviews.map((r) => {
+                const isOwn = mineIds.has(r.id);
+                const isDeleting =
+                  deleteMutation.isPending && deletingId === r.id;
+                const dateLabel = r.createdAt
+                  ? formatDateLabel(dhakaToday(new Date(r.createdAt)))
+                  : "";
+
+                return (
+                  <div key={r.id} className="p-5 flex items-start justify-between gap-4 flex-wrap">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      {r.userPhotoUrl ? (
+                        <img
+                          src={r.userPhotoUrl}
+                          alt={r.userName || "Reviewer"}
+                          className="w-10 h-10 rounded-full object-cover border border-line shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-brand-soft text-brand flex items-center justify-center shrink-0">
+                          <FaUserCircle className="w-6 h-6" aria-hidden="true" />
                         </div>
-                        
-                        {/* Rating Stars Display */}
-                        <div className="flex items-center gap-1 bg-yellow-50 px-3 py-1.5 rounded-full">
-                          {[...Array(5)].map((_, i) => (
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold text-ink text-sm">
+                            {r.userName || "Patient"}
+                          </h3>
+                          {dateLabel && (
+                            <span className="text-xs text-muted">
+                              &middot; {dateLabel}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 my-1.5" aria-label={`${r.rating} out of 5 stars`}>
+                          {[1, 2, 3, 4, 5].map((n) => (
                             <FaStar
-                              key={i}
-                              className={`text-lg ${
-                                i < r.rating ? "text-yellow-400" : "text-gray-300"
+                              key={n}
+                              aria-hidden="true"
+                              className={`w-3.5 h-3.5 ${
+                                n <= r.rating ? "text-warn" : "text-slate-300"
                               }`}
                             />
                           ))}
-                          <span className="ml-2 text-sm font-semibold text-gray-700">
-                            {r.rating}.0
-                          </span>
                         </div>
+
+                        <p className="text-sm text-ink whitespace-pre-wrap break-words">
+                          {r.text}
+                        </p>
                       </div>
-
-                      <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">
-                        {r.review}
-                      </p>
                     </div>
 
-                    {/* Delete Button - Bottom Right */}
-                    <div className="flex sm:flex-col items-end justify-end sm:justify-start">
+                    {isOwn && (
                       <button
-                        onClick={() => handleDelete(r._id.toString())}
-                        disabled={deletingId === r._id.toString()}
-                        className="group/btn flex items-center gap-2 px-4 py-2 text-red-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
-                        title="Delete review"
+                        type="button"
+                        disabled={deleteMutation.isPending}
+                        onClick={() => handleDelete(r.id)}
+                        className="app-action app-action-danger app-action-sm shrink-0"
                       >
-                        {deletingId === r._id.toString() ? (
-                          <>
-                           <span className="loading loading-infinity loading-xl"></span>
-                            <span className="text-sm">Deleting...</span>
-                          </>
-                        ) : (
-                          <>
-                            <FaTrash className="group-hover/btn:scale-110 transition-transform" />
-                            <span className="text-sm font-medium hidden sm:inline">Delete</span>
-                          </>
-                        )}
+                        <FaTrash className="w-3.5 h-3.5" aria-hidden="true" />
+                        {isDeleting ? "Deleting…" : "Delete"}
                       </button>
-                    </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
-        </div>
-
+        </section>
       </div>
     </div>
   );

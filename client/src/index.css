@@ -20,6 +20,24 @@
   --red: #a33d3d;
 }
 
+/* Palette as Tailwind utilities: text-ink, text-muted, bg-canvas, bg-surface, border-line,
+   bg-brand, text-brand, bg-brand-soft, text-navy, text-warn, text-danger. Use these, not raw hues. */
+@theme {
+  --color-ink: #18303b;
+  --color-muted: #5d7079;
+  --color-line: #d9e2e5;
+  --color-canvas: #f3f6f7;
+  --color-surface: #ffffff;
+  --color-navy: #163d4b;
+  --color-brand: #147d78;
+  --color-brand-strong: #0d6864;
+  --color-brand-soft: #e5f3f1;
+  --color-warn: #a75d16;
+  --color-warn-soft: #fff3df;
+  --color-danger: #a33d3d;
+  --color-danger-soft: #faeaea;
+}
+
 * { box-sizing: border-box; }
 html { min-width: 320px; background: var(--canvas); }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--canvas); color: var(--ink); }
@@ -49,6 +67,51 @@ a { color: inherit; }
 .app-table-wrap th { background: #f5f8f8; color: #50656e; text-align: left; font-size: .78rem; font-weight: 650; }
 .app-table-wrap th, .app-table-wrap td { padding: 13px 16px; border-bottom: 1px solid #e5ebed; }
 .app-table-wrap tr:last-child td { border-bottom: 0; }
+.app-table-wrap td { font-variant-numeric: tabular-nums; }
+.app-table-wrap tbody tr:hover { background: #f8fbfb; }
+
+html { caret-color: var(--teal); accent-color: var(--teal); }
+
+/* Buttons: variants on top of .app-action */
+.app-action:disabled, .app-action[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.app-action-danger { background: #fff; color: var(--red); border-color: #e2b8b8; }
+.app-action-danger:hover { background: var(--danger-soft, #faeaea); border-color: var(--red); }
+.app-action-sm { min-height: 34px; padding: 5px 12px; font-size: .875rem; }
+.app-link { color: var(--teal); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #9cccc7; }
+.app-link:hover { text-decoration-color: var(--teal); }
+
+/* Forms */
+.app-field { display: grid; gap: 6px; align-content: start; }
+.app-label { font-size: .875rem; font-weight: 600; color: var(--ink); }
+.app-help { font-size: .8rem; color: var(--muted); }
+.app-error-text { font-size: .8rem; color: var(--red); }
+.app-input { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid #c3d2d6; border-radius: 6px; background: #fff; color: var(--ink); transition: border-color .16s ease, box-shadow .16s ease; }
+.app-input::placeholder { color: #6f828a; }
+.app-input:hover { border-color: #97afb6; }
+.app-input:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px rgb(20 125 120 / 18%); }
+.app-input:disabled { background: #eef2f3; color: #7a8c93; cursor: not-allowed; }
+.app-input[aria-invalid="true"] { border-color: var(--red); }
+textarea.app-input { min-height: 96px; resize: vertical; line-height: 1.5; }
+
+/* Tabs / segmented filters (role="tablist" + buttons with aria-selected) */
+.app-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.app-tab { min-height: 34px; padding: 6px 14px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-weight: 600; font-size: .875rem; cursor: pointer; }
+.app-tab:hover { color: var(--ink); background: #f1f5f6; }
+.app-tab[aria-selected="true"], .app-tab.is-active { background: var(--teal-soft); color: #0f5f5b; }
+
+/* Plain figures row: label over number, divided, no icons or accents */
+.app-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.app-stat { padding: 16px 18px; border-right: 1px solid #e5ebed; }
+.app-stat:last-child { border-right: 0; }
+.app-stat dt { font-size: .8rem; color: var(--muted); font-weight: 600; }
+.app-stat dd { margin: 4px 0 0; font-size: 1.5rem; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .app-stat { border-right: 0; border-bottom: 1px solid #e5ebed; } .app-stat:last-child { border-bottom: 0; } }
+
+/* Inline notices (success / warning / error), full border + tint, never a side bar */
+.app-notice { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: #f5f8f8; color: var(--ink); font-size: .9rem; }
+.app-notice-success { background: #e8f4ed; border-color: #cce5d5; color: #22593a; }
+.app-notice-warning { background: #fff3df; border-color: #f3dfbd; color: #7a4614; }
+.app-notice-danger { background: #faeaea; border-color: #efcccc; color: #873434; }
 
 @media (max-width: 640px) {
   .app-content { width: min(100% - 28px, 1440px); padding-block: 24px 40px; }

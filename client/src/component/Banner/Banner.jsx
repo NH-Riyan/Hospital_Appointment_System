@@ -4,37 +4,12 @@ import { useSearchParams } from "react-router";
 import { FiSearch } from "react-icons/fi";
 import { IoClose } from "react-icons/io5";
 import { MdOutlineLocalHospital } from "react-icons/md";
-import { RiHeartPulseLine } from "react-icons/ri";
 import { TbChevronDown } from "react-icons/tb";
 import { BsCheckCircleFill } from "react-icons/bs";
 import { useDepartments, useDoctorSearch } from "../Hooks/useDoctorSearch";
 import { addDays, apiErrorMessage, dhakaToday, formatDateLabel } from "../../utils/dhakaDate";
 import DoctorCard from "../Card/DoctorCard";
-
-// Decorative emoji per department name; unknown departments get a default.
-const deptEmoji = {
-  Cardiology: "❤️",
-  Neurology: "🧠",
-  Dermatology: "🩺",
-  Orthopedics: "🦴",
-  Pediatrics: "👶",
-  "General Medicine": "💊",
-  "Gynecology & Obstetrics": "🌸",
-  Psychiatry: "🧘",
-  Radiology: "🔬",
-  Oncology: "🎗️",
-  Gastroenterology: "🫁",
-  Endocrinology: "⚗️",
-  Urology: "💧",
-  Nephrology: "🫘",
-  Pulmonology: "💨",
-  Ophthalmology: "👁️",
-  "ENT (Otolaryngology)": "👂",
-  Anesthesiology: "💉",
-  "Plastic Surgery": "✂️",
-  Physiotherapy: "🏃",
-};
-const emojiFor = (name) => deptEmoji[name] || "🏥";
+import { EmptyState } from "../UI";
 
 const SORT_OPTIONS = [
   { value: "name_asc", label: "Name (A–Z)" },
@@ -182,33 +157,25 @@ const Banner = () => {
     setSearchParams({}, { replace: true });
   };
 
-  const selectedObj = { emoji: selectedSpecialty ? emojiFor(selectedSpecialty) : "" };
-
   return (
-    <div className="w-11/12 mx-auto pb-20 mb-10">
-      {/* ── Hero (unchanged) ── */}
-      <div className="relative rounded-3xl shadow-2xl">
+    <div className="w-full">
+      {/* ── Hero ── */}
+      <div className="relative rounded-xl border border-line bg-navy min-h-[360px] sm:min-h-[400px] flex flex-col justify-center">
         <img
           src={banner}
           alt="Hospital Banner"
-          className="w-full h-[440px] rounded-2xl object-cover"
+          className="absolute inset-0 w-full h-full rounded-xl object-cover"
         />
-        <div className="absolute inset-0 rounded-xl bg-gradient-to-r from-blue-950/80 via-blue-900/55 to-transparent" />
+        <div className="absolute inset-0 rounded-xl bg-navy/75" aria-hidden="true" />
 
-        <div className="absolute inset-0 flex flex-col justify-center px-10 md:px-16 gap-4">
-          <div className="badge badge-outline text-white border-white/30 bg-white/10 backdrop-blur-sm gap-2 py-3 px-4 text-xs font-semibold tracking-widest uppercase w-fit">
-            <RiHeartPulseLine className="text-sky-400 text-sm" />
-            Trusted Healthcare Platform
-          </div>
-
+        <div className="relative z-10 flex flex-col justify-center px-5 py-8 sm:px-10 md:px-14 gap-5">
           <div>
-            <h1 className="text-4xl md:text-5xl font-extrabold text-white leading-tight tracking-tight">
-              Find the Right <span className="text-sky-400">Doctor,</span>
-            </h1>
-            <h1 className="text-4xl md:text-5xl font-extrabold text-white leading-tight tracking-tight">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-white leading-tight tracking-tight">
+              Find the Right Doctor,
+              <br />
               Right Away
             </h1>
-            <p className="text-white/60 mt-2 text-sm font-medium">
+            <p className="text-white/85 mt-2 text-sm sm:text-base max-w-xl">
               Search from our verified specialists across all departments
             </p>
           </div>
@@ -216,31 +183,39 @@ const Banner = () => {
           <div className="relative max-w-2xl" ref={specRef}>
             <form
               onSubmit={handleSearch}
-              className="flex items-center bg-white/95 backdrop-blur-md rounded-2xl shadow-xl shadow-black/25 p-1.5 gap-2"
+              className="flex flex-wrap sm:flex-nowrap items-center bg-white rounded-lg border border-line p-1.5 gap-2"
             >
               <button
                 type="button"
                 onClick={() => setSpecOpen((o) => !o)}
                 disabled={deptError}
                 title={deptError ? "Couldn't load departments" : undefined}
-                className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold
-                  transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0
-                  ${
-                    selectedSpecialty
-                      ? "bg-blue-600 text-white hover:bg-blue-700"
-                      : "bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
-                  }`}
+                aria-expanded={specOpen}
+                aria-haspopup="listbox"
+                className={`flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                  selectedSpecialty
+                    ? "bg-brand text-white border-brand hover:bg-brand-strong"
+                    : "bg-brand-soft text-navy border-line hover:bg-slate-100"
+                }`}
               >
-                <MdOutlineLocalHospital className="text-base shrink-0" />
+                <MdOutlineLocalHospital className="text-base shrink-0" aria-hidden="true" />
                 {selectedSpecialty ? (
                   <>
-                    <span className="text-sm">{selectedObj?.emoji}</span>
-                    <span className="max-w-[90px] truncate">
+                    <span className="max-w-[120px] truncate">
                       {selectedSpecialty}
                     </span>
                     <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label="Clear specialty"
                       onClick={clearSpecialty}
-                      className="ml-1 hover:opacity-70 transition-opacity"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          clearSpecialty(e);
+                        }
+                      }}
+                      className="ml-1 hover:opacity-75 transition-opacity inline-flex items-center"
                     >
                       <IoClose className="text-base" />
                     </span>
@@ -250,67 +225,76 @@ const Banner = () => {
                     <span>{deptError ? "Couldn't load departments" : "Specialty"}</span>
                     <TbChevronDown
                       className={`text-base transition-transform duration-200 ${specOpen ? "rotate-180" : ""}`}
+                      aria-hidden="true"
                     />
                   </>
                 )}
               </button>
 
-              <div className="w-px h-7 bg-gray-200 shrink-0" />
+              <div className="hidden sm:block w-px h-7 bg-line shrink-0" aria-hidden="true" />
 
               <input
                 type="text"
+                aria-label="Search by doctor name"
                 placeholder="Search by doctor name…"
                 maxLength={100}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="flex-1 bg-transparent outline-none text-sm text-gray-700 placeholder-gray-400 px-2 py-2 min-w-0"
+                className="flex-1 bg-transparent outline-none text-sm text-ink placeholder:text-muted px-2 py-2 min-w-0"
               />
 
-             {hasSearch && isPending && (
-  <div className="absolute right-32 flex items-center">
-    <span className="loading loading-infinity loading-md text-sky-500"></span>
-  </div>
-)}
+              {hasSearch && isPending && (
+                <span
+                  className="loading loading-spinner loading-sm text-brand shrink-0"
+                  role="status"
+                  aria-label="Searching"
+                />
+              )}
 
               <button
                 type="submit"
-                className="btn btn-primary rounded-xl gap-2 text-sm px-5 shrink-0 border-0 bg-blue-600 hover:bg-blue-700 text-white"
+                className="app-action shrink-0 w-full sm:w-auto"
               >
-                <FiSearch className="text-base" />
+                <FiSearch className="text-base" aria-hidden="true" />
                 Search
               </button>
             </form>
 
             {specOpen && (
-              <div className="absolute top-[calc(100%+10px)] left-0 w-72 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden">
-                <div className="p-3 border-b border-gray-100">
+              <div className="absolute top-[calc(100%+8px)] left-0 w-full sm:w-72 bg-white rounded-lg border border-line shadow-md z-50 overflow-hidden">
+                <div className="p-2.5 border-b border-line">
                   <input
                     type="text"
+                    aria-label="Filter specialties"
                     placeholder="Filter specialties…"
                     value={filterQuery}
                     onChange={(e) => setFilterQuery(e.target.value)}
                     autoFocus
-                    className="input input-sm input-bordered w-full rounded-xl text-sm focus:outline-blue-400"
+                    className="app-input min-h-[36px] py-1.5 text-sm"
                   />
                 </div>
-                <ul className="max-h-56 overflow-y-auto py-2 px-2">
+                <ul role="listbox" className="max-h-56 overflow-y-auto py-1.5 px-1.5">
                   {filtered.length === 0 && (
-                    <li className="text-center text-gray-400 text-sm py-4">
+                    <li className="text-center text-muted text-sm py-4">
                       No specialty found
                     </li>
                   )}
                   {filtered.map((dept) => (
                     <li
                       key={dept.id}
+                      role="option"
+                      aria-selected={departmentId === dept.id}
                       onClick={() => chooseSpecialty(dept)}
-                      className={`flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer text-sm font-medium
-                        transition-colors duration-150
-                        ${departmentId === dept.id ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-50"}`}
+                      className={`flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer text-sm font-medium transition-colors ${
+                        departmentId === dept.id
+                          ? "bg-brand-soft text-navy font-semibold"
+                          : "text-ink hover:bg-slate-50"
+                      }`}
                     >
-                      <span className="text-base w-5 text-center">{emojiFor(dept.name)}</span>
-                      <span className="flex-1">{dept.name}</span>
+                      <MdOutlineLocalHospital className="text-base shrink-0 text-muted" aria-hidden="true" />
+                      <span className="flex-1 truncate">{dept.name}</span>
                       {departmentId === dept.id && (
-                        <BsCheckCircleFill className="text-blue-500 text-sm" />
+                        <BsCheckCircleFill className="text-brand text-sm shrink-0" aria-hidden="true" />
                       )}
                     </li>
                   ))}
@@ -319,7 +303,7 @@ const Banner = () => {
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2 mt-1">
+          <div className="flex flex-wrap gap-2">
             {quickDepartments.map((dept) => {
               const isActive = departmentId === dept.id;
               return (
@@ -327,14 +311,14 @@ const Banner = () => {
                   key={dept.id}
                   type="button"
                   onClick={() => handleQuickTag(dept)}
-                  className={`badge gap-1.5 py-3 px-3 text-xs font-semibold cursor-pointer border transition-all duration-200
-                    ${
-                      isActive
-                        ? "bg-sky-400 border-sky-400 text-blue-950"
-                        : "bg-white/10 backdrop-blur-sm border-white/25 text-white hover:bg-white/20"
-                    }`}
+                  aria-pressed={isActive}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer border transition-colors ${
+                    isActive
+                      ? "bg-brand border-brand text-white"
+                      : "bg-white/15 border-white/30 text-white hover:bg-white/25"
+                  }`}
                 >
-                  {emojiFor(dept.name)} {dept.name}
+                  {dept.name}
                 </button>
               );
             })}
@@ -343,9 +327,9 @@ const Banner = () => {
       </div>
 
       {/* ── Filters ── */}
-      <div className="mt-6 bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex flex-wrap items-end gap-x-6 gap-y-4">
-        <div>
-          <span className="block text-xs font-semibold text-gray-500 mb-1.5">Available on</span>
+      <div className="mt-6 app-surface p-4 flex flex-wrap items-end gap-x-5 gap-y-4">
+        <div className="app-field">
+          <span className="app-label">Available on</span>
           <div className="flex flex-wrap items-center gap-2">
             {[
               { label: "Today", value: today },
@@ -355,10 +339,11 @@ const Banner = () => {
                 key={chip.label}
                 type="button"
                 onClick={() => updateParams({ availableOn: availableOn === chip.value ? "" : chip.value })}
-                className={`badge gap-1.5 py-3.5 px-3 text-xs font-semibold cursor-pointer border transition-all duration-200 ${
+                aria-pressed={availableOn === chip.value}
+                className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer border transition-colors ${
                   availableOn === chip.value
-                    ? "bg-blue-600 border-blue-600 text-white"
-                    : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                    ? "bg-brand border-brand text-white"
+                    : "bg-white border-line text-ink hover:bg-slate-50"
                 }`}
               >
                 {chip.label}
@@ -374,17 +359,18 @@ const Banner = () => {
                 const v = e.target.value;
                 updateParams({ availableOn: v >= today && v <= lastBookable ? v : "" });
               }}
-              className="input input-sm input-bordered rounded-xl text-xs"
+              className="app-input min-h-[38px] py-1.5 text-xs w-auto"
             />
             {availableOn && (
-              <span className="text-xs text-gray-500">{formatDateLabel(availableOn)}</span>
+              <span className="text-xs text-muted">{formatDateLabel(availableOn)}</span>
             )}
           </div>
         </div>
 
-        <label className="block">
-          <span className="block text-xs font-semibold text-gray-500 mb-1.5">Max fee (৳)</span>
+        <div className="app-field w-full sm:w-32">
+          <label htmlFor="banner-max-fee" className="app-label">Max fee (৳)</label>
           <input
+            id="banner-max-fee"
             type="number"
             min="0"
             step="1"
@@ -392,13 +378,14 @@ const Banner = () => {
             placeholder="Any"
             value={maxFee}
             onChange={(e) => updateParams({ maxFee: cleanInt(e.target.value) })}
-            className="input input-sm input-bordered rounded-xl text-sm w-28"
+            className="app-input min-h-[38px] py-1.5 text-sm"
           />
-        </label>
+        </div>
 
-        <label className="block">
-          <span className="block text-xs font-semibold text-gray-500 mb-1.5">Min experience (yrs)</span>
+        <div className="app-field w-full sm:w-36">
+          <label htmlFor="banner-min-exp" className="app-label">Min experience (yrs)</label>
           <input
+            id="banner-min-exp"
             type="number"
             min="0"
             step="1"
@@ -406,16 +393,17 @@ const Banner = () => {
             placeholder="Any"
             value={minExperience}
             onChange={(e) => updateParams({ minExperience: cleanInt(e.target.value) })}
-            className="input input-sm input-bordered rounded-xl text-sm w-28"
+            className="app-input min-h-[38px] py-1.5 text-sm"
           />
-        </label>
+        </div>
 
-        <label className="block">
-          <span className="block text-xs font-semibold text-gray-500 mb-1.5">Sort by</span>
+        <div className="app-field w-full sm:w-44">
+          <label htmlFor="banner-sort" className="app-label">Sort by</label>
           <select
+            id="banner-sort"
             value={sort}
             onChange={(e) => updateParams({ sort: e.target.value })}
-            className="select select-sm select-bordered rounded-xl text-sm"
+            className="app-input min-h-[38px] py-1.5 text-sm"
           >
             {SORT_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -423,40 +411,40 @@ const Banner = () => {
               </option>
             ))}
           </select>
-        </label>
+        </div>
       </div>
 
       {/* ── Search Results ── */}
       {hasSearch && (
         <div className="mt-8">
           {/* Header */}
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-lg font-bold text-gray-800">
-                {isPending || isPlaceholderData
-                  ? "Searching…"
-                  : `${total} doctor${total !== 1 ? "s" : ""} found`}
-              </h2>
-    
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="app-section-title">
+              {isPending || isPlaceholderData
+                ? "Searching…"
+                : `${total} doctor${total !== 1 ? "s" : ""} found`}
+            </h2>
             <button
+              type="button"
               onClick={clearAll}
-              className="btn btn-ghost btn-sm gap-1 text-gray-500 hover:text-red-500"
+              className="app-action app-action-secondary app-action-sm"
             >
-              <IoClose /> Clear results
+              <IoClose aria-hidden="true" /> Clear results
             </button>
           </div>
 
           {/* Error */}
           {isError && (
-            <div className="alert alert-error rounded-2xl" role="alert">
+            <div className="app-notice app-notice-danger flex flex-wrap items-center justify-between gap-3" role="alert">
               <span>{apiErrorMessage(error)}</span>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => refetch()}>
-                Try again
-              </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={clearAll}>
-                Clear filters
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="app-action app-action-secondary app-action-sm" onClick={() => refetch()}>
+                  Try again
+                </button>
+                <button type="button" className="app-action app-action-secondary app-action-sm" onClick={clearAll}>
+                  Clear filters
+                </button>
+              </div>
             </div>
           )}
 
@@ -466,26 +454,25 @@ const Banner = () => {
               {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div
                   key={i}
-                  className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden animate-pulse"
+                  className="app-surface overflow-hidden animate-pulse"
                 >
-                  <div className="h-1.5 bg-gray-200 w-full" />
                   <div className="p-5 space-y-4">
                     <div className="flex gap-4">
-                      <div className="w-[68px] h-[68px] rounded-2xl bg-gray-200 shrink-0" />
+                      <div className="w-[68px] h-[76px] rounded-md bg-slate-200 shrink-0" />
                       <div className="flex-1 space-y-2 pt-1">
-                        <div className="h-4 bg-gray-200 rounded w-3/4" />
-                        <div className="h-5 bg-gray-100 rounded-full w-2/4" />
-                        <div className="h-4 bg-gray-100 rounded-full w-1/3" />
+                        <div className="h-4 bg-slate-200 rounded w-3/4" />
+                        <div className="h-4 bg-slate-100 rounded w-2/4" />
+                        <div className="h-3 bg-slate-100 rounded w-1/3" />
                       </div>
                     </div>
                     <div className="space-y-2">
-                      <div className="h-3 bg-gray-100 rounded w-2/3" />
-                      <div className="h-3 bg-gray-100 rounded w-1/2" />
+                      <div className="h-3 bg-slate-100 rounded w-2/3" />
+                      <div className="h-3 bg-slate-100 rounded w-1/2" />
                     </div>
-                    <div className="h-px bg-gray-100" />
+                    <div className="h-px bg-line" />
                     <div className="flex gap-2">
-                      <div className="flex-1 h-8 bg-gray-100 rounded-xl" />
-                      <div className="flex-1 h-8 bg-blue-100 rounded-xl" />
+                      <div className="flex-1 h-9 bg-slate-100 rounded-md" />
+                      <div className="flex-1 h-9 bg-slate-200 rounded-md" />
                     </div>
                   </div>
                 </div>
@@ -495,30 +482,30 @@ const Banner = () => {
 
           {/* No results */}
           {!isPending && !isError && results.length === 0 && (
-            <div className="text-center py-20 bg-white/80 backdrop-blur-xl rounded-3xl border border-gray-100 shadow-sm">
-              <p className="text-5xl mb-4">🔍</p>
-              <p className="font-bold text-gray-700 text-lg">
-                No doctors found
-              </p>
-              <p className="text-sm text-gray-400 mt-1 mb-5">
-                Try a different name, department or filter
-              </p>
-              {total > 0 && page > 1 && (
-                <button
-                  type="button"
-                  onClick={() => updateParams({ page: "" }, { keepPage: true })}
-                  className="btn btn-sm btn-primary rounded-xl mr-2"
-                >
-                  Back to page 1
-                </button>
-              )}
-              <button
-                onClick={clearAll}
-                className="btn btn-sm btn-outline rounded-xl border-gray-300 text-gray-500"
-              >
-                Clear search
-              </button>
-            </div>
+            <EmptyState
+              title="No doctors found"
+              description="Try a different name, department or filter"
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+                  {total > 0 && page > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => updateParams({ page: "" }, { keepPage: true })}
+                      className="app-action app-action-sm"
+                    >
+                      Back to page 1
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={clearAll}
+                    className="app-action app-action-secondary app-action-sm"
+                  >
+                    Clear search
+                  </button>
+                </div>
+              }
+            />
           )}
 
           {/* Doctor Cards Grid : mapped from results */}
@@ -538,18 +525,18 @@ const Banner = () => {
             <div className="flex items-center justify-center gap-3 mt-8">
               <button
                 type="button"
-                className="btn btn-sm btn-outline rounded-xl"
+                className="app-action app-action-secondary app-action-sm"
                 disabled={page <= 1}
                 onClick={() => updateParams({ page: page - 1 }, { keepPage: true })}
               >
                 Previous
               </button>
-              <span className="text-sm text-gray-500">
+              <span className="text-sm text-muted">
                 Page {page} of {totalPages}
               </span>
               <button
                 type="button"
-                className="btn btn-sm btn-outline rounded-xl"
+                className="app-action app-action-secondary app-action-sm"
                 disabled={page >= totalPages}
                 onClick={() => updateParams({ page: page + 1 }, { keepPage: true })}
               >

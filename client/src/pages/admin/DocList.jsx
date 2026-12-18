@@ -1,289 +1,702 @@
-import React, { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Swal from "sweetalert2";
+import { HiOutlineXMark } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import Swal from "sweetalert2"; // Assuming you use Swal for alerts
-import { 
-  FaCircleCheck, 
-  FaClock, 
-  FaBan, 
-  FaStethoscope,
-  FaLock
-} from "react-icons/fa6";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  StatusBadge,
+} from "../../component/UI";
+import {
+  WEEKDAYS,
+  apiErrorMessage,
+  formatTaka,
+} from "../../utils/dhakaDate";
+
+const STATUS_TABS = [
+  ["pending", "Pending"],
+  ["approved", "Approved"],
+  ["rejected", "Rejected"],
+  ["suspended", "Suspended"],
+  ["draft", "Draft"],
+];
+
+const STATUS_TONE = {
+  draft: "neutral",
+  pending: "warning",
+  approved: "success",
+  rejected: "danger",
+  suspended: "danger",
+};
+
+const STATUS_LABEL = {
+  draft: "Draft",
+  pending: "Pending",
+  approved: "Approved",
+  rejected: "Rejected",
+  suspended: "Suspended",
+};
+
+const MIME_LABEL = {
+  "application/pdf": "PDF",
+  "image/jpeg": "JPEG",
+  "image/png": "PNG",
+};
 
 const DocList = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState("all");
-  
-  // ✅ State for Password Modal
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState(null); // { type: 'approve' | 'reject', email: string }
-  const [adminPassword, setAdminPassword] = useState("");
-  const [authError, setAuthError] = useState("");
+  const [statusFilter, setStatusFilter] = useState("pending");
+  const [selectedId, setSelectedId] = useState(null);
+  const [openingDocId, setOpeningDocId] = useState(null);
+  const [actingKey, setActingKey] = useState("");
 
-  const { data: doctors = [], isLoading, isError } = useQuery({
-    queryKey: ["doctors"],
-    queryFn: async () => {
-      const res = await axiosSecure.get("/doctors");
-      return res.data || [];
-    },
+  const {
+    data: doctors = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["adminDoctors", statusFilter],
+    queryFn: async () =>
+      (
+        await axiosSecure.get("/admin/doctors", {
+          params: { status: statusFilter },
+        })
+      ).data,
   });
 
-  // Mutations (No onSuccess here, we handle it manually after auth)
-  const approveMutation = useMutation({
-    mutationFn: ({ email }) =>
-      axiosSecure.put(`/doctor-profile?email=${email}`, { status: "approved" }),
+  const {
+    data: detail,
+    isLoading: detailLoading,
+    isError: detailError,
+    error: detailErrObj,
+    refetch: refetchDetail,
+  } = useQuery({
+    queryKey: ["adminDoctor", selectedId],
+    enabled: Boolean(selectedId),
+    queryFn: async () =>
+      (await axiosSecure.get(`/admin/doctors/${selectedId}`)).data,
   });
 
-  const cancelMutation = useMutation({
-    mutationFn: ({ email }) =>
-      axiosSecure.put(`/doctor-profile?email=${email}`, { status: "cancelled" }),
-  });
-
-  const allDoctors = doctors;
-  const approvedDoctors = doctors.filter((d) => d.status === "approved");
-  const pendingDoctors = doctors.filter((d) => d.status === "pending" || !d.status);
-  const cancelledDoctors = doctors.filter((d) => d.status === "cancelled");
-
-  let displayed = allDoctors;
-  if (filter === "approved") displayed = approvedDoctors;
-  if (filter === "pending") displayed = pendingDoctors;
-  if (filter === "cancelled") displayed = cancelledDoctors;
-
-  // ✅ Handle Click to Open Modal
-  const handleActionClick = (type, email) => {
-    setPendingAction({ type, email });
-    setAdminPassword("");
-    setAuthError("");
-    setIsModalOpen(true);
-  };
-
-  // ✅ Verify Password and Execute Action
-  const verifyAndExecute = async () => {
-    // Authorization is enforced by the server (admin role); no client-side password.
-    try {
-      if (pendingAction.type === "approve") {
-        await approveMutation.mutateAsync({ email: pendingAction.email });
-        Swal.fire("Success", "Doctor approved successfully!", "success");
-      } else {
-        await cancelMutation.mutateAsync({ email: pendingAction.email });
-        Swal.fire("Success", "Doctor rejected successfully!", "success");
+  const actionMutation = useMutation({
+    mutationFn: async ({ id, action, reason }) => {
+      if (action === "reject") {
+        return (
+          await axiosSecure.post(`/admin/doctors/${id}/reject`, { reason })
+        ).data;
       }
-      
-      // Refresh data
-      queryClient.invalidateQueries({ queryKey: ["doctors"] });
-      setIsModalOpen(false);
-    } catch (error) {
-      console.error(error);
-      Swal.fire("Error", "Failed to update doctor status.", "error");
+      return (await axiosSecure.post(`/admin/doctors/${id}/${action}`)).data;
+    },
+    onMutate: ({ id, action }) => setActingKey(`${id}:${action}`),
+    onSuccess: async (_updated, { action }) => {
+      queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+      queryClient.invalidateQueries({ queryKey: ["adminDoctor", _updated.id] });
+      queryClient.invalidateQueries({ queryKey: ["adminStats"] });
+      const pastTense = {
+        approve: "approved",
+        reject: "rejected",
+        suspend: "suspended",
+        reinstate: "reinstated",
+      }[action];
+      await Swal.fire({
+        icon: "success",
+        title: "Doctor updated",
+        text: `Doctor profile has been ${pastTense}.`,
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onError: (err, { id }) => {
+      if (err?.response?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+        queryClient.invalidateQueries({ queryKey: ["adminDoctor", id] });
+      }
+      Swal.fire({
+        icon: "error",
+        title: "Action failed",
+        text: apiErrorMessage(err, "Could not update doctor status."),
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setActingKey(""),
+  });
+
+  const handleConfirmAction = async (doc, action) => {
+    if (actionMutation.isPending) return;
+
+    if (action === "reject") {
+      const result = await Swal.fire({
+        title: "Reject doctor profile?",
+        text: `Provide a reason for rejecting ${doc.name || "this doctor"}.`,
+        input: "textarea",
+        inputPlaceholder: "Explain what needs to be updated (5–500 characters)…",
+        inputAttributes: {
+          maxlength: "500",
+          "aria-label": "Rejection reason",
+        },
+        showCancelButton: true,
+        confirmButtonColor: "#dc2626",
+        cancelButtonColor: "#6b7280",
+        confirmButtonText: "Reject profile",
+        cancelButtonText: "Cancel",
+        inputValidator: (value) => {
+          const trimmed = String(value || "").trim();
+          if (trimmed.length < 5) {
+            return "Reason must be at least 5 characters.";
+          }
+          if (trimmed.length > 500) {
+            return "Reason must be 500 characters or fewer.";
+          }
+          return undefined;
+        },
+      });
+      if (result.isConfirmed) {
+        actionMutation.mutate({
+          id: doc.id,
+          action: "reject",
+          reason: result.value.trim(),
+        });
+      }
+      return;
+    }
+
+    const copy = {
+      approve: {
+        title: "Approve doctor?",
+        text: `Approve ${doc.name || "this doctor"} so patients can book appointments?`,
+        confirmText: "Yes, approve",
+        color: "#147d78",
+      },
+      suspend: {
+        title: "Suspend doctor?",
+        text: `Suspend ${doc.name || "this doctor"}? Their profile will be hidden from booking.`,
+        confirmText: "Yes, suspend",
+        color: "#dc2626",
+      },
+      reinstate: {
+        title: "Reinstate doctor?",
+        text: `Reinstate ${doc.name || "this doctor"} back to approved status?`,
+        confirmText: "Yes, reinstate",
+        color: "#147d78",
+      },
+    }[action];
+
+    const result = await Swal.fire({
+      title: copy.title,
+      text: copy.text,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: copy.color,
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: copy.confirmText,
+      cancelButtonText: "Cancel",
+    });
+
+    if (result.isConfirmed) {
+      actionMutation.mutate({ id: doc.id, action });
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-sky-50 to-teal-50 flex items-center justify-center">
-        <span className="loading loading-infinity loading-xl"></span>
-      </div>
-    );
-  }
+  const handleOpenDocument = async (doctorId, docId) => {
+    if (openingDocId) return;
+    setOpeningDocId(docId);
+    const win = window.open("about:blank", "_blank");
+    if (win) win.opener = null;
+    try {
+      const { data } = await axiosSecure.get(
+        `/admin/doctors/${doctorId}/documents/${docId}/url`,
+      );
+      if (win) win.location.href = data.url;
+      else window.open(data.url, "_blank", "noopener");
+    } catch (err) {
+      if (win) win.close();
+      Swal.fire({
+        icon: "error",
+        title: "Could not open document",
+        text: apiErrorMessage(err, "Failed to load document link."),
+        confirmButtonColor: "#147d78",
+      });
+    } finally {
+      setOpeningDocId(null);
+    }
+  };
 
-  if (isError) {
+  const renderActions = (doc, compact = false) => {
+    const busyApprove =
+      actionMutation.isPending && actingKey === `${doc.id}:approve`;
+    const busyReject =
+      actionMutation.isPending && actingKey === `${doc.id}:reject`;
+    const busySuspend =
+      actionMutation.isPending && actingKey === `${doc.id}:suspend`;
+    const busyReinstate =
+      actionMutation.isPending && actingKey === `${doc.id}:reinstate`;
+    const sizeCls = compact ? "app-action-sm" : "";
+
     return (
-      <div className="min-h-screen bg-gradient-to-br from-sky-50 to-teal-50 flex items-center justify-center">
-        <p className="text-red-500 text-lg font-semibold">Error loading doctors</p>
+      <div className="flex flex-wrap gap-2">
+        {doc.status === "pending" && (
+          <>
+            <button
+              type="button"
+              disabled={actionMutation.isPending}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleConfirmAction(doc, "approve");
+              }}
+              className={`app-action ${sizeCls}`}
+            >
+              {busyApprove ? "Approving…" : "Approve"}
+            </button>
+            <button
+              type="button"
+              disabled={actionMutation.isPending}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleConfirmAction(doc, "reject");
+              }}
+              className={`app-action app-action-danger ${sizeCls}`}
+            >
+              {busyReject ? "Rejecting…" : "Reject"}
+            </button>
+          </>
+        )}
+        {doc.status === "approved" && (
+          <button
+            type="button"
+            disabled={actionMutation.isPending}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleConfirmAction(doc, "suspend");
+            }}
+            className={`app-action app-action-danger ${sizeCls}`}
+          >
+            {busySuspend ? "Suspending…" : "Suspend"}
+          </button>
+        )}
+        {doc.status === "suspended" && (
+          <button
+            type="button"
+            disabled={actionMutation.isPending}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleConfirmAction(doc, "reinstate");
+            }}
+            className={`app-action ${sizeCls}`}
+          >
+            {busyReinstate ? "Reinstating…" : "Reinstate"}
+          </button>
+        )}
       </div>
     );
-  }
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-sky-50 via-white to-teal-50 p-6 md:p-10 relative">
-      <div className="max-w-7xl mx-auto">
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content space-y-6">
+        <PageHeader
+          title="Doctor verification & directory"
+          description="Inspect submitted credentials, schedules, and manage doctor status."
+        />
 
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-3">
-            <FaStethoscope className="text-3xl text-sky-600" />
-            <h1 className="text-4xl font-bold text-slate-900">Doctor Management</h1>
-          </div>
-          <p className="text-slate-600">Manage and approve doctor profiles</p>
-        </div>
-
-        {/* Filters */}
-        <div className="flex flex-wrap gap-3 mb-8">
-          <button
-            onClick={() => setFilter("all")}
-            className={`px-6 py-3 rounded-lg font-semibold transition ${
-              filter === "all"
-                ? "bg-gradient-to-r from-sky-600 to-sky-500 text-white shadow-lg"
-                : "bg-white border border-sky-200 text-sky-600 hover:bg-sky-50"
-            }`}
-          >
-            All ({allDoctors.length})
-          </button>
-
-          <button
-            onClick={() => setFilter("approved")}
-            className={`px-6 py-3 rounded-lg font-semibold flex items-center gap-2 transition ${
-              filter === "approved"
-                ? "bg-gradient-to-r from-green-600 to-green-500 text-white shadow-lg"
-                : "bg-white border border-green-200 text-green-600 hover:bg-green-50"
-            }`}
-          >
-            <FaCircleCheck /> Approved ({approvedDoctors.length})
-          </button>
-
-          <button
-            onClick={() => setFilter("pending")}
-            className={`px-6 py-3 rounded-lg font-semibold flex items-center gap-2 transition ${
-              filter === "pending"
-                ? "bg-gradient-to-r from-amber-600 to-amber-500 text-white shadow-lg"
-                : "bg-white border border-amber-200 text-amber-600 hover:bg-amber-50"
-            }`}
-          >
-            <FaClock /> Pending ({pendingDoctors.length})
-          </button>
-
-          <button
-            onClick={() => setFilter("cancelled")}
-            className={`px-6 py-3 rounded-lg font-semibold flex items-center gap-2 transition ${
-              filter === "cancelled"
-                ? "bg-gradient-to-r from-red-600 to-red-500 text-white shadow-lg"
-                : "bg-white border border-red-200 text-red-600 hover:bg-red-50"
-            }`}
-          >
-            <FaBan /> Cancelled ({cancelledDoctors.length})
-          </button>
-        </div>
-
-        {/* Cards */}
-        {displayed.length === 0 ? (
-          <div className="text-center py-16">
-            <p className="text-slate-600 text-lg">No doctors in this category</p>
-          </div>
-        ) : (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {displayed.map((doc) => (
-              <div
-                key={doc._id}
-                className="bg-white rounded-2xl border border-sky-100 shadow-lg hover:shadow-xl transition p-6"
+        {/* Status Tabs */}
+        <div className="app-tabs" role="tablist" aria-label="Doctor status filter">
+          {STATUS_TABS.map(([value, label]) => {
+            const active = statusFilter === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStatusFilter(value)}
+                className="app-tab"
               >
-                <h2 className="text-xl font-bold text-slate-900 mb-2">
-                  Dr. {doc.name}
-                </h2>
+                {label}
+              </button>
+            );
+          })}
+        </div>
 
-                <p className="text-sm text-slate-600 mb-1">{doc.email}</p>
+        {/* List */}
+        {isLoading ? (
+          <LoadingState label="Loading doctors" />
+        ) : isError ? (
+          <ErrorState
+            title="Failed to load doctors"
+            description={apiErrorMessage(
+              error,
+              "Check your connection and try again.",
+            )}
+            onRetry={refetch}
+          />
+        ) : doctors.length === 0 ? (
+          <EmptyState
+            title={`No ${STATUS_LABEL[statusFilter].toLowerCase()} doctors`}
+            description="Select another status tab to review other doctor accounts."
+          />
+        ) : (
+          <>
+            <div className="hidden md:block app-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Doctor</th>
+                    <th>Department</th>
+                    <th>Specialty</th>
+                    <th>BMDC Number</th>
+                    <th>Status</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {doctors.map((doc) => (
+                    <tr key={doc.id}>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(doc.id)}
+                          className="text-left font-semibold text-ink hover:text-brand transition-colors"
+                        >
+                          {doc.name}
+                        </button>
+                        <p className="text-xs text-muted">{doc.email}</p>
+                      </td>
+                      <td>
+                        <span className="text-sm text-ink">
+                          {doc.departmentName || "Not set"}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="text-sm text-ink">
+                          {doc.specialty || "Not set"}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="text-xs font-mono text-muted">
+                          {doc.bmdcRegNo || "Not provided"}
+                        </span>
+                      </td>
+                      <td>
+                        <StatusBadge tone={STATUS_TONE[doc.status]}>
+                          {STATUS_LABEL[doc.status] || doc.status}
+                        </StatusBadge>
+                      </td>
+                      <td>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(doc.id)}
+                            className="app-action app-action-secondary app-action-sm"
+                          >
+                            View details
+                          </button>
+                          {renderActions(doc, true)}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-                <p className="text-sm text-sky-600 font-semibold mb-4">
-                  {doc.specialty || "General"}
-                </p>
+            <div className="md:hidden app-surface divide-y divide-line">
+              {doctors.map((doc) => (
+                <div key={doc.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(doc.id)}
+                        className="text-left font-semibold text-ink hover:text-brand transition-colors"
+                      >
+                        {doc.name}
+                      </button>
+                      <p className="text-xs text-muted break-all">{doc.email}</p>
+                    </div>
+                    <StatusBadge tone={STATUS_TONE[doc.status]}>
+                      {STATUS_LABEL[doc.status] || doc.status}
+                    </StatusBadge>
+                  </div>
 
-                {/* Status */}
-                <div className="mb-4">
-                  {doc.status === "approved" ? (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 bg-green-100 text-green-700 rounded-full text-xs font-semibold">
-                      <FaCircleCheck /> Approved
-                    </span>
-                  ) : doc.status === "cancelled" ? (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold">
-                      <FaBan /> Cancelled
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 bg-amber-100 text-amber-700 rounded-full text-xs font-semibold">
-                      <FaClock /> Pending
-                    </span>
-                  )}
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                    <div>
+                      <dt className="text-muted font-semibold">Department</dt>
+                      <dd className="text-ink font-medium">
+                        {doc.departmentName || "Not set"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted font-semibold">Specialty</dt>
+                      <dd className="text-ink font-medium">
+                        {doc.specialty || "Not set"}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-muted font-semibold">BMDC Number</dt>
+                      <dd className="text-ink font-mono">
+                        {doc.bmdcRegNo || "Not provided"}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="pt-2 border-t border-line flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(doc.id)}
+                      className="app-action app-action-secondary app-action-sm"
+                    >
+                      View details
+                    </button>
+                    {renderActions(doc, true)}
+                  </div>
                 </div>
-
-                {/* Actions */}
-                <div className="flex gap-2 flex-wrap">
-                  {doc.status !== "approved" && doc.status !== "cancelled" && (
-                    <button
-                      onClick={() => handleActionClick("approve", doc.email)}
-                      className="flex-1 px-3 py-2 bg-gradient-to-r from-green-600 to-green-500 text-white rounded-lg font-semibold text-sm hover:shadow-lg transition"
-                    >
-                      Approve
-                    </button>
-                  )}
-
-                  {doc.status !== "cancelled" && (
-                    <button
-                      onClick={() => handleActionClick("reject", doc.email)}
-                      className="flex-1 px-3 py-2 bg-gradient-to-r from-red-600 to-red-500 text-white rounded-lg font-semibold text-sm hover:shadow-lg transition"
-                    >
-                      Reject
-                    </button>
-                  )}
-
-                  {doc.status === "cancelled" && (
-                    <button
-                      onClick={() => handleActionClick("approve", doc.email)}
-                      className="flex-1 px-3 py-2 bg-gradient-to-r from-blue-600 to-blue-500 text-white rounded-lg font-semibold text-sm hover:shadow-lg transition"
-                    >
-                      Restore
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
 
-      {/* ✅ PASSWORD VERIFICATION MODAL */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 animate-fade-in-up">
-            <div className="flex items-center gap-3 mb-4 text-slate-800">
-              <div className="p-3 bg-sky-100 rounded-full text-sky-600">
-                <FaLock className="text-xl" />
-              </div>
-              <h3 className="text-xl font-bold">Admin Verification</h3>
-            </div>
-            
-            <p className="text-slate-600 mb-6 text-sm">
-              Please enter the admin password to 
-              <span className="font-bold mx-1">
-                {pendingAction?.type === "approve" ? "approve" : "reject"}
-              </span> 
-              this doctor.
-            </p>
-
-            <div className="space-y-4">
+      {/* Doctor Detail Modal */}
+      {selectedId && (
+        <div
+          className="modal modal-open"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Doctor profile details"
+        >
+          <div className="modal-box max-w-3xl bg-surface border border-line rounded-xl p-6 space-y-5 max-h-[90vh] overflow-y-auto shadow-md">
+            <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Password</label>
-                <input
-                  type="password"
-                  value={adminPassword}
-                  onChange={(e) => {
-                    setAdminPassword(e.target.value);
-                    setAuthError("");
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && verifyAndExecute()}
-                  placeholder="Enter admin password..."
-                  className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-sky-500 focus:ring-2 focus:ring-sky-100 outline-none transition-all"
-                  autoFocus
-                />
-                {authError && (
-                  <p className="text-red-500 text-xs mt-2 font-medium">{authError}</p>
+                <h3 className="text-xl font-bold text-ink">
+                  {detail?.name || "Doctor details"}
+                </h3>
+                {detail?.email && (
+                  <p className="text-sm text-muted">{detail.email}</p>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                className="p-1.5 rounded-md text-muted hover:text-ink hover:bg-slate-100 transition-colors"
+                aria-label="Close modal"
+              >
+                <HiOutlineXMark className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
 
-              <div className="flex gap-3 pt-2">
-                <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="flex-1 py-3 rounded-xl font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={verifyAndExecute}
-                  className="flex-1 py-3 rounded-xl font-bold text-white bg-gradient-to-r from-sky-600 to-blue-600 hover:shadow-lg hover:scale-[1.02] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Confirm
-                </button>
+            {detailLoading ? (
+              <LoadingState label="Loading doctor profile" />
+            ) : detailError || !detail ? (
+              <ErrorState
+                title="Failed to load doctor details"
+                description={apiErrorMessage(
+                  detailErrObj,
+                  "Could not fetch profile.",
+                )}
+                onRetry={refetchDetail}
+              />
+            ) : (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    {detail.photoUrl ? (
+                      <img
+                        src={detail.photoUrl}
+                        alt={detail.name}
+                        className="w-14 h-14 rounded-full object-cover border border-line"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-full bg-brand-soft text-brand border border-line flex items-center justify-center font-bold text-lg">
+                        {detail.name?.charAt(0) || "D"}
+                      </div>
+                    )}
+                    <div>
+                      <StatusBadge tone={STATUS_TONE[detail.status]}>
+                        {STATUS_LABEL[detail.status] || detail.status}
+                      </StatusBadge>
+                      {detail.phone && (
+                        <p className="text-xs text-muted mt-1">
+                          Phone: {detail.phone}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {renderActions(detail)}
+                </div>
+
+                {detail.status === "rejected" && detail.rejectionReason && (
+                  <div className="app-notice app-notice-danger">
+                    <span className="font-semibold">Rejection reason:</span>{" "}
+                    {detail.rejectionReason}
+                  </div>
+                )}
+
+                <dl className="grid sm:grid-cols-2 gap-3 rounded-lg bg-canvas border border-line p-4 text-sm">
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">
+                      Department
+                    </dt>
+                    <dd className="font-medium text-ink">
+                      {detail.departmentName || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">
+                      Specialty
+                    </dt>
+                    <dd className="font-medium text-ink">
+                      {detail.specialty || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">
+                      Degrees
+                    </dt>
+                    <dd className="font-medium text-ink">
+                      {detail.degrees || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">
+                      BMDC Reg. No.
+                    </dt>
+                    <dd className="font-mono text-ink">
+                      {detail.bmdcRegNo || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">
+                      Experience
+                    </dt>
+                    <dd className="font-medium text-ink">
+                      {detail.experienceYears != null
+                        ? `${detail.experienceYears} years`
+                        : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-muted">
+                      Fees (Consultation / Review)
+                    </dt>
+                    <dd className="font-medium text-ink">
+                      {formatTaka(detail.consultationFee)} /{" "}
+                      {formatTaka(detail.reportReviewFee)}
+                    </dd>
+                  </div>
+                  {detail.bio && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-xs font-semibold text-muted">
+                        Bio
+                      </dt>
+                      <dd className="text-ink mt-0.5 whitespace-pre-wrap">
+                        {detail.bio}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                {/* Schedules */}
+                <div>
+                  <h4 className="text-sm font-bold text-ink mb-2">
+                    Weekly schedules
+                  </h4>
+                  {detail.schedules?.length ? (
+                    <div className="app-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Day</th>
+                            <th>Hours</th>
+                            <th>Max patients</th>
+                            <th>Avg minutes</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {detail.schedules.map((s) => (
+                            <tr key={s.weekday}>
+                              <td className="font-medium text-ink">
+                                {WEEKDAYS[s.weekday] ?? s.weekday}
+                              </td>
+                              <td className="text-ink">
+                                {s.startTime} – {s.endTime}
+                              </td>
+                              <td className="text-ink">{s.maxPatients}</td>
+                              <td className="text-ink">{s.avgMinutes} min</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted">
+                      No weekly schedules configured.
+                    </p>
+                  )}
+                </div>
+
+                {/* Documents */}
+                <div>
+                  <h4 className="text-sm font-bold text-ink mb-2">
+                    Submitted documents
+                  </h4>
+                  {detail.documents?.length ? (
+                    <ul className="divide-y divide-line rounded-lg border border-line">
+                      {detail.documents.map((docItem) => {
+                        const busy = openingDocId === docItem.id;
+                        return (
+                          <li
+                            key={docItem.id}
+                            className="flex items-center justify-between gap-3 px-4 py-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-ink break-words">
+                                {docItem.label}
+                              </p>
+                              <span className="text-xs text-muted">
+                                {MIME_LABEL[docItem.mimeType] || docItem.mimeType}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={Boolean(openingDocId)}
+                              onClick={() =>
+                                handleOpenDocument(detail.id, docItem.id)
+                              }
+                              className="app-action app-action-secondary app-action-sm shrink-0"
+                            >
+                              {busy ? "Opening…" : "Open"}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted">
+                      No documents uploaded.
+                    </p>
+                  )}
+                </div>
               </div>
+            )}
+
+            <div className="modal-action pt-3 border-t border-line">
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                className="app-action app-action-secondary"
+              >
+                Close
+              </button>
             </div>
           </div>
+          <div
+            className="modal-backdrop bg-black/40"
+            onClick={() => setSelectedId(null)}
+          />
         </div>
       )}
     </div>

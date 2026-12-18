@@ -2,7 +2,7 @@ import React, { useContext, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
-import { FaHospital, FaEnvelope, FaLock, FaUserShield } from "react-icons/fa";
+import { FaHospital } from "react-icons/fa";
 import { HiOutlineEye, HiEyeSlash } from "react-icons/hi2";
 
 const Login = () => {
@@ -50,160 +50,114 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Background Decorative Elements */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden z-0">
-        <div className="absolute -top-[20%] -left-[10%] w-[50%] h-[50%] rounded-full bg-sky-100/50 blur-3xl"></div>
-        <div className="absolute top-[20%] right-[0%] w-[30%] h-[30%] rounded-full bg-teal-100/50 blur-3xl"></div>
-        <div className="absolute bottom-[0%] left-[20%] w-[40%] h-[40%] rounded-full bg-blue-50/50 blur-3xl"></div>
-      </div>
-
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 bg-white rounded-3xl shadow-2xl overflow-hidden z-10 border border-slate-100">
-        
-        {/* Left Side: Branding & Info */}
-        <div className="hidden lg:flex flex-col justify-between p-12 bg-gradient-to-br from-sky-600 to-teal-700 text-white relative">
-          <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
-          
-          <div className="relative z-10">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="p-3 bg-white/20 backdrop-blur-sm rounded-xl">
-                <FaHospital className="text-2xl" />
-              </div>
-              <h2 className="text-2xl font-bold tracking-wide">MediCare</h2>
-            </div>
-            
-            <h1 className="text-5xl font-extrabold leading-tight mb-6">
-              Your Health, <br/> <span className="text-emerald-300">Our Priority</span>
-            </h1>
-            <p className="text-sky-100 text-lg leading-relaxed max-w-md">
-             Connect with top-tier specialists, manage your diagnostic history, and book appointments in seconds — all in one secure ecosystem.
-            </p>
-          </div>
-
-          <div className="relative z-10 mt-12">
-            <div className="flex items-center gap-4 p-4 bg-white/10 backdrop-blur-md rounded-2xl border border-white/10">
-              <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center">
-                <FaUserShield className="text-xl" />
-              </div>
-              <div>
-                <p className="font-bold text-sm">Secure & Private</p>
-                <p className="text-xs text-sky-100">Your data is always protected .</p>
-              </div>
-            </div>
-          </div>
+    <div className="min-h-screen bg-canvas flex items-center justify-center p-4 py-8">
+      <div className="w-full max-w-md app-surface p-6 sm:p-8">
+        <div className="flex items-center gap-2.5 text-navy font-bold text-lg mb-6">
+          <span className="w-9 h-9 rounded-md bg-navy text-white grid place-items-center shrink-0">
+            <FaHospital aria-hidden="true" />
+          </span>
+          <span>MediCare</span>
         </div>
 
-        {/* Right Side: Login Form */}
-        <div className="p-8 md:p-12 flex flex-col justify-center bg-white">
-          <div className="max-w-md mx-auto w-full">
-            <div className="text-center lg:text-left mb-8">
-              <h1 className="text-3xl font-bold text-slate-900">Sign In</h1>
-              <p className="text-slate-500 mt-2">Please enter your details to access your account.</p>
-            </div>
+        <div className="mb-6">
+          <h1 className="app-heading">Sign In</h1>
+          <p className="text-sm text-muted mt-1">
+            Please enter your details to access your account.
+          </p>
+        </div>
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-              {/* Email Field */}
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <div className="absolute left-4 top-3.5 text-slate-400">
-                    <FaEnvelope />
-                  </div>
-                  <input
-                    type="email"
-                    className={`w-full pl-12 pr-4 py-3.5 rounded-xl border ${errors.email ? 'border-red-300 focus:border-red-500 focus:ring-red-100' : 'border-slate-200 focus:border-sky-500 focus:ring-sky-100'} bg-slate-50 focus:bg-white outline-none transition-all`}
-                    placeholder="name@example.com"
-                    {...register("email", { required: "Email is required" })}
-                  />
-                </div>
-                {errors.email && (
-                  <p className="text-red-500 text-xs mt-1.5 ml-1">{errors.email.message}</p>
-                )}
-              </div>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          {/* Email Field */}
+          <div className="app-field">
+            <label htmlFor="login-email" className="app-label">
+              Email Address
+            </label>
+            <input
+              id="login-email"
+              type="email"
+              aria-invalid={Boolean(errors.email)}
+              className="app-input"
+              placeholder="name@example.com"
+              {...register("email", { required: "Email is required" })}
+            />
+            {errors.email && (
+              <p className="app-error-text">{errors.email.message}</p>
+            )}
+          </div>
 
-              {/* Password Field */}
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Password
-                </label>
-                <div className="relative">
-                  <div className="absolute left-4 top-3.5 text-slate-400">
-                    <FaLock />
-                  </div>
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    // ✅ Added conditional styling for error state
-                    className={`w-full pl-12 pr-12 py-3.5 rounded-xl border ${errors.password ? 'border-red-300 focus:border-red-500 focus:ring-red-100' : 'border-slate-200 focus:border-sky-500 focus:ring-sky-100'} bg-slate-50 focus:bg-white outline-none transition-all`}
-                    placeholder="••••••••"
-                    {...register("password", { required: "Password is required" })}
-                    // ✅ Clear error when user types
-                    onChange={(e) => {
-                      if (errors.password) clearErrors("password");
-                      if (authError) setAuthError("");
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-4 top-3.5 text-slate-400 hover:text-sky-600 transition-colors"
-                  >
-                    {showPassword ?  <HiEyeSlash /> : <HiOutlineEye />}
-                  </button>
-                </div>
-                
-                {/* ✅ Error Message Display */}
-                {(errors.password || authError) && (
-                  <p className="text-red-500 text-xs mt-1.5 ml-1 flex items-center gap-1">
-                    <span>⚠</span> Please check your credentials and try again.
-                  </p>
-                )}
-              </div>
-
-              {/* Remember & Forgot */}
-              <div className="flex items-center justify-between text-sm">
-                <label className="flex items-center gap-2 cursor-pointer group">
-                  <input
-                    type="checkbox"
-                    className="w-4 h-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                  />
-                  <span className="text-slate-600 group-hover:text-slate-800 transition-colors">Remember me</span>
-                </label>
-                <a
-                  href="#"
-                  className="text-sky-600 hover:text-sky-700 font-semibold hover:underline"
-                >
-                  Forgot password?
-                </a>
-              </div>
-
-              {/* Login Button */}
+          {/* Password Field */}
+          <div className="app-field">
+            <label htmlFor="login-password" className="app-label">
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                aria-invalid={Boolean(errors.password || authError)}
+                className="app-input pr-10"
+                placeholder="••••••••"
+                {...register("password", { required: "Password is required" })}
+                onChange={(e) => {
+                  if (errors.password) clearErrors("password");
+                  if (authError) setAuthError("");
+                }}
+              />
               <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-4 bg-gradient-to-r from-sky-600 to-teal-600 text-white font-bold rounded-xl hover:shadow-lg hover:shadow-sky-200 transition-all duration-300 hover:-translate-y-0.5 flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors cursor-pointer"
               >
-                {loading ? (
-                  <span className="loading loading-infinity loading-md"></span>
-                ) : (
-                  "Sign In to Account"
-                )}
+                {showPassword ? <HiEyeSlash size={18} /> : <HiOutlineEye size={18} />}
               </button>
-            </form>
+            </div>
 
-            {/* Sign Up Link */}
-            <p className="text-center mt-8 text-slate-600">
-              Don't have an account?{" "}
-              <Link
-                to="/auth/register"
-                className="text-sky-600 font-bold hover:text-teal-600 transition-colors"
-              >
-                Create free account
-              </Link>
-            </p>
+            {(errors.password || authError) && (
+              <p className="app-error-text" role="alert">
+                Please check your credentials and try again.
+              </p>
+            )}
           </div>
-        </div>
+
+          {/* Remember & Forgot */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm pt-1">
+            <label className="flex items-center gap-2 cursor-pointer text-ink">
+              <input
+                type="checkbox"
+                className="w-4 h-4 rounded border-line accent-brand"
+              />
+              <span>Remember me</span>
+            </label>
+            <a href="#" className="app-link text-sm">
+              Forgot password?
+            </a>
+          </div>
+
+          {/* Login Button */}
+          <button
+            type="submit"
+            disabled={loading}
+            className="app-action w-full mt-2"
+          >
+            {loading ? (
+              <>
+                <span className="loading loading-spinner loading-sm" aria-hidden="true"></span>
+                <span>Signing in…</span>
+              </>
+            ) : (
+              "Sign In to Account"
+            )}
+          </button>
+        </form>
+
+        {/* Sign Up Link */}
+        <p className="text-center mt-6 text-sm text-muted">
+          Don&apos;t have an account?{" "}
+          <Link to="/auth/register" className="app-link">
+            Create free account
+          </Link>
+        </p>
       </div>
     </div>
   );

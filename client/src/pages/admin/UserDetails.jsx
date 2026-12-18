@@ -1,310 +1,295 @@
-import React, { useEffect } from "react";
-import { 
-  FaUserMd, FaEnvelope, FaPhoneAlt, FaGraduationCap, FaBriefcase, FaClock, FaCalendarAlt, 
-  FaMoneyBillWave, FaInfoCircle, FaCheckCircle,FaToggleOn,FaToggleOff,
-  FaUserCircle, FaPhone, FaIdCard, FaMapMarkerAlt, FaUserTag
-} from 'react-icons/fa';
-import { useLocation, useNavigate } from "react-router";
+import { useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Swal from "sweetalert2";
+import { FaSearch, FaTimes } from "react-icons/fa";
+import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import useMe from "../../component/Hooks/useMe";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  StatusBadge,
+} from "../../component/UI";
+import { apiErrorMessage } from "../../utils/dhakaDate";
+
+const ROLE_TONE = {
+  admin: "warning",
+  doctor: "success",
+  patient: "neutral",
+  staff: "neutral",
+};
 
 const UserDetails = () => {
-  const location = useLocation();
-  const navigate = useNavigate();
+  const axiosSecure = useAxiosSecure();
+  const queryClient = useQueryClient();
+  const { me } = useMe();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlQuery = searchParams.get("q") ?? "";
+  const committedQ = urlQuery.trim();
 
-  const user = location.state;
+  const [inputValue, setInputValue] = useState(urlQuery);
+  const [actingId, setActingId] = useState(null);
+  const searchId = useId();
+  const timerRef = useRef(null);
+  const lastWrittenRef = useRef(committedQ);
 
-  const isDoctor = user?.role === "doctor";
-  const isPatient = user?.role === "patient";
+  useEffect(() => {
+    if (urlQuery.trim() !== lastWrittenRef.current) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      setInputValue(urlQuery);
+      lastWrittenRef.current = urlQuery.trim();
+    }
+  }, [urlQuery]);
 
-  console.log("UserDetails received user:", user);
-  console.log("UserDetails received user:", user?.role);
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
-  // ⚠️ fallback (if no data)
-  if (!user) {
-    return <p className="text-center mt-10">No user data found</p>;
-  }
+  const handleSearchChange = (e) => {
+    const value = e.target.value;
+    setInputValue(value);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      const trimmed = value.trim();
+      lastWrittenRef.current = trimmed;
+      setSearchParams(trimmed ? { q: trimmed } : {}, { replace: true });
+    }, 300);
+  };
 
-  if (isPatient) {
+  const handleClearSearch = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setInputValue("");
+    lastWrittenRef.current = "";
+    setSearchParams({}, { replace: true });
+  };
+
+  const tooLong = committedQ.length > 100;
+  const canSearch = committedQ.length >= 2 && committedQ.length <= 100;
+
+  const {
+    data: users = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["adminUsers", committedQ],
+    enabled: canSearch,
+    queryFn: async () =>
+      (await axiosSecure.get("/admin/users", { params: { q: committedQ } }))
+        .data,
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: async ({ id, isActive }) =>
+      (await axiosSecure.patch(`/admin/users/${id}`, { isActive })).data,
+    onMutate: ({ id }) => setActingId(id),
+    onSuccess: async (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["adminUsers"] });
+      queryClient.invalidateQueries({ queryKey: ["adminStats"] });
+      await Swal.fire({
+        icon: "success",
+        title: updated.isActive ? "Account activated" : "Account deactivated",
+        text: `${updated.name}'s account is now ${updated.isActive ? "active" : "disabled"}.`,
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onError: (err) => {
+      Swal.fire({
+        icon: "error",
+        title: "Could not update user",
+        text: apiErrorMessage(err, "Failed to update account status."),
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setActingId(null),
+  });
+
+  const handleToggle = async (userRow) => {
+    if (toggleMutation.isPending) return;
+    const nextActive = !userRow.isActive;
+    const result = await Swal.fire({
+      title: nextActive ? "Activate account?" : "Deactivate account?",
+      text: nextActive
+        ? `Restore access for ${userRow.name} (${userRow.email})?`
+        : `Disable access for ${userRow.name} (${userRow.email})? They will be blocked from using the platform.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: nextActive ? "#147d78" : "#dc2626",
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: nextActive ? "Yes, activate" : "Yes, deactivate",
+      cancelButtonText: "Cancel",
+    });
+    if (result.isConfirmed) {
+      toggleMutation.mutate({ id: userRow.id, isActive: nextActive });
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-3xl mx-auto">
-        
-        {/* Main Profile Card */}
-        <div className="bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-100">
-          
-          {/* Header Banner */}
-          <div className="h-24 bg-gradient-to-r from-blue-600 to-cyan-500 relative">
-            <div className="absolute -bottom-10 left-8 p-1 bg-white rounded-full shadow-lg">
-              <div className="w-20 h-20 rounded-full overflow-hidden bg-slate-100 border-4 border-white">
-                {user.photoURL ? (
-                  <img src={user.photoURL} alt={user.name} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-blue-500 bg-blue-50">
-                    <FaUserCircle className="text-4xl" />
-                  </div>
-                )}
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content space-y-6">
+        <PageHeader
+          title="User accounts"
+          description="Search users by name, email, or patient code (P-000123) and manage account status."
+        />
+
+        {/* Search */}
+        <div className="app-surface p-4 sm:p-5">
+          <div className="flex flex-wrap gap-3 items-end">
+            <div className="app-field flex-1 min-w-[200px]">
+              <label htmlFor={searchId} className="app-label">
+                Search users
+              </label>
+              <div className="relative">
+                <FaSearch
+                  className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id={searchId}
+                  type="text"
+                  placeholder="Type at least 2 characters (name, email, or P-000123)…"
+                  maxLength={100}
+                  value={inputValue}
+                  onChange={handleSearchChange}
+                  className="app-input !pl-9"
+                />
               </div>
             </div>
-          </div>
-
-          {/* Content Section */}
-          <div className="pt-12 px-8 pb-8">
-            
-            {/* Name and Role Header */}
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 border-b border-slate-100 pb-6">
-              <div>
-                <h1 className="text-2xl font-bold text-slate-900">{user.name}</h1>
-                <p className="text-slate-500 mt-1 flex items-center gap-2">
-                  <FaUserTag className="text-blue-500 text-sm" />
-                  <span className="capitalize">{user.role || 'Patient'}</span>
-                </p>
-              </div>
-             
-            </div>
-
-            {/* Details Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
-              {/* Contact Information */}
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">Contact Info</h3>
-                
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                    <FaEnvelope className="text-lg" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs text-slate-500 font-medium">Email Address</p>
-                    <p className="text-slate-800 font-semibold text-sm truncate">{user.email}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="w-10 h-10 rounded-lg bg-teal-100 flex items-center justify-center text-teal-600 shrink-0">
-                    <FaPhone className="text-lg" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs text-slate-500 font-medium">Phone Number</p>
-                    <p className="text-slate-800 font-semibold text-sm">{user.phone || "Not provided"}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Personal Details */}
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2">Personal Details</h3>
-                
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="w-10 h-10 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
-                    <FaIdCard className="text-lg" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs text-slate-500 font-medium">Patient ID</p>
-                    <p className="text-slate-800 font-semibold text-sm font-mono">{user._id}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center text-amber-600 shrink-0">
-                    <FaMapMarkerAlt className="text-lg" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs text-slate-500 font-medium">Address</p>
-                    <p className="text-slate-800 font-semibold text-sm">{user.address || "Not specified"}</p>
-                  </div>
-                </div>
-              </div>
-
-            </div>
+            {inputValue && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                className="app-action app-action-secondary"
+              >
+                <FaTimes className="w-3.5 h-3.5" aria-hidden="true" /> Clear
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Results */}
+        {tooLong ? (
+          <EmptyState
+            title="Search query is too long"
+            description="Please shorten your search to 100 characters or fewer."
+          />
+        ) : !canSearch ? (
+          <EmptyState
+            title="Search for a user"
+            description="Enter at least 2 characters to search across names, emails, and patient codes."
+          />
+        ) : isLoading ? (
+          <LoadingState label="Searching users" />
+        ) : isError ? (
+          <ErrorState
+            title="Failed to search users"
+            description={apiErrorMessage(
+              error,
+              "Check your connection and try again.",
+            )}
+            onRetry={refetch}
+          />
+        ) : users.length === 0 ? (
+          <EmptyState
+            title="No matching users"
+            description={`No accounts matched "${committedQ}".`}
+          />
+        ) : (
+          <div className="app-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Details</th>
+                  <th>Status</th>
+                  <th className="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => {
+                  const isSelf = me?.id && u.id === me.id;
+                  const busy = toggleMutation.isPending && actingId === u.id;
+
+                  return (
+                    <tr key={u.id}>
+                      <td>
+                        <p className="font-semibold text-ink text-sm">
+                          {u.name}
+                          {isSelf && (
+                            <span className="ml-2 text-xs font-medium text-brand">
+                              (You)
+                            </span>
+                          )}
+                        </p>
+                      </td>
+                      <td>
+                        <span className="text-sm text-ink">{u.email}</span>
+                      </td>
+                      <td>
+                        <StatusBadge tone={ROLE_TONE[u.role] || "neutral"}>
+                          {u.role}
+                        </StatusBadge>
+                      </td>
+                      <td>
+                        {u.patientCode ? (
+                          <span className="font-mono text-xs text-muted">
+                            {u.patientCode}
+                          </span>
+                        ) : u.doctorStatus ? (
+                          <span className="text-xs text-muted capitalize">
+                            Doctor: {u.doctorStatus}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <StatusBadge tone={u.isActive ? "success" : "danger"}>
+                          {u.isActive ? "Active" : "Deactivated"}
+                        </StatusBadge>
+                      </td>
+                      <td className="text-right">
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            disabled={toggleMutation.isPending}
+                            onClick={() => handleToggle(u)}
+                            className={`app-action app-action-sm whitespace-nowrap ${
+                              u.isActive ? "app-action-danger" : ""
+                            }`}
+                          >
+                            {busy
+                              ? "Updating…"
+                              : u.isActive
+                                ? "Deactivate"
+                                : "Activate"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
-}
-
-if (isDoctor) {
-  // Helper to determine status color
-  const isAvailable = user.availability?.toLowerCase() === 'yes' || user.availability?.toLowerCase() === 'true';
-  
-  return (
-    <div className="min-h-screen bg-slate-50 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto">
-        
-        {/* Main Card */}
-        <div className="bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-100">
-          
-          {/* Header Banner */}
-          <div className="h-32 bg-gradient-to-r from-sky-600 via-blue-600 to-teal-500 relative">
-            <div className="absolute inset-0 bg-black/10"></div>
-            <div className="absolute -bottom-12 left-8 p-1 bg-white rounded-full shadow-lg">
-              <div className="w-24 h-24 rounded-full overflow-hidden bg-slate-100 border-4 border-white">
-                {user.photoURL ? (
-                  <img src={user.photoURL} alt={user.name} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-400 bg-slate-200">
-                    <FaUserMd className="text-3xl" />
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Profile Info Section */}
-          <div className="pt-16 px-8 pb-8">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8">
-              <div>
-                <h1 className="text-3xl font-bold text-slate-900 flex items-center gap-2">
-                  Dr. {user.name}
-                  {user.verified && <FaCheckCircle className="text-blue-500 text-xl" />}
-                </h1>
-                <p className="text-lg text-sky-600 font-medium mt-1">{user.specialty || "General Practitioner"}</p>
-              </div>
-              
-              {/* Live Availability Badge in Header */}
-              <div className={`mt-4 md:mt-0 px-4 py-2 rounded-full text-sm font-bold flex items-center gap-2 shadow-sm ${
-                isAvailable 
-                  ? "bg-emerald-100 text-emerald-700 border border-emerald-200" 
-                  : "bg-slate-100 text-slate-500 border border-slate-200"
-              }`}>
-                {isAvailable ? <FaToggleOn className="text-lg" /> : <FaToggleOff className="text-lg" />}
-                {isAvailable ? "Currently Available" : "Currently Unavailable"}
-              </div>
-            </div>
-
-            {/* Grid Layout */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
-              {/* Left Column: Professional Details */}
-              <div className="space-y-6">
-                
-                {/* Credentials Card */}
-                <div className="bg-slate-50 rounded-2xl p-6 border border-slate-100 hover:shadow-md transition-shadow">
-                  <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-                    <FaGraduationCap className="text-sky-500" /> Education & Experience
-                  </h3>
-                  <div className="space-y-3">
-                    <div>
-                      <p className="text-xs text-slate-500 mb-1">Degrees</p>
-                      <p className="text-slate-800 font-medium">{user.degrees?.join(", ") || "Not specified"}</p>
-                    </div>
-                    <div className="pt-2 border-t border-slate-200">
-                      <p className="text-xs text-slate-500 mb-1">Experience</p>
-                      <p className="text-slate-800 font-medium flex items-center gap-2">
-                        <FaBriefcase className="text-slate-400 text-xs" />
-                        {user.experience ? `${user.experience} Years` : "N/A"}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* About Card */}
-                <div className="bg-slate-50 rounded-2xl p-6 border border-slate-100 hover:shadow-md transition-shadow">
-                  <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                    <FaInfoCircle className="text-sky-500" /> About Doctor
-                  </h3>
-                  <p className="text-slate-700 text-sm leading-relaxed">
-                    {user.bio || "No biography available for this doctor."}
-                  </p>
-                </div>
-                {/* Fee Card */}
-                <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex items-center justify-between">
-                  <div>
-                    <p className="text-xs text-slate-500 uppercase font-bold">Consultation Fee</p>
-                    <p className="text-2xl font-bold text-slate-800 mt-1">৳{user.fee || "0"}</p>
-                  </div>
-                  <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-600">
-                    <FaMoneyBillWave className="text-xl" />
-                  </div>
-                </div>
-              </div>
-              
-
-              {/* Right Column: Contact, Availability & Schedule */}
-              <div className="space-y-6">
-                
-                {/* Contact Card */}
-                <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
-                  <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-                    <FaPhoneAlt className="text-teal-500" /> Contact Information
-                  </h3>
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-teal-50 flex items-center justify-center text-teal-600">
-                        <FaEnvelope className="text-sm" />
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">Email Address</p>
-                        <p className="text-slate-800 font-medium text-sm">{user.email}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-teal-50 flex items-center justify-center text-teal-600">
-                        <FaPhoneAlt className="text-sm" />
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">Phone Number</p>
-                        <p className="text-slate-800 font-medium text-sm">{user.phone || "Not provided"}</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 🌟 AVAILABILITY SECTION (Important) */}
-                <div className={`rounded-2xl p-6 border-2 transition-all ${
-                  isAvailable 
-                    ? "bg-emerald-50 border-emerald-200 shadow-emerald-100 shadow-lg" 
-                    : "bg-slate-50 border-slate-200"
-                }`}>
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className={`text-sm font-bold uppercase tracking-wider flex items-center gap-2 ${
-                      isAvailable ? "text-emerald-800" : "text-slate-500"
-                    }`}>
-                      <FaCalendarAlt className="text-lg" /> Current Availability
-                    </h3>
-                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                      isAvailable 
-                        ? "bg-emerald-500 text-white animate-pulse" 
-                        : "bg-slate-400 text-white"
-                    }`}>
-                      {isAvailable ? "OPEN" : "CLOSED"}
-                    </span>
-                  </div>
-                  
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-center pb-2 border-b border-dashed border-slate-300/50">
-                      <span className="text-sm font-medium text-slate-600">Status:</span>
-                      <span className={`font-bold ${isAvailable ? "text-emerald-700" : "text-slate-500"}`}>
-                        {user.availability || "Not Specified"}
-                      </span>
-                    </div>
-                    
-                    <div className="flex justify-between items-center pb-2 border-b border-dashed border-slate-300/50">
-                      <span className="text-sm font-medium text-slate-600">Working Days:</span>
-                      <span className="font-bold text-slate-800 text-right max-w-[60%] truncate">
-                        {user.workingDays || "N/A"}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm font-medium text-slate-600">Visiting Hours:</span>
-                      <span className="font-bold text-slate-800 text-right max-w-[60%] truncate">
-                        {user.visitingHours || "N/A"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                
-
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-  return null;
 };
 
 export default UserDetails;

@@ -36,6 +36,14 @@ export function siteReviewsRouter(deps: AppDeps): Router {
     res.json(rows.map(dto));
   });
 
+  // The caller's own reviews (same DTO), so the UI can offer "delete" without exposing user ids publicly.
+  router.get("/site-reviews/mine", ...guard, async (req, res) => {
+    const rows = await select()
+      .where(eq(siteReviews.userId, req.user!.id))
+      .orderBy(desc(siteReviews.createdAt), desc(siteReviews.id));
+    res.json(rows.map(dto));
+  });
+
   router.post("/site-reviews", ...guard, async (req, res) => {
     const body = parse(createSchema, req.body ?? {});
     const [ins] = await db

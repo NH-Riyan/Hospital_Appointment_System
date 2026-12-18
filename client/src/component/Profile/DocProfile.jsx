@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import useMe from "../Hooks/useMe";
-import { ErrorState, LoadingState, StatusBadge } from "../UI";
+import { ErrorState, LoadingState, PageHeader, StatusBadge } from "../UI";
 import DoctorScheduleEditor from "../Doctor/DoctorScheduleEditor";
 import DoctorDocumentsSection from "../Doctor/DoctorDocumentsSection";
 import {
@@ -14,36 +14,33 @@ import {
 } from "../Doctor/doctorProfileUtils";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 
-const inputCls =
-  "w-full px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500";
-
 const STATUS_BANNER = {
   draft: {
-    alertClass: "alert-warning",
+    noticeClass: "app-notice app-notice-warning",
     tone: "warning",
     label: "Draft",
     message: "Draft — complete your profile and submit for review",
   },
   pending: {
-    alertClass: "alert-info",
+    noticeClass: "app-notice app-notice-warning",
     tone: "warning",
     label: "Under review",
     message: "Under review — an administrator is reviewing your profile and credentials.",
   },
   rejected: {
-    alertClass: "alert-error",
+    noticeClass: "app-notice app-notice-danger",
     tone: "danger",
     label: "Rejected",
     message: "Your profile submission was rejected. Update the details below and resubmit for review.",
   },
   approved: {
-    alertClass: "alert-success",
+    noticeClass: "app-notice app-notice-success",
     tone: "success",
     label: "Approved",
     message: "Approved — your profile is active and visible to patients.",
   },
   suspended: {
-    alertClass: "alert-error",
+    noticeClass: "app-notice app-notice-danger",
     tone: "danger",
     label: "Suspended",
     message: "Suspended — your profile is currently suspended. Contact an administrator for assistance.",
@@ -61,15 +58,15 @@ const toFormState = (p) => ({
   bio: p?.bio ?? "",
 });
 
-const Field = ({ label, hint, error, children }) => (
-  <div>
-    <label className="text-sm font-medium text-slate-700 mb-1 block">
+const Field = ({ id, label, hint, error, children }) => (
+  <div className="app-field">
+    <label htmlFor={id} className="app-label">
       {label}
     </label>
     {children}
-    {hint && !error && <p className="text-xs text-slate-500 mt-1">{hint}</p>}
+    {hint && !error && <p className="app-help">{hint}</p>}
     {error && (
-      <p role="alert" className="text-xs text-red-600 mt-1">
+      <p role="alert" className="app-error-text">
         {error}
       </p>
     )}
@@ -173,12 +170,16 @@ const DocProfile = () => {
   });
 
   if (profileLoading) {
-    return <LoadingState label="Loading doctor profile" />;
+    return (
+      <div className="app-content">
+        <LoadingState label="Loading doctor profile" />
+      </div>
+    );
   }
 
   if (profileError || !profile) {
     return (
-      <div className="max-w-5xl mx-auto p-6">
+      <div className="app-content">
         <ErrorState
           title="Failed to load your doctor profile"
           description={apiErrorMessage(
@@ -192,7 +193,11 @@ const DocProfile = () => {
   }
 
   if (!form) {
-    return <LoadingState label="Loading doctor profile" />;
+    return (
+      <div className="app-content">
+        <LoadingState label="Loading doctor profile" />
+      </div>
+    );
   }
 
   const updateField = (key, value) => {
@@ -229,12 +234,14 @@ const DocProfile = () => {
   const missingList = profile.missing || [];
 
   return (
-    <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
-      <div className="rounded-3xl border border-slate-200 bg-white/80 backdrop-blur-xl shadow-lg p-6 md:p-8 space-y-6">
+    <div className="app-content space-y-6">
+      <PageHeader title="Doctor profile" />
+
+      <div className="app-surface p-5 sm:p-6 space-y-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-6">
-          <div className="flex items-center gap-4">
-            <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-teal-100 shadow-sm bg-slate-100 flex items-center justify-center shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border border-line bg-brand-soft flex items-center justify-center shrink-0">
               {me?.photoUrl ? (
                 <img
                   src={me.photoUrl}
@@ -242,23 +249,23 @@ const DocProfile = () => {
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <span className="text-2xl font-bold text-teal-700">
+                <span className="text-2xl font-bold text-brand">
                   {me?.name?.charAt(0) || "D"}
                 </span>
               )}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-2xl font-bold text-slate-800">
-                  {me?.name || "Doctor Profile"}
+                <h2 className="app-section-title text-lg sm:text-xl">
+                  {me?.name || "Doctor profile"}
                 </h2>
                 <StatusBadge tone={banner.tone}>{banner.label}</StatusBadge>
               </div>
               {me?.email && (
-                <p className="text-sm text-slate-500 mt-0.5">{me.email}</p>
+                <p className="text-sm text-muted mt-0.5 break-all">{me.email}</p>
               )}
               {profile.departmentName && (
-                <p className="text-xs font-medium text-teal-700 mt-1">
+                <p className="text-xs font-medium text-brand mt-1">
                   {profile.departmentName}
                   {profile.specialty ? ` · ${profile.specialty}` : ""}
                 </p>
@@ -268,33 +275,30 @@ const DocProfile = () => {
         </div>
 
         {/* Status Banner */}
-        <div role="status" className={`alert ${banner.alertClass}`}>
-          <div>
-            <p className="font-semibold text-sm">{banner.message}</p>
-            {profile.status === "rejected" && profile.rejectionReason && (
-              <p className="text-sm mt-1">
-                <span className="font-semibold">Reason:</span>{" "}
-                {profile.rejectionReason}
-              </p>
-            )}
-          </div>
+        <div role="status" className={banner.noticeClass}>
+          <p className="font-semibold text-sm">{banner.message}</p>
+          {profile.status === "rejected" && profile.rejectionReason && (
+            <p className="text-sm mt-1">
+              <span className="font-semibold">Reason:</span>{" "}
+              {profile.rejectionReason}
+            </p>
+          )}
         </div>
 
         {/* Profile Form */}
         <form onSubmit={handleSaveProfile} className="space-y-5" noValidate>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-bold text-slate-800">
-              Professional Details
-            </h3>
+            <h3 className="app-section-title">Professional details</h3>
             {profile.status === "approved" && (
-              <p className="text-xs text-amber-700">
+              <p className="text-xs text-warn">
                 Changing degrees or BMDC registration moves an approved profile back to review.
               </p>
             )}
           </div>
 
-          <div className="grid md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <Field
+              id="doc-department"
               label="Department"
               error={fieldErrors.departmentId}
               hint={
@@ -306,8 +310,10 @@ const DocProfile = () => {
               }
             >
               <select
-                className={inputCls}
+                id="doc-department"
+                className="app-input"
                 value={form.departmentId}
+                aria-invalid={fieldErrors.departmentId ? "true" : undefined}
                 disabled={saveProfileMutation.isPending || deptsLoading}
                 onChange={(e) => updateField("departmentId", e.target.value)}
               >
@@ -324,21 +330,27 @@ const DocProfile = () => {
                 <button
                   type="button"
                   onClick={() => refetchDepts()}
-                  className="text-xs text-teal-700 underline mt-1"
+                  className="app-link text-xs mt-1 justify-self-start"
                 >
                   Retry loading departments
                 </button>
               )}
             </Field>
 
-            <Field label="Specialty" error={fieldErrors.specialty}>
+            <Field
+              id="doc-specialty"
+              label="Specialty"
+              error={fieldErrors.specialty}
+            >
               <input
+                id="doc-specialty"
                 type="text"
                 list="doctor-specialty-suggestions"
                 maxLength={120}
-                className={inputCls}
+                className="app-input"
                 placeholder="e.g. Cardiology"
                 value={form.specialty}
+                aria-invalid={fieldErrors.specialty ? "true" : undefined}
                 disabled={saveProfileMutation.isPending}
                 onChange={(e) => updateField("specialty", e.target.value)}
               />
@@ -350,50 +362,59 @@ const DocProfile = () => {
             </Field>
 
             <Field
+              id="doc-degrees"
               label="Degrees"
               hint="Comma-separated qualifications (max 500 characters)"
               error={fieldErrors.degrees}
             >
               <input
+                id="doc-degrees"
                 type="text"
                 maxLength={500}
-                className={inputCls}
+                className="app-input"
                 placeholder="e.g. MBBS, FCPS (Medicine)"
                 value={form.degrees}
+                aria-invalid={fieldErrors.degrees ? "true" : undefined}
                 disabled={saveProfileMutation.isPending}
                 onChange={(e) => updateField("degrees", e.target.value)}
               />
             </Field>
 
             <Field
+              id="doc-bmdc"
               label="BMDC registration number"
               hint="3–20 letters, digits, or hyphens"
               error={fieldErrors.bmdcRegNo}
             >
               <input
+                id="doc-bmdc"
                 type="text"
                 maxLength={20}
-                className={inputCls}
+                className="app-input"
                 placeholder="e.g. A-12345"
                 value={form.bmdcRegNo}
+                aria-invalid={fieldErrors.bmdcRegNo ? "true" : undefined}
                 disabled={saveProfileMutation.isPending}
                 onChange={(e) => updateField("bmdcRegNo", e.target.value)}
               />
             </Field>
 
             <Field
+              id="doc-experience"
               label="Years of experience"
               hint="Whole number from 0 to 70"
               error={fieldErrors.experienceYears}
             >
               <input
+                id="doc-experience"
                 type="number"
                 min={0}
                 max={70}
                 step={1}
-                className={inputCls}
+                className="app-input"
                 placeholder="e.g. 8"
                 value={form.experienceYears}
+                aria-invalid={fieldErrors.experienceYears ? "true" : undefined}
                 disabled={saveProfileMutation.isPending}
                 onChange={(e) => updateField("experienceYears", e.target.value)}
               />
@@ -401,36 +422,42 @@ const DocProfile = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field
+                id="doc-consultation-fee"
                 label="Consultation fee (BDT)"
                 hint="Whole Taka (1–100,000)"
                 error={fieldErrors.consultationFee}
               >
                 <input
+                  id="doc-consultation-fee"
                   type="number"
                   min={1}
                   max={100000}
                   step={1}
-                  className={inputCls}
+                  className="app-input"
                   placeholder="e.g. 1000"
                   value={form.consultationFee}
+                  aria-invalid={fieldErrors.consultationFee ? "true" : undefined}
                   disabled={saveProfileMutation.isPending}
                   onChange={(e) => updateField("consultationFee", e.target.value)}
                 />
               </Field>
 
               <Field
+                id="doc-review-fee"
                 label="Report review fee (BDT)"
                 hint="Cannot exceed consultation fee"
                 error={fieldErrors.reportReviewFee}
               >
                 <input
+                  id="doc-review-fee"
                   type="number"
                   min={1}
                   max={100000}
                   step={1}
-                  className={inputCls}
+                  className="app-input"
                   placeholder="e.g. 500"
                   value={form.reportReviewFee}
+                  aria-invalid={fieldErrors.reportReviewFee ? "true" : undefined}
                   disabled={saveProfileMutation.isPending}
                   onChange={(e) => updateField("reportReviewFee", e.target.value)}
                 />
@@ -439,39 +466,42 @@ const DocProfile = () => {
           </div>
 
           <Field
+            id="doc-bio"
             label="Bio"
             hint="Optional short introduction (max 2000 characters)"
             error={fieldErrors.bio}
           >
             <textarea
+              id="doc-bio"
               rows={4}
               maxLength={2000}
-              className={inputCls}
+              className="app-input"
               placeholder="Write a short summary of your clinical background and focus areas…"
               value={form.bio}
+              aria-invalid={fieldErrors.bio ? "true" : undefined}
               disabled={saveProfileMutation.isPending}
               onChange={(e) => updateField("bio", e.target.value)}
             />
           </Field>
 
           {saveError && (
-            <p role="alert" className="text-sm text-red-700">
+            <div role="alert" className="app-notice app-notice-danger">
               {saveError}
-            </p>
+            </div>
           )}
           {savedMsg && (
-            <p role="status" className="text-sm text-emerald-700">
+            <div role="status" className="app-notice app-notice-success">
               {savedMsg}
-            </p>
+            </div>
           )}
 
           <div className="flex justify-end">
             <button
               type="submit"
               disabled={saveProfileMutation.isPending}
-              className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-indigo-500 via-blue-500 to-teal-500 hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed"
+              className="app-action"
             >
-              {saveProfileMutation.isPending ? "Saving profile…" : "Save Profile"}
+              {saveProfileMutation.isPending ? "Saving profile…" : "Save profile"}
             </button>
           </div>
         </form>
@@ -485,13 +515,11 @@ const DocProfile = () => {
 
       {/* Submit for review */}
       {canSubmitForReview && (
-        <section className="rounded-2xl border border-slate-200 bg-white/80 p-6 shadow-sm space-y-4">
+        <section className="app-surface p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-lg font-bold text-slate-800">
-                Submit for Review
-              </h3>
-              <p className="text-sm text-slate-500 mt-0.5">
+              <h3 className="app-section-title">Submit for review</h3>
+              <p className="text-sm text-muted mt-0.5">
                 {missingList.length === 0
                   ? "All required details, schedule, and documents are saved. You are ready to submit for verification."
                   : "Save your professional details, at least one weekly schedule, and at least one certificate before submitting."}
@@ -505,7 +533,7 @@ const DocProfile = () => {
                 setSubmitMissing([]);
                 submitReviewMutation.mutate();
               }}
-              className="px-6 py-3 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
+              className="app-action"
             >
               {submitReviewMutation.isPending
                 ? "Submitting…"
@@ -514,11 +542,11 @@ const DocProfile = () => {
           </div>
 
           {submitError && (
-            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 space-y-2">
+            <div role="alert" className="app-notice app-notice-danger space-y-2">
               <p className="font-semibold">{submitError}</p>
               {submitMissing.length > 0 && (
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-red-700 mb-1">
+                  <p className="text-xs font-semibold mb-1">
                     Missing required items:
                   </p>
                   <ul className="list-disc list-inside space-y-0.5">
@@ -532,8 +560,8 @@ const DocProfile = () => {
           )}
 
           {!submitError && missingList.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900">
-              <p className="font-semibold text-xs uppercase tracking-wide mb-1.5">
+            <div className="app-notice app-notice-warning space-y-1.5">
+              <p className="font-semibold text-xs">
                 Still needed before approval:
               </p>
               <ul className="list-disc list-inside space-y-0.5">
