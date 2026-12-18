@@ -9,6 +9,7 @@ import { MdVerified } from "react-icons/md";
 import { RiStethoscopeLine } from "react-icons/ri";
 import { ErrorState, LoadingState, StatusBadge } from "../../component/UI";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
+import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
 import { apiErrorMessage, formatDateLabel, formatTaka } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE, canCancelAppointment } from "../../utils/appointments";
 import { categoryLabel } from "../../utils/records";
@@ -236,8 +237,7 @@ const AppointmentDetails = () => {
         )}
 
         <div className="flex justify-center gap-3 pt-2 pb-6 flex-wrap">
-          {/* Doctor actions (mark complete) are added here by Task 21. */}
-          <div data-slot="doctor-actions" />
+          <DoctorAppointmentActions appointment={appointment} role={role} />
           <button
             onClick={() => navigate(-1)}
             className="px-20 py-5 bg-gradient-to-r from-blue-600 to-blue-800 text-white text-sm font-semibold rounded-xl hover:from-blue-700 hover:to-blue-900 transition-all shadow-sm"

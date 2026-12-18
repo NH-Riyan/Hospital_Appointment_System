@@ -1,331 +1,276 @@
-import React, { useContext, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import Swal from "sweetalert2";
-import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import {
   HiOutlineCalendar,
-  HiOutlineClock,
-  HiOutlineUserCircle,
   HiOutlineCheckCircle,
-} from "react-icons/hi";
-import { TbCurrencyTaka } from "react-icons/tb";
-import { AuthContext } from "../../Context/AuthContext";
+  HiOutlineChevronLeft,
+  HiOutlineChevronRight,
+} from "react-icons/hi2";
+import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import OpenRecordButton from "../../component/Records/OpenRecordButton";
+import { EmptyState, ErrorState, LoadingState, StatusBadge } from "../../component/UI";
+import { addDays, apiErrorMessage, dhakaToday, formatDateLabel } from "../../utils/dhakaDate";
+import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
 
 const DocAppointments = () => {
   const axiosSecure = useAxiosSecure();
-  const { user } = useContext(AuthContext);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const today = dhakaToday();
+  const [date, setDate] = useState(today);
+  const [completingId, setCompletingId] = useState(null);
 
-  const [loadingId, setLoadingId] = useState(null);
+  const { data, isLoading, isError, isSuccess, error, refetch } = useQuery({
+    queryKey: ["doctorDay", date],
+    queryFn: async () =>
+      (await axiosSecure.get("/doctor/me/day", { params: { date } })).data,
+  });
 
-  // ✅ Fetch
-  const { data: appointments = [], isLoading, refetch } = useQuery({
-    queryKey: ["docAppointments", user?.email],
-    enabled: !!user?.email,
-    queryFn: async () => {
-      const res = await axiosSecure.get(
-        `/appointments/doctor?email=${user.email}`,
-      );
-      return res.data || [];
+  const completeMutation = useMutation({
+    mutationFn: async (id) =>
+      (await axiosSecure.post(`/doctor/appointments/${id}/complete`)).data,
+    onMutate: (id) => setCompletingId(id),
+    onSuccess: async (_data, id) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      await Swal.fire({
+        title: "Completed",
+        text: "Appointment marked as completed.",
+        icon: "success",
+        confirmButtonColor: "#147d78",
+      });
     },
+    onError: (err, id) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      Swal.fire({
+        title: "Could not complete",
+        text: apiErrorMessage(err, "Failed to complete the appointment."),
+        icon: "error",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setCompletingId(null),
   });
 
-  if (isLoading) {
-  return (
-    <div className="flex items-center justify-center h-screen">
-      <span className="loading loading-infinity loading-xl"></span>
-    </div>
-  );
-}
-
-  // ✅ Helper: get local YYYY-MM-DD key for a date
-  const toDateKey = (d) => {
-    const date = new Date(d);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
-  const todayKey = toDateKey(new Date());
-
-  // ✅ Drop anything before today — visited or not, it's gone the next day
-  const currentAppointments = appointments.filter((a) => {
-    if (!a.appointmentDate) return false;
-    return toDateKey(a.appointmentDate) === todayKey;
-  });
-
-  // ✅ Sort by date + queue
-  const sortedAppointments = [...currentAppointments].sort((a, b) => {
-    const d1 = new Date(a.appointmentDate).getTime();
-    const d2 = new Date(b.appointmentDate).getTime();
-
-    if (d1 !== d2) return d1 - d2;
-
-    return new Date(a.bookedAt).getTime() - new Date(b.bookedAt).getTime();
-  });
-
-  // ✅ Today visited count (TOP SERIAL SECTION)
-  const visitedTodayCount = sortedAppointments.filter(
-    (a) => a.visited && toDateKey(a.appointmentDate) === todayKey,
-  ).length;
-
-  // ✅ Visiting hour check
-  // ✅ Visiting hour check — enabled once the doctor's start time arrives,
-  // and stays enabled for the rest of that day (doctor may run late).
-  const isPastVisitingStart = (visitingHours, appointmentDate) => {
-    const now = new Date();
-    const aptDate = new Date(appointmentDate);
-
-    if (
-      aptDate.getFullYear() !== now.getFullYear() ||
-      aptDate.getMonth() !== now.getMonth() ||
-      aptDate.getDate() !== now.getDate()
-    )
-      return false;
-    if (!visitingHours) return false;
-
-    const parseToken = (tok) => {
-      if (!tok) return null;
-      const t = tok.trim().toLowerCase();
-      const m = t.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/);
-      if (!m) return null;
-      let hh = Number(m[1]);
-      const mm = m[2] ? Number(m[2]) : 0;
-      const ap = m[3];
-      if (ap) {
-        if (ap === "pm" && hh < 12) hh += 12;
-        if (ap === "am" && hh === 12) hh = 0;
-      }
-      return { hh, mm };
-    };
-
-    const tokens = (
-      visitingHours.match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/gi) || []
-    ).filter(Boolean);
-    let startTok = tokens[0];
-    if (!startTok) {
-      const parts = visitingHours.split("-");
-      startTok = parts[0];
-    }
-
-    const startParsed = parseToken(startTok);
-    if (!startParsed) return false;
-
-    const start = new Date(aptDate);
-    start.setHours(startParsed.hh, startParsed.mm, 0, 0);
-
-    return now >= start;
-  };
-
-  // ✅ Mark done
-  const handleMarkAsDone = async (id, name) => {
-    const confirm = await Swal.fire({
-      title: "Mark as Done?",
-      text: `Mark ${name}'s appointment as visited?`,
+  const handleMarkCompleted = async (apt) => {
+    const result = await Swal.fire({
+      title: "Mark as completed?",
+      text: `Mark ${apt.patient?.fullName || "this patient"}'s appointment (Serial #${apt.serialNo}) as completed?`,
       icon: "question",
       showCancelButton: true,
-      confirmButtonText: "Yes",
+      confirmButtonColor: "#147d78",
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: "Yes, mark completed",
+      cancelButtonText: "Cancel",
     });
-
-    if (!confirm.isConfirmed) return;
-
-    setLoadingId(id);
-
-    try {
-      await axiosSecure.patch(`/appointments/${id}`, {
-        visited: true,
-      });
-
-      await Swal.fire("Success", "Marked as visited", "success");
-      refetch();
-    } catch (err) {
-      Swal.fire("Error", err.response?.data?.message || "Failed", "error");
-    } finally {
-      setLoadingId(null);
+    if (result.isConfirmed) {
+      completeMutation.mutate(apt.id);
     }
   };
+
+  const items = data?.items ?? [];
+  const stats = data?.stats;
+  const showStats = isSuccess && Boolean(stats);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-cyan-600 via-white/60 to-cyan-600 p-4 md:p-6">
-      <div className="max-w-5xl mx-auto">
+      <div className="max-w-6xl mx-auto space-y-6">
         {/* ───────── HEADER ───────── */}
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
+        <div className="flex flex-wrap justify-between items-center gap-4">
           <div>
-        
-            <h1 className="text-2xl md:text-3xl font-bold text-white">
+            <h1 className="text-2xl md:text-3xl font-bold text-slate-900">
               Doctor Appointment Panel
             </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              {sortedAppointments.length} appointment
-              {sortedAppointments.length !== 1 ? "s" : ""} scheduled today
+            <p className="text-sm text-slate-600 mt-1">
+              {formatDateLabel(date)}
+              {showStats && (
+                <>
+                  {" "}
+                  &middot; {stats.total} appointment
+                  {stats.total !== 1 ? "s" : ""}
+                </>
+              )}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-5 py-3 shadow-sm">
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center text-white shadow-sm shadow-emerald-500/30">
-              <HiOutlineCheckCircle className="text-lg" />
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Date navigation */}
+            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1.5 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setDate((d) => addDays(d, -1))}
+                aria-label="Previous day"
+                className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition"
+              >
+                <HiOutlineChevronLeft className="text-lg" />
+              </button>
+              <label className="flex items-center gap-2 px-2 text-sm font-medium text-slate-700">
+                <HiOutlineCalendar className="text-teal-600 text-base shrink-0" />
+                <input
+                  type="date"
+                  aria-label="Select appointment date"
+                  value={date}
+                  onChange={(e) => {
+                    if (e.target.value) setDate(e.target.value);
+                  }}
+                  className="bg-transparent outline-none text-slate-800 font-semibold text-sm"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setDate((d) => addDays(d, 1))}
+                aria-label="Next day"
+                className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition"
+              >
+                <HiOutlineChevronRight className="text-lg" />
+              </button>
+              {date !== today && (
+                <button
+                  type="button"
+                  onClick={() => setDate(today)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-700 hover:bg-teal-100 transition"
+                >
+                  Today
+                </button>
+              )}
             </div>
-            <div>
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide leading-none">
-                Visited Today
-              </p>
-              <p className="text-xl font-bold text-slate-900 leading-tight mt-0.5">
-                {visitedTodayCount}
-                <span className="text-sm font-medium text-slate-400">
-                  {" "}
-                  / {sortedAppointments.length}
-                </span>
-              </p>
-            </div>
+
+            {showStats && (
+              <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm">
+                <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center text-white shadow-sm">
+                  <HiOutlineCheckCircle className="text-lg" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide leading-none">
+                    Completed
+                  </p>
+                  <p className="text-lg font-bold text-slate-900 leading-tight mt-0.5">
+                    {stats.completed}
+                    <span className="text-sm font-medium text-slate-400">
+                      {" "}
+                      / {stats.total}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* ───────── LIST ───────── */}
-        {sortedAppointments.length === 0 ? (
-          <div className="bg-white/60 backdrop-blur-xl rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="h-1 w-full bg-gradient-to-r from-blue-500 via-teal-500 to-emerald-500" />
-            <div className="p-16 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-teal-100 to-emerald-100 flex items-center justify-center mx-auto mb-4">
-                <HiOutlineCalendar className="text-teal-500 text-3xl" />
-              </div>
-              <p className="text-slate-700 font-semibold text-base">
-                No appointments found
-              </p>
-              <p className="text-slate-400 text-sm mt-1">
-                Today's schedule will appear here once patients book.
-              </p>
-            </div>
-          </div>
+        {/* ───────── DAY TABLE ───────── */}
+        {isLoading ? (
+          <LoadingState label="Loading day schedule" />
+        ) : isError ? (
+          <ErrorState
+            title="Failed to load appointments"
+            description={apiErrorMessage(error, "Check your connection and try again.")}
+            onRetry={refetch}
+          />
+        ) : items.length === 0 ? (
+          <EmptyState
+            title="No patients for this day"
+            description={`No appointments are scheduled for ${formatDateLabel(date)}.`}
+          />
         ) : (
-          <div className="space-y-3 ">
-            {sortedAppointments.map((apt, index) => {
-              const isVisited = apt.visited;
-              const canMarkNow = isPastVisitingStart(
-                apt.visitingHours,
-                apt.appointmentDate,
-              );
+          <div className="app-table-wrap shadow-sm">
+            <table>
+              <thead>
+                <tr>
+                  <th>Serial</th>
+                  <th>Patient</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Est. time</th>
+                  <th>Records</th>
+                  <th className="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((apt) => {
+                  const canComplete =
+                    apt.status !== "completed" && apt.status !== "cancelled";
+                  const isBusy = completeMutation.isPending && completingId === apt.id;
 
-              return (
-                <div
-                  key={apt._id}
-                  className={`group relative bg-white/90 backdrop-blur-xl rounded-2xl border shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 overflow-hidden ${
-                    isVisited
-                      ? "border-slate-200"
-                      : "border-slate-200 hover:border-teal-200"
-                  }`}
-                >
-                  {/* Left status rail instead of full-width top bar */}
-                  <div
-                    className={`absolute left-0 top-0 bottom-0 w-1 ${
-                      isVisited
-                        ? "bg-emerald-400"
-                        : "bg-gradient-to-b from-blue-500 via-teal-500 to-emerald-500"
-                    }`}
-                  />
-
-                  <div className="p-5 pl-6">
-                    {/* ── TOP ── */}
-                    <div className="flex justify-between items-start gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm border flex-shrink-0 ${
-                            isVisited
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-100"
-                              : "bg-gradient-to-br from-blue-100 to-teal-100 text-blue-700 border-slate-200"
-                          }`}
-                        >
-                          {index + 1}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-900 text-lg md:text-xl truncate">
-                            {apt.patientName}
+                  return (
+                    <tr key={apt.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td>
+                        <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-teal-50 text-teal-800 border border-teal-100 font-bold text-sm">
+                          {apt.serialNo}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="min-w-[140px]">
+                          <p className="font-semibold text-slate-900 text-sm">
+                            {apt.patient?.fullName}
                           </p>
-                          <p className="flex items-center gap-1 text-xs text-slate-400 truncate">
-                            <HiOutlineUserCircle className="text-sm flex-shrink-0" />
-                            {apt.patientEmail}
+                          <p className="text-xs font-mono text-slate-500">
+                            {apt.patient?.patientCode}
                           </p>
                         </div>
-                      </div>
-
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1 rounded-full border whitespace-nowrap flex-shrink-0 ${
-                          isVisited
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-amber-50 text-amber-700 border-amber-200"
-                        }`}
-                      >
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${isVisited ? "bg-emerald-500" : "bg-amber-500 animate-pulse"}`}
-                        />
-                        {isVisited ? "Visited" : "Pending"}
-                      </span>
-                    </div>
-
-                    {/* ── INFO + ACTIONS ── */}
-                    <div className="flex flex-wrap justify-between items-center gap-4 mt-4 pt-4 border-t border-slate-100">
-                      {/* LEFT: INFO */}
-                      <div className="flex flex-wrap gap-2">
-                        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-400 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700">
-                          <HiOutlineCalendar className="text-blue-500 text-sm" />
-                          {new Date(apt.appointmentDate).toLocaleDateString()}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-400 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700">
-                          <HiOutlineClock className="text-teal-500 text-sm" />
-                          {apt.visitingHours}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-400 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700">
-                          <TbCurrencyTaka className="text-emerald-600 text-sm" />
-                          {apt.fee}
-                        </div>
-                      </div>
-
-                      {/* RIGHT: BUTTONS */}
-                      <div className="flex gap-2 ml-auto">
-                        <button
-                          onClick={() =>
-                            navigate(`/appointment-details/${apt._id}`, {
-                              state: {
-                                appointment: apt,
-                                serialNumber: index + 1,
-                              },
-                            })
-                          }
-                          className="px-6 py-2 text-xs font-semibold rounded-lg border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-white hover:bg-blue-600 transition-colors"
-                        >
-                          Details
-                        </button>
-
-                        {!isVisited && (
-                          <button
-                            onClick={() =>
-                              handleMarkAsDone(apt._id, apt.patientName)
-                            }
-                            disabled={loadingId === apt._id || !canMarkNow}
-                            className={`px-4 py-2 text-xs font-semibold rounded-lg text-white transition-all whitespace-nowrap ${
-                              loadingId === apt._id
-                                ? "bg-slate-400"
-                                : !canMarkNow
-                                  ? "bg-slate-300 cursor-not-allowed"
-                                  : "bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 shadow-sm hover:shadow-md active:scale-[0.98]"
-                            }`}
-                          >
-                            {loadingId === apt._id
-                              ? "Processing..."
-                              : !canMarkNow
-                                ? "Not in Time"
-                                : "Mark Done"}
-                          </button>
+                      </td>
+                      <td>
+                        <span className="text-sm text-slate-700 whitespace-nowrap">
+                          {apt.type === "report_review"
+                            ? "Report review"
+                            : "Consultation"}
+                        </span>
+                      </td>
+                      <td>
+                        <StatusBadge tone={STATUS_TONE[apt.status]}>
+                          {STATUS_LABEL[apt.status] || apt.status}
+                        </StatusBadge>
+                      </td>
+                      <td>
+                        <span className="text-sm text-slate-700 whitespace-nowrap">
+                          {apt.estimatedTime || "—"}
+                        </span>
+                      </td>
+                      <td>
+                        {apt.records && apt.records.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {apt.records.map((rec) => (
+                              <OpenRecordButton
+                                key={rec.id}
+                                recordId={rec.id}
+                                className="px-2.5 py-1 text-xs font-semibold rounded-md bg-white border border-blue-200 text-blue-700 hover:bg-blue-600 hover:text-white transition-colors"
+                              >
+                                {rec.title || "Open"}
+                              </OpenRecordButton>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
                         )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                      </td>
+                      <td>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/appointment-details/${apt.id}`)}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-600 hover:text-white transition-colors whitespace-nowrap"
+                          >
+                            Details
+                          </button>
+                          {canComplete && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkCompleted(apt)}
+                              disabled={completeMutation.isPending}
+                              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 text-white hover:from-teal-700 hover:to-emerald-700 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                            >
+                              {isBusy ? "Completing…" : "Mark completed"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

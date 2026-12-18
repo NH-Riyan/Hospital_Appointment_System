@@ -1,69 +1,52 @@
-import React, { useContext } from "react";
 import { useQuery } from "@tanstack/react-query";
-import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { AuthContext } from "../../Context/AuthContext";
+import { useNavigate } from "react-router";
 import {
   FaStethoscope,
   FaClipboardList,
   FaAward,
   FaArrowRight,
-} from "react-icons/fa6";
-import { FaUsers, FaStar } from "react-icons/fa";
-import { useNavigate } from "react-router";
+  FaClock,
+  FaCheckCircle,
+  FaBan,
+} from "react-icons/fa";
+import { FaUsers } from "react-icons/fa6";
+import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import { ErrorState, LoadingState } from "../../component/UI";
+import { apiErrorMessage, dhakaToday, formatDateLabel } from "../../utils/dhakaDate";
 
 const DocHome = () => {
   const axiosSecure = useAxiosSecure();
-  const { user } = useContext(AuthContext);
   const navigate = useNavigate();
+  const today = dhakaToday();
 
-  // ✅ Fetch all appointments for this doctor (same endpoint used in DocAppointments)
-  const { data: appointments = [], isLoading } = useQuery({
-    queryKey: ["docHomeAppointments", user?.email],
-    enabled: !!user?.email,
-    queryFn: async () => {
-      const res = await axiosSecure.get(
-        `/appointments/doctor?email=${user.email}`,
-      );
-      return res.data || [];
-    },
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["doctorDay", today],
+    queryFn: async () =>
+      (await axiosSecure.get("/doctor/me/day", { params: { date: today } })).data,
   });
 
-  if (isLoading) {
-  return (
-    <div className="flex items-center justify-center min-h-screen">
-      <span className="loading loading-infinity loading-xl"></span>
-    </div>
-  );
-}
+  if (isLoading) return <LoadingState label="Loading today's overview" />;
+  if (isError) {
+    return (
+      <div className="min-h-screen bg-slate-50 p-6 md:p-10">
+        <div className="max-w-7xl mx-auto">
+          <ErrorState
+            title="Failed to load today's overview"
+            description={apiErrorMessage(error, "Check your connection and try again.")}
+            onRetry={refetch}
+          />
+        </div>
+      </div>
+    );
+  }
 
-  // ✅ Helper: local YYYY-MM-DD key for a date
-  const toDateKey = (d) => {
-    const date = new Date(d);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
+  const stats = data?.stats ?? {
+    total: 0,
+    waiting: 0,
+    completed: 0,
+    reportReviews: 0,
+    cancelled: 0,
   };
-
-  const todayKey = toDateKey(new Date());
-
-  // ✅ Card 1: appointments scheduled today
-  const todaysAppointments = appointments.filter(
-    (a) => a.appointmentDate && toDateKey(a.appointmentDate) === todayKey,
-  );
-  const todaysAppointmentCount = todaysAppointments.length;
-
-  // ✅ Card 2: today's appointments that are report reviews
-  const todaysReportCount = todaysAppointments.filter(
-    (a) => a.appointmentType === "report",
-  ).length;
-
-  // ✅ Card 3: unique patients ever treated (visited === true), deduplicated
-  const uniquePatientsTreated = new Set(
-    appointments
-      .filter((a) => a.visited)
-      .map((a) => a.patientEmail || a.patientId),
-  ).size;
 
   return (
     <div className="min-h-screen bg-slate-50 p-6 md:p-10">
@@ -71,19 +54,16 @@ const DocHome = () => {
         {/* 🔷 HERO SECTION */}
         <div className="mb-12">
           <div
-            className="rounded-lg p-8 md:p-10 text-white shadow-sm 
-            bg-[#163d4b] 
-            relative overflow-hidden"
+            className="rounded-lg p-8 md:p-10 text-white shadow-sm bg-[#163d4b] relative overflow-hidden"
           >
-            {/* Background Pattern */}
-            <div className="absolute inset-y-0 right-0 w-2 bg-[#45aaa0]"></div>
+            <div className="absolute inset-y-0 right-0 w-2 bg-[#45aaa0]" />
 
             <div className="relative z-10">
               <h1 className="text-4xl md:text-5xl font-bold mb-3 tracking-wide">
                 Smart Tools for Modern Doctors
               </h1>
               <p className="text-lg opacity-90 font-medium">
-                Manage appointments, patients & your practice efficiently
+                Manage appointments, patients &amp; your practice efficiently
               </p>
             </div>
           </div>
@@ -91,63 +71,119 @@ const DocHome = () => {
 
         {/* 🔷 STATS SECTION */}
         <section className="mb-12">
-          <h2 className="text-2xl font-bold text-slate-900 mb-8">
-            Today's Overview
-          </h2>
-          <div className="grid md:grid-cols-3 gap-6">
-            {/* APPOINTMENTS TODAY */}
-            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-8 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900">
+                Today&apos;s Overview
+              </h2>
+              <p className="text-sm text-slate-500 mt-1">
+                {formatDateLabel(data?.date || today)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate("/appointments")}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-sm font-semibold hover:border-teal-300 hover:text-teal-700 transition shadow-sm"
+            >
+              <span>View Today&apos;s Schedule</span>
+              <FaArrowRight className="text-xs" />
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-5">
+            {/* TOTAL TODAY */}
+            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-6 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
               <div className="flex items-center justify-between mb-4">
                 <div className="p-3 bg-sky-100 rounded-xl group-hover:scale-110 transition">
-                  <FaStethoscope className="text-3xl text-sky-600" />
+                  <FaStethoscope className="text-2xl text-sky-600" />
                 </div>
                 <span className="text-xs bg-sky-100 text-sky-700 px-3 py-1 rounded-full font-semibold">
-                  Today
+                  Total
                 </span>
               </div>
-              <h2 className="text-4xl font-bold text-slate-800 mb-1">
-                {todaysAppointmentCount}
-              </h2>
+              <h3 className="text-4xl font-bold text-slate-800 mb-1">
+                {stats.total}
+              </h3>
               <p className="text-slate-600 font-medium">Appointments Today</p>
               <p className="text-xs text-slate-500 mt-2">
-                Your daily appointment count
+                All bookings for today
               </p>
             </div>
 
-            {/* REPORT REVIEWS TODAY */}
-            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-8 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1">
+            {/* WAITING */}
+            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-6 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
               <div className="flex items-center justify-between mb-4">
-                <div className="p-3 bg-teal-100 rounded-xl group-hover:scale-110 transition">
-                  <FaClipboardList className="text-3xl text-teal-600" />
+                <div className="p-3 bg-amber-100 rounded-xl group-hover:scale-110 transition">
+                  <FaClock className="text-2xl text-amber-600" />
                 </div>
                 <span className="text-xs bg-amber-100 text-amber-700 px-3 py-1 rounded-full font-semibold">
-                  Action Needed
+                  Waiting
                 </span>
               </div>
-              <h2 className="text-4xl font-bold text-slate-800 mb-1">
-                {todaysReportCount}
-              </h2>
-              <p className="text-slate-600 font-medium">Report Reviews Today</p>
+              <h3 className="text-4xl font-bold text-slate-800 mb-1">
+                {stats.waiting}
+              </h3>
+              <p className="text-slate-600 font-medium">Waiting Queue</p>
               <p className="text-xs text-slate-500 mt-2">
-                Total Report Appointments
+                Booked, checked in &amp; active
               </p>
             </div>
 
-            {/* PATIENTS TREATED (ALL TIME, DEDUPED) */}
-            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-8 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1">
+            {/* COMPLETED */}
+            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-6 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
               <div className="flex items-center justify-between mb-4">
                 <div className="p-3 bg-emerald-100 rounded-xl group-hover:scale-110 transition">
-                  <FaUsers className="text-3xl text-emerald-600" />
+                  <FaCheckCircle className="text-2xl text-emerald-600" />
                 </div>
                 <span className="text-xs bg-green-100 text-green-700 px-3 py-1 rounded-full font-semibold">
                   Completed
                 </span>
               </div>
-              <h2 className="text-4xl font-bold text-slate-800 mb-1">
-                {uniquePatientsTreated}
-              </h2>
-              <p className="text-slate-600 font-medium">Patients Treated</p>
-              <p className="text-xs text-slate-500 mt-2">All Time Counting</p>
+              <h3 className="text-4xl font-bold text-slate-800 mb-1">
+                {stats.completed}
+              </h3>
+              <p className="text-slate-600 font-medium">Completed Today</p>
+              <p className="text-xs text-slate-500 mt-2">
+                Visits marked completed
+              </p>
+            </div>
+
+            {/* REPORT REVIEWS */}
+            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-6 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
+              <div className="flex items-center justify-between mb-4">
+                <div className="p-3 bg-teal-100 rounded-xl group-hover:scale-110 transition">
+                  <FaClipboardList className="text-2xl text-teal-600" />
+                </div>
+                <span className="text-xs bg-teal-100 text-teal-700 px-3 py-1 rounded-full font-semibold">
+                  Reviews
+                </span>
+              </div>
+              <h3 className="text-4xl font-bold text-slate-800 mb-1">
+                {stats.reportReviews}
+              </h3>
+              <p className="text-slate-600 font-medium">Report Reviews</p>
+              <p className="text-xs text-slate-500 mt-2">
+                Active report review visits
+              </p>
+            </div>
+
+            {/* CANCELLED */}
+            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-6 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
+              <div className="flex items-center justify-between mb-4">
+                <div className="p-3 bg-rose-100 rounded-xl group-hover:scale-110 transition">
+                  <FaBan className="text-2xl text-rose-600" />
+                </div>
+                <span className="text-xs bg-rose-100 text-rose-700 px-3 py-1 rounded-full font-semibold">
+                  Cancelled
+                </span>
+              </div>
+              <h3 className="text-4xl font-bold text-slate-800 mb-1">
+                {stats.cancelled}
+              </h3>
+              <p className="text-slate-600 font-medium">Cancelled Today</p>
+              <p className="text-xs text-slate-500 mt-2">
+                Cancelled appointments
+              </p>
             </div>
           </div>
         </section>
@@ -155,13 +191,14 @@ const DocHome = () => {
         {/* 🔷 QUICK ACTIONS & TOOLKIT */}
         <section className="grid md:grid-cols-2 gap-6">
           {/* QUICK ACTIONS */}
-            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-8 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1">
+          <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-8 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
             <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
               <FaArrowRight className="text-sky-600" /> Quick Actions
             </h3>
 
             <div className="space-y-3">
               <button
+                type="button"
                 onClick={() => navigate("/appointments")}
                 className="w-full px-6 py-3 rounded-lg bg-gradient-to-r from-sky-600 to-sky-500 text-white font-semibold hover:shadow-lg transition text-left flex items-center justify-between group"
               >
@@ -170,6 +207,7 @@ const DocHome = () => {
               </button>
 
               <button
+                type="button"
                 onClick={() => navigate("/dashboard/myhistory")}
                 className="w-full px-6 py-3 rounded-lg bg-gradient-to-r from-teal-600 to-teal-500 text-white font-semibold hover:shadow-lg transition text-left flex items-center justify-between group"
               >
@@ -178,6 +216,7 @@ const DocHome = () => {
               </button>
 
               <button
+                type="button"
                 onClick={() => navigate("/dashboard/profile")}
                 className="w-full px-6 py-3 rounded-lg bg-gradient-to-r from-emerald-600 to-emerald-500 text-white font-semibold hover:shadow-lg transition text-left flex items-center justify-between group"
               >
@@ -188,7 +227,7 @@ const DocHome = () => {
           </div>
 
           {/* YOUR TOOLKIT */}
-            <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-8 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
+          <div className="group bg-white/50 backdrop-blur-xl rounded-3xl p-8 border border-indigo-100 shadow-md hover:shadow-2xl hover:-translate-y-1 transition">
             <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
               <FaClipboardList className="text-amber-500" /> Your Toolkit
             </h3>
@@ -203,8 +242,7 @@ const DocHome = () => {
                     Manage Your Profile
                   </p>
                   <p className="text-slate-500 text-xs mt-0.5">
-                    Keep your specialty, fee, and visiting hours current so
-                    patients always see the right details.
+                    Keep your specialty, fees, weekly schedule, and credentials current so patients always see the right details.
                   </p>
                 </div>
               </div>
@@ -215,11 +253,10 @@ const DocHome = () => {
                 </div>
                 <div>
                   <p className="font-semibold text-slate-800 text-sm">
-                    Recent History
+                    Attached Records
                   </p>
                   <p className="text-slate-500 text-xs mt-0.5">
-                    Review appointments from the last two days at a glance,
-                    without digging through old records.
+                    Open patient lab reports and scans directly from the day schedule or appointment details.
                   </p>
                 </div>
               </div>
@@ -230,11 +267,10 @@ const DocHome = () => {
                 </div>
                 <div>
                   <p className="font-semibold text-slate-800 text-sm">
-                    Full Appointment List
+                    Daily Queue
                   </p>
                   <p className="text-slate-500 text-xs mt-0.5">
-                    See every booking in one queue, sorted by time, so you
-                    always know who's next.
+                    Track serial numbers, estimated times, and complete visits as you go.
                   </p>
                 </div>
               </div>
@@ -248,8 +284,7 @@ const DocHome = () => {
                     Appointment Details
                   </p>
                   <p className="text-slate-500 text-xs mt-0.5">
-                    Open any booking to see patient notes, fee breakdown, and
-                    visit type before they arrive.
+                    Open any booking to see patient notes, fee breakdown, and visit type before they arrive.
                   </p>
                 </div>
               </div>

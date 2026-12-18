@@ -1,510 +1,552 @@
-import React, { useContext, useEffect, useState, useRef } from "react";
-import { useForm } from "react-hook-form";
-import { AuthContext } from "../../Context/AuthContext";
+/* eslint-disable react/prop-types */
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Swal from "sweetalert2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
-const specialties = [
-  "Cardiology","Neurology","Dermatology","Orthopedics","Pediatrics","General Medicine","Gynecology & Obstetrics","Psychiatry",
-  "Radiology","Oncology","Gastroenterology","Endocrinology", "Urology","Nephrology",
-  "Pulmonology","Ophthalmology","ENT (Otolaryngology)","Anesthesiology","Plastic Surgery","Physiotherapy",
-];
+import useMe from "../Hooks/useMe";
+import { ErrorState, LoadingState, StatusBadge } from "../UI";
+import DoctorScheduleEditor from "../Doctor/DoctorScheduleEditor";
+import DoctorDocumentsSection from "../Doctor/DoctorDocumentsSection";
+import {
+  SPECIALTY_SUGGESTIONS,
+  formatMissingField,
+  validateAndBuildProfilePayload,
+} from "../Doctor/doctorProfileUtils";
+import { apiErrorMessage } from "../../utils/dhakaDate";
 
-const degreesList = [
-  "MBBS","BDS","MD","MS","FCPS","MRCP","FRCS","DO","PhD","DNB","Diploma","MCh",
-  "DM"];
+const inputCls =
+  "w-full px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500";
 
-const DocProfile = () => {
-  const { user, updateUserProfile } = useContext(AuthContext) || {};
-  const axiosSecure = useAxiosSecure();
-  const [specQuery, setSpecQuery] = useState("");
-  const [specOpen, setSpecOpen] = useState(false);
-  const [selectedSpecialty, setSelectedSpecialty] = useState("");
+const STATUS_BANNER = {
+  draft: {
+    alertClass: "alert-warning",
+    tone: "warning",
+    label: "Draft",
+    message: "Draft — complete your profile and submit for review",
+  },
+  pending: {
+    alertClass: "alert-info",
+    tone: "warning",
+    label: "Under review",
+    message: "Under review — an administrator is reviewing your profile and credentials.",
+  },
+  rejected: {
+    alertClass: "alert-error",
+    tone: "danger",
+    label: "Rejected",
+    message: "Your profile submission was rejected. Update the details below and resubmit for review.",
+  },
+  approved: {
+    alertClass: "alert-success",
+    tone: "success",
+    label: "Approved",
+    message: "Approved — your profile is active and visible to patients.",
+  },
+  suspended: {
+    alertClass: "alert-error",
+    tone: "danger",
+    label: "Suspended",
+    message: "Suspended — your profile is currently suspended. Contact an administrator for assistance.",
+  },
+};
 
-  const [degQuery, setDegQuery] = useState("");
-  const [degOpen, setDegOpen] = useState(false);
-  const [selectedDegrees, setSelectedDegrees] = useState([]);
+const toFormState = (p) => ({
+  departmentId: p?.departmentId ?? "",
+  specialty: p?.specialty ?? "",
+  degrees: p?.degrees ?? "",
+  bmdcRegNo: p?.bmdcRegNo ?? "",
+  experienceYears: p?.experienceYears ?? "",
+  consultationFee: p?.consultationFee ?? "",
+  reportReviewFee: p?.reportReviewFee ?? "",
+  bio: p?.bio ?? "",
+});
 
-  const filteredSpecialties = specialties.filter((s) => s.toLowerCase().includes(specQuery.toLowerCase()));
-
-  const filteredDegrees = degreesList.filter((d) =>
-    d.toLowerCase().includes(degQuery.toLowerCase()),
-  );
-
-  const specRef = useRef();
-  const degRef = useRef();
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (specRef.current && !specRef.current.contains(e.target)) {
-        setSpecOpen(false);
-      }
-      if (degRef.current && !degRef.current.contains(e.target)) {
-        setDegOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  // Specialty select
-  const chooseSpecialty = (s) => {
-    setSelectedSpecialty(s);
-    setValue("specialty", s);
-    setSpecQuery("");
-    setSpecOpen(false);
-  };
-
-  // Add degree
-  const addDegree = (d) => {
-    if (!selectedDegrees.includes(d)) {
-      const updated = [...selectedDegrees, d];
-      setSelectedDegrees(updated);
-      setValue("degrees", updated);
-    }
-  };
-
-  // Remove degree
-  const removeDegree = (d) => {
-    const updated = selectedDegrees.filter((item) => item !== d);
-    setSelectedDegrees(updated);
-    setValue("degrees", updated);
-  };
-
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-    setValue,
-  } = useForm();
-
-  const [profileData, setProfileData] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [editMode, setEditMode] = useState(false);
-  const [imageUrl, setImageUrl] = useState("");
-  const [uploading, setUploading] = useState(false);
-
-  const merged = { ...(user || {}), ...(profileData || {}) };
-
-  const normalizeAvailability = (value) => {
-    if (typeof value === "boolean") return value ? "yes" : "no";
-    if (typeof value === "string") {
-      const normalized = value.toLowerCase().trim();
-      return normalized === "yes" || normalized === "true" ? "yes" : "no";
-    }
-    return "no";
-  };
-
-  // ✅ Fetch profile using axiosSecure
-  useEffect(() => {
-    if (!user?.email) return;
-
-    const fetchProfile = async () => {
-      try {
-        const res = await axiosSecure.get(
-          `/doctor-profile?email=${user.email}`,
-        );
-        setProfileData(res.data || {});
-      } catch (err) {
-        console.error("Failed to fetch profile:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProfile();
-  }, [user?.email, axiosSecure]);
-
-
-  useEffect(() => {
-    if (!loading) {
-      
-      reset({
-        fullName: merged.displayName || merged.name || "",
-        email: merged.email || "",
-        phone: merged.phone || "",
-        specialty: merged.specialty || "",
-        degrees: merged.degrees || "",
-        experience: merged.experience || "",
-        fee: merged.fee || "",
-        workingDays: merged.workingDays || "",
-        visitingHours: merged.visitingHours || "",
-        bio: merged.bio || "",
-        availability: normalizeAvailability(merged.availability),
-        photoURL: merged.photoURL || "",
-      });
-
-      setImageUrl(merged.photoURL || "");
-
-      
-      setSelectedSpecialty(merged.specialty || "");
-   
-      const degs = Array.isArray(merged.degrees)
-        ? merged.degrees
-        : merged.degrees
-        ? [merged.degrees]
-        : [];
-      setSelectedDegrees(degs);
-    }
-  }, [loading, profileData, user, reset]);
-
-  useEffect(() => {
-    setValue("photoURL", imageUrl);
-  }, [imageUrl, setValue]);
-
-  
-  const handleImage = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const formData = new FormData();
-    formData.append("image", file);
-
-    setUploading(true);
-    try {
-      const res = await fetch(
-        `https://api.imgbb.com/1/upload?key=${import.meta.env.VITE_imgbb_key}`,
-        {
-          method: "POST",
-          body: formData,
-        },
-      );
-
-      const data = await res.json();
-      const url = data?.data?.display_url || "";
-      setImageUrl(url);
-      try {
-        if (updateUserProfile && typeof updateUserProfile === 'function') {
-          await updateUserProfile({ photoURL: url });
-        }
-      } catch (firebaseErr) {
-        console.error('Failed to update Firebase profile photo:', firebaseErr);
-      }
-    } catch (err) {
-      console.error("Image upload failed:", err);
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  
-  const submit = async (data) => {
-    const payload = {
-      name: data.fullName,
-      email: user.email,
-      phone: data.phone,
-      role: "doctor",
-      photoURL: data.photoURL,
-      specialty: data.specialty || selectedSpecialty || "",
-      degrees: Array.isArray(data.degrees) ? data.degrees : data.degrees ? [data.degrees] : selectedDegrees,
-      experience: data.experience,
-      fee: data.fee,
-      workingDays: data.workingDays,
-      visitingHours: data.visitingHours,
-      bio: data.bio,
-      availability: data.availability || "no",
-      status: "pending",
-    };
-
-    try {
-      const res = await axiosSecure.put(
-        `/doctor-profile?email=${user.email}`,
-        payload,
-      );
-
-      const maybe = res?.data;
-      const updated = maybe && (maybe.name || maybe.email || maybe.specialty || maybe.fee) ? maybe : payload;
-      setProfileData(updated);
-     
-      reset({
-        fullName: updated.name || updated.displayName || "",
-        email: updated.email || user.email || "",
-        phone: updated.phone || "",
-        specialty: updated.specialty || selectedSpecialty || "",
-        degrees: updated.degrees || selectedDegrees || [],
-        experience: updated.experience || "",
-        fee: updated.fee || "",
-        workingDays: updated.workingDays || "",
-        visitingHours: updated.visitingHours || "",
-        bio: updated.bio || "",
-        availability: normalizeAvailability(updated.availability),
-        photoURL: updated.photoURL || "",
-      });
-      setImageUrl(updated.photoURL || "");
-      setSelectedSpecialty(updated.specialty || selectedSpecialty || "");
-      setSelectedDegrees(
-        Array.isArray(updated.degrees) ? updated.degrees : updated.degrees ? [updated.degrees] : selectedDegrees,
-      );
-    } catch (err) {
-      console.error("Update failed:", err);
-    }
-
-    setEditMode(false);
-  };
-
-  if (loading) {
-  return (
-    <div className="flex justify-center items-center h-screen">
-      <span className="loading loading-infinity loading-xl"></span>
-    </div>
-  );
-}
-
-  return (
-  <div className="max-w-5xl mx-auto p-6">
-    <div className="rounded-3xl border border-white/10 bg-white/70 backdrop-blur-2xl shadow-2xl p-8">
-
-      
-      <div className="flex flex-col items-center mb-8">
-        <div className="w-45 h-45 rounded-full overflow-hidden border-4 border-white shadow-lg bg-white">
-          {imageUrl ? (
-            <img src={imageUrl} alt="doctor" className="w-full h-full object-cover" />
-          ) : (
-            <span className="text-gray-400">No Image</span>
-          )}
-        </div>
-
-        <h2 className="text-2xl font-semibold mt-4 text-slate-700">
-          {user?.displayName || "Doctor"}
-        </h2>
-      </div>
-
-      
-      <div className="flex justify-end mb-6">
-        <button
-          onClick={() => setEditMode(!editMode)}
-          className={`px-6 py-2 rounded-full text-sm font-medium transition-all duration-300 shadow-lg hover:scale-105 ${
-            editMode
-              ? "bg-red-500/90 text-white hover:bg-red-600"
-              : "bg-gradient-to-r from-indigo-500 via-blue-500 to-teal-400 text-white"
-          }`}
-        >
-          {editMode ? "Cancel" : "Edit Profile"}
-        </button>
-      </div>
-
-     
-      <form onSubmit={handleSubmit(submit)} className="space-y-6">
-
-       
-        <div className="grid md:grid-cols-2 gap-5">
-
-          <div>
-            <label className="text-sm text-slate-600">Full Name</label>
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              {...register("fullName")}
-              disabled={!editMode}
-            />
-          </div>
-
-          <div>
-            <label className="text-sm text-slate-600">Email</label>
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 outline-none"
-              {...register("email")}
-              disabled
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="text-sm text-slate-600">Phone</label>
-          <input
-            className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-            {...register("phone")}
-            disabled={!editMode}
-          />
-        </div>
-
-       
-        <div className="grid md:grid-cols-2 gap-6">
-
-          <div ref={specRef} className="relative">
-            <label className="text-sm text-slate-600">Doctor Specialty</label>
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              placeholder="Search specialty..."
-              value={selectedSpecialty || specQuery}
-              onChange={(e) => {
-                setSpecQuery(e.target.value);
-                setSelectedSpecialty("");
-                setSpecOpen(true);
-              }}
-              onFocus={() => setSpecOpen(true)}
-              disabled={!editMode}
-            />
-            {specOpen && (
-              <div className="absolute left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-auto z-50">
-                {filteredSpecialties.length ? (
-                  filteredSpecialties.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => chooseSpecialty(s)}
-                      className="w-full text-left px-3 py-2 hover:bg-gray-100"
-                      disabled={!editMode}
-                    >
-                      {s}
-                    </button>
-                  ))
-                ) : (
-                  <div className="px-3 py-2 text-sm text-gray-500">No specialties found</div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* DEGREES */}
-          <div ref={degRef} className="relative">
-            <label className="text-sm text-slate-600">Degrees</label>
-
-            <div className="flex flex-wrap gap-2 mb-2">
-              {selectedDegrees.map((d) => (
-                <span
-                  key={d}
-                  className="px-2 py-1 rounded-full bg-teal-100 text-teal-700 text-xs flex items-center gap-1"
-                >
-                  {d}
-                  <button
-                    type="button"
-                    onClick={() => removeDegree(d)}
-                    disabled={!editMode}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
-            </div>
-
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              placeholder="Search degrees..."
-              value={degQuery}
-              onChange={(e) => {
-                setDegQuery(e.target.value);
-                setDegOpen(true);
-              }}
-              onFocus={() => setDegOpen(true)}
-              disabled={!editMode}
-            />
-            {degOpen && (
-              <div className="absolute left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-auto z-50">
-                {filteredDegrees.length ? (
-                  filteredDegrees.map((d) => (
-                    <div key={d} className="flex items-center justify-between px-3 py-2 hover:bg-gray-100">
-                      <span>{d}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addDegree(d);
-                          setDegQuery("");
-                          setDegOpen(false);
-                        }}
-                        className="text-teal-600 text-sm"
-                        disabled={!editMode || selectedDegrees.includes(d)}
-                      >
-                        {selectedDegrees.includes(d) ? "Added" : "Add"}
-                      </button>
-                    </div>
-                  ))
-                ) : (
-                  <div className="px-3 py-2 text-sm text-gray-500">No degrees found</div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-5">
-
-          <div>
-            <label className="text-sm text-slate-600">Experience</label>
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              {...register("experience")}
-              disabled={!editMode}
-            />
-          </div>
-
-          <div>
-            <label className="text-sm text-slate-600">Fee</label>
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              {...register("fee")}
-              disabled={!editMode}
-            />
-          </div>
-        </div>
-
-       
-        <div className="grid md:grid-cols-2 gap-5">
-
-          <div>
-            <label className="text-sm text-slate-600">Working Days</label>
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              {...register("workingDays")}
-              disabled={!editMode}
-            />
-          </div>
-
-          <div>
-            <label className="text-sm text-slate-600">Visiting Hours</label>
-            <input
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              {...register("visitingHours")}
-              disabled={!editMode}
-            />
-          </div>
-        </div>
-
-     
-        <div className="grid md:grid-cols-2 gap-5">
-          <div>
-            <label className="text-sm text-slate-600">Availability</label>
-            <select
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              {...register("availability")}
-              disabled={!editMode}
-            >
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="text-sm text-slate-600">Bio</label>
-            <textarea
-              className="w-full px-4 py-3 rounded-xl bg-white/70 border border-slate-300 text-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-teal-400 outline-none disabled:bg-slate-100 disabled:text-slate-500"
-              {...register("bio")}
-              disabled={!editMode}
-            />
-          </div>
-        </div>
-
-        {/* IMAGE */}
-        {editMode && (
-          <div>
-            <label className="text-sm text-slate-600">Profile Image</label>
-            <input
-              type="file"
-              onChange={handleImage}
-              className="mt-2 w-full text-sm border border-slate-300 rounded-xl text-slate-600 file:bg-gradient-to-r file:from-indigo-500 file:to-teal-400 file:text-white file:border-0 file:px-4 file:py-2 file:rounded-lg"
-            />
-          </div>
-        )}
-
-        {/* SAVE */}
-        {editMode && (
-          <button className="w-full py-3 rounded-xl font-semibold text-white bg-gradient-to-r from-indigo-500 via-blue-500 to-teal-400 hover:opacity-90 transition">
-            Save Profile
-          </button>
-        )}
-      </form>
-    </div>
+const Field = ({ label, hint, error, children }) => (
+  <div>
+    <label className="text-sm font-medium text-slate-700 mb-1 block">
+      {label}
+    </label>
+    {children}
+    {hint && !error && <p className="text-xs text-slate-500 mt-1">{hint}</p>}
+    {error && (
+      <p role="alert" className="text-xs text-red-600 mt-1">
+        {error}
+      </p>
+    )}
   </div>
 );
+
+const DocProfile = () => {
+  const axiosSecure = useAxiosSecure();
+  const queryClient = useQueryClient();
+  const { me } = useMe();
+
+  const [form, setForm] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [saveError, setSaveError] = useState("");
+  const [savedMsg, setSavedMsg] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [submitMissing, setSubmitMissing] = useState([]);
+  const submitMissingRef = useRef(submitMissing);
+  submitMissingRef.current = submitMissing;
+
+  const {
+    data: profile,
+    isLoading: profileLoading,
+    isError: profileError,
+    error: profileErrObj,
+    refetch: refetchProfile,
+  } = useQuery({
+    queryKey: ["doctorProfile"],
+    queryFn: async () => (await axiosSecure.get("/doctor/me/profile")).data,
+  });
+
+  const {
+    data: departments = [],
+    isLoading: deptsLoading,
+    isError: deptsError,
+    refetch: refetchDepts,
+  } = useQuery({
+    queryKey: ["departments"],
+    queryFn: async () => (await axiosSecure.get("/departments")).data,
+  });
+
+  useEffect(() => {
+    if (profile && form === null) {
+      setForm(toFormState(profile));
+    }
+  }, [profile, form]);
+
+  const serverMissing = profile?.missing;
+  useEffect(() => {
+    if (!serverMissing) return;
+    const prev = submitMissingRef.current;
+    const serverSet = new Set(serverMissing);
+    const next = prev.filter((item) => serverSet.has(item));
+    if (next.length !== prev.length) {
+      setSubmitMissing(next);
+    }
+    if (next.length === 0 && (prev.length > 0 || serverMissing.length === 0)) {
+      setSubmitError("");
+    }
+  }, [serverMissing]);
+
+  const saveProfileMutation = useMutation({
+    mutationFn: async (payload) =>
+      (await axiosSecure.put("/doctor/me/profile", payload)).data,
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["doctorProfile"], updated);
+      queryClient.invalidateQueries({ queryKey: ["doctorProfile"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
+      setForm(toFormState(updated));
+      setFieldErrors({});
+      setSaveError("");
+      setSavedMsg("Profile details saved.");
+    },
+    onError: (err) => {
+      setSavedMsg("");
+      setSaveError(apiErrorMessage(err, "Could not save profile."));
+    },
+  });
+
+  const submitReviewMutation = useMutation({
+    mutationFn: async () =>
+      (await axiosSecure.post("/doctor/me/submit")).data,
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(["doctorProfile"], updated);
+      queryClient.invalidateQueries({ queryKey: ["doctorProfile"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
+      setSubmitError("");
+      setSubmitMissing([]);
+      await Swal.fire({
+        title: "Submitted for review",
+        text: "Your profile has been submitted for administrator verification.",
+        icon: "success",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onError: (err) => {
+      const apiErr = err?.response?.data?.error;
+      setSubmitError(apiErrorMessage(err, "Could not submit profile for review."));
+      setSubmitMissing(Array.isArray(apiErr?.details) ? apiErr.details : []);
+    },
+  });
+
+  if (profileLoading) {
+    return <LoadingState label="Loading doctor profile" />;
+  }
+
+  if (profileError || !profile) {
+    return (
+      <div className="max-w-5xl mx-auto p-6">
+        <ErrorState
+          title="Failed to load your doctor profile"
+          description={apiErrorMessage(
+            profileErrObj,
+            "Check your connection and try again.",
+          )}
+          onRetry={refetchProfile}
+        />
+      </div>
+    );
+  }
+
+  if (!form) {
+    return <LoadingState label="Loading doctor profile" />;
+  }
+
+  const updateField = (key, value) => {
+    setSavedMsg("");
+    setSaveError("");
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSaveProfile = (e) => {
+    e.preventDefault();
+    if (saveProfileMutation.isPending) return;
+    setSavedMsg("");
+    setSaveError("");
+
+    const { errors, payload } = validateAndBuildProfilePayload(form, profile);
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setFieldErrors({});
+    saveProfileMutation.mutate(payload);
+  };
+
+  const banner = STATUS_BANNER[profile.status] || STATUS_BANNER.draft;
+  const canSubmitForReview =
+    profile.status === "draft" || profile.status === "rejected";
+  const missingList = profile.missing || [];
+
+  return (
+    <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6">
+      <div className="rounded-3xl border border-slate-200 bg-white/80 backdrop-blur-xl shadow-lg p-6 md:p-8 space-y-6">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-6">
+          <div className="flex items-center gap-4">
+            <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-teal-100 shadow-sm bg-slate-100 flex items-center justify-center shrink-0">
+              {me?.photoUrl ? (
+                <img
+                  src={me.photoUrl}
+                  alt={me?.name || "Doctor"}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-2xl font-bold text-teal-700">
+                  {me?.name?.charAt(0) || "D"}
+                </span>
+              )}
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-2xl font-bold text-slate-800">
+                  {me?.name || "Doctor Profile"}
+                </h2>
+                <StatusBadge tone={banner.tone}>{banner.label}</StatusBadge>
+              </div>
+              {me?.email && (
+                <p className="text-sm text-slate-500 mt-0.5">{me.email}</p>
+              )}
+              {profile.departmentName && (
+                <p className="text-xs font-medium text-teal-700 mt-1">
+                  {profile.departmentName}
+                  {profile.specialty ? ` · ${profile.specialty}` : ""}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Status Banner */}
+        <div role="status" className={`alert ${banner.alertClass}`}>
+          <div>
+            <p className="font-semibold text-sm">{banner.message}</p>
+            {profile.status === "rejected" && profile.rejectionReason && (
+              <p className="text-sm mt-1">
+                <span className="font-semibold">Reason:</span>{" "}
+                {profile.rejectionReason}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Profile Form */}
+        <form onSubmit={handleSaveProfile} className="space-y-5" noValidate>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-lg font-bold text-slate-800">
+              Professional Details
+            </h3>
+            {profile.status === "approved" && (
+              <p className="text-xs text-amber-700">
+                Changing degrees or BMDC registration moves an approved profile back to review.
+              </p>
+            )}
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-5">
+            <Field
+              label="Department"
+              error={fieldErrors.departmentId}
+              hint={
+                deptsError
+                  ? "Could not load departments."
+                  : !deptsLoading && departments.length === 0
+                    ? "No departments are available yet."
+                    : undefined
+              }
+            >
+              <select
+                className={inputCls}
+                value={form.departmentId}
+                disabled={saveProfileMutation.isPending || deptsLoading}
+                onChange={(e) => updateField("departmentId", e.target.value)}
+              >
+                <option value="">
+                  {deptsLoading ? "Loading departments…" : "Select department"}
+                </option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              {deptsError && (
+                <button
+                  type="button"
+                  onClick={() => refetchDepts()}
+                  className="text-xs text-teal-700 underline mt-1"
+                >
+                  Retry loading departments
+                </button>
+              )}
+            </Field>
+
+            <Field label="Specialty" error={fieldErrors.specialty}>
+              <input
+                type="text"
+                list="doctor-specialty-suggestions"
+                maxLength={120}
+                className={inputCls}
+                placeholder="e.g. Cardiology"
+                value={form.specialty}
+                disabled={saveProfileMutation.isPending}
+                onChange={(e) => updateField("specialty", e.target.value)}
+              />
+              <datalist id="doctor-specialty-suggestions">
+                {SPECIALTY_SUGGESTIONS.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+            </Field>
+
+            <Field
+              label="Degrees"
+              hint="Comma-separated qualifications (max 500 characters)"
+              error={fieldErrors.degrees}
+            >
+              <input
+                type="text"
+                maxLength={500}
+                className={inputCls}
+                placeholder="e.g. MBBS, FCPS (Medicine)"
+                value={form.degrees}
+                disabled={saveProfileMutation.isPending}
+                onChange={(e) => updateField("degrees", e.target.value)}
+              />
+            </Field>
+
+            <Field
+              label="BMDC registration number"
+              hint="3–20 letters, digits, or hyphens"
+              error={fieldErrors.bmdcRegNo}
+            >
+              <input
+                type="text"
+                maxLength={20}
+                className={inputCls}
+                placeholder="e.g. A-12345"
+                value={form.bmdcRegNo}
+                disabled={saveProfileMutation.isPending}
+                onChange={(e) => updateField("bmdcRegNo", e.target.value)}
+              />
+            </Field>
+
+            <Field
+              label="Years of experience"
+              hint="Whole number from 0 to 70"
+              error={fieldErrors.experienceYears}
+            >
+              <input
+                type="number"
+                min={0}
+                max={70}
+                step={1}
+                className={inputCls}
+                placeholder="e.g. 8"
+                value={form.experienceYears}
+                disabled={saveProfileMutation.isPending}
+                onChange={(e) => updateField("experienceYears", e.target.value)}
+              />
+            </Field>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field
+                label="Consultation fee (BDT)"
+                hint="Whole Taka (1–100,000)"
+                error={fieldErrors.consultationFee}
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={100000}
+                  step={1}
+                  className={inputCls}
+                  placeholder="e.g. 1000"
+                  value={form.consultationFee}
+                  disabled={saveProfileMutation.isPending}
+                  onChange={(e) => updateField("consultationFee", e.target.value)}
+                />
+              </Field>
+
+              <Field
+                label="Report review fee (BDT)"
+                hint="Cannot exceed consultation fee"
+                error={fieldErrors.reportReviewFee}
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={100000}
+                  step={1}
+                  className={inputCls}
+                  placeholder="e.g. 500"
+                  value={form.reportReviewFee}
+                  disabled={saveProfileMutation.isPending}
+                  onChange={(e) => updateField("reportReviewFee", e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
+
+          <Field
+            label="Bio"
+            hint="Optional short introduction (max 2000 characters)"
+            error={fieldErrors.bio}
+          >
+            <textarea
+              rows={4}
+              maxLength={2000}
+              className={inputCls}
+              placeholder="Write a short summary of your clinical background and focus areas…"
+              value={form.bio}
+              disabled={saveProfileMutation.isPending}
+              onChange={(e) => updateField("bio", e.target.value)}
+            />
+          </Field>
+
+          {saveError && (
+            <p role="alert" className="text-sm text-red-700">
+              {saveError}
+            </p>
+          )}
+          {savedMsg && (
+            <p role="status" className="text-sm text-emerald-700">
+              {savedMsg}
+            </p>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saveProfileMutation.isPending}
+              className="px-6 py-2.5 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-indigo-500 via-blue-500 to-teal-500 hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saveProfileMutation.isPending ? "Saving profile…" : "Save Profile"}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Weekly Schedule Editor */}
+      <DoctorScheduleEditor schedules={profile.schedules} />
+
+      {/* Certificates & Documents */}
+      <DoctorDocumentsSection documents={profile.documents} />
+
+      {/* Submit for review */}
+      {canSubmitForReview && (
+        <section className="rounded-2xl border border-slate-200 bg-white/80 p-6 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 className="text-lg font-bold text-slate-800">
+                Submit for Review
+              </h3>
+              <p className="text-sm text-slate-500 mt-0.5">
+                {missingList.length === 0
+                  ? "All required details, schedule, and documents are saved. You are ready to submit for verification."
+                  : "Save your professional details, at least one weekly schedule, and at least one certificate before submitting."}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitReviewMutation.isPending}
+              onClick={() => {
+                setSubmitError("");
+                setSubmitMissing([]);
+                submitReviewMutation.mutate();
+              }}
+              className="px-6 py-3 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {submitReviewMutation.isPending
+                ? "Submitting…"
+                : "Submit for review"}
+            </button>
+          </div>
+
+          {submitError && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 space-y-2">
+              <p className="font-semibold">{submitError}</p>
+              {submitMissing.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-red-700 mb-1">
+                    Missing required items:
+                  </p>
+                  <ul className="list-disc list-inside space-y-0.5">
+                    {submitMissing.map((item) => (
+                      <li key={item}>{formatMissingField(item)}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!submitError && missingList.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900">
+              <p className="font-semibold text-xs uppercase tracking-wide mb-1.5">
+                Still needed before approval:
+              </p>
+              <ul className="list-disc list-inside space-y-0.5">
+                {missingList.map((item) => (
+                  <li key={item}>{formatMissingField(item)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
 };
 
 export default DocProfile;
