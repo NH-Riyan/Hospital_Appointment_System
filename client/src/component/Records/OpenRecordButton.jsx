@@ -1,0 +1,32 @@
+/* eslint-disable react/prop-types */
+import { useState } from "react";
+import Swal from "sweetalert2";
+import useAxiosSecure from "../Hooks/useAxiosSecure";
+import { apiErrorMessage } from "../../utils/dhakaDate";
+import { openRecordFile } from "../../utils/records";
+
+// Fetches a short-lived signed URL when clicked, then opens it.
+const OpenRecordButton = ({ recordId, className = "app-action app-action-secondary", children = "View" }) => {
+  const axiosSecure = useAxiosSecure();
+  const [busy, setBusy] = useState(false);
+
+  const open = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await openRecordFile(axiosSecure, recordId);
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "Could not open file", text: apiErrorMessage(err, "The file could not be opened."), confirmButtonColor: "#147d78" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button type="button" className={className} onClick={open} disabled={busy} aria-busy={busy}>
+      {busy ? "Opening…" : children}
+    </button>
+  );
+};
+
+export default OpenRecordButton;

@@ -1,0 +1,211 @@
+import { createBrowserRouter } from "react-router";
+import RootLayout from "../layout/RootLayout";
+import Home from "../pages/home/Home";
+import AuthLayout from "../layout/AuthLayout";
+import Login from "../pages/Login/Login";
+import Register from "../pages/Register/Register";
+import Appointment from "../pages/Appointment/Appointment";
+import AppointmentDetails from "../pages/Appointment/AppointmentDetails";
+import PrivateRoutes from "../component/PrivateRoutes/PrivateRoutes";
+import RoleRoute from "../component/PrivateRoutes/RoleRoute";
+import DashboardLayout from "../layout/DashboardLayout";
+import Profile from "../component/Profile/Profile";
+import History from "../component/History/History";
+import DocDetails from "../pages/DocDetails/DocDetails";
+import MakeAppointment from "../pages/MakeAppointment/MakeAppointment";
+import SubmitReview from "../pages/SubmitReview/SubmitReview";
+import UserDetails from "../pages/admin/UserDetails";
+import DocList from "../pages/admin/DocList";
+import Reports from "../pages/admin/Reports";
+import HistoryDetails from "../component/History/HistoryDetails";
+import Test from "../pages/admin/Test";
+import ReportSubmit from "../pages/admin/ReportSubmit";
+import ReportHistory from "../pages/admin/ReportHistory";
+import UserReport from "../pages/UserReport.jsx/UserReport.jsx";
+import RecordsLibrary from "../pages/Records/RecordsLibrary";
+
+export const router = createBrowserRouter([
+  {
+    path: "/",
+    Component: RootLayout,
+    children: [
+      {
+        index: true,
+        Component: Home,
+      },
+      {
+        path: "/appointments",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["doctor", "patient"]}>
+              <Appointment></Appointment>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/docList",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <DocList></DocList>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/reports",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <Reports></Reports>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/tests",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["patient"]}>
+              <Test></Test>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/appointment-details/:id",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["doctor", "patient"]}>
+              <AppointmentDetails></AppointmentDetails>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/doctor/:id",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["patient"]}>
+              <DocDetails></DocDetails>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/makeappointment/:id",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["patient"]}>
+              <MakeAppointment></MakeAppointment>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+
+      {
+        path: "/user-reports",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["patient"]}>
+              <UserReport></UserReport>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/user/:email",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <UserDetails></UserDetails>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/report-submit/:id",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <ReportSubmit></ReportSubmit>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/report-history",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <ReportHistory></ReportHistory>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+    ],
+  },
+  {
+    path: "/auth",
+    element: <AuthLayout></AuthLayout>,
+    children: [
+      {
+        path: "/auth/login",
+        element: <Login></Login>,
+      },
+      {
+        path: "/auth/register",
+        element: <Register></Register>,
+      },
+    ],
+  },
+  {
+    path: "/dashboard",
+    element: (
+      <PrivateRoutes>
+        <RoleRoute roles={["doctor", "patient"]}>
+          <DashboardLayout></DashboardLayout>
+        </RoleRoute>
+      </PrivateRoutes>
+    ),
+    children: [
+      {
+        path: "",
+        element: <Profile></Profile>,
+      },
+      {
+        path: "profile",
+        element: <Profile></Profile>,
+      },
+      {
+        path: "reviews",
+        element: (
+          <RoleRoute roles={["patient"]}>
+            <SubmitReview></SubmitReview>
+          </RoleRoute>
+        ),
+      },
+      {
+        path: "records",
+        element: (
+          <RoleRoute roles={["patient"]}>
+            <RecordsLibrary></RecordsLibrary>
+          </RoleRoute>
+        ),
+      },
+      {
+        path: "myhistory",
+        element: <History></History>,
+      },
+      {
+        path: "history-details/:id",
+        element: (
+          <RoleRoute roles={["patient"]}>
+            <HistoryDetails></HistoryDetails>
+          </RoleRoute>
+        ),
+      },
+    ],
+  },
+]);

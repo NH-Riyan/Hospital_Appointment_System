@@ -1,0 +1,81 @@
+// Dhaka (Asia/Dhaka, UTC+6, no DST) time helpers. Pure: no database, no clock reads.
+
+const TZ = "Asia/Dhaka";
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const dhakaParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function partsOf(now: Date): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of dhakaParts.formatToParts(now)) out[p.type] = p.value;
+  return out;
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** Today's calendar date in Dhaka, as "YYYY-MM-DD". */
+export function dhakaToday(now: Date): string {
+  const p = partsOf(now);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+/** Current time in Dhaka, as "HH:MM" (24-hour). */
+export function dhakaNowTime(now: Date): string {
+  const p = partsOf(now);
+  return `${p.hour}:${p.minute}`;
+}
+
+function toUtcMidnight(date: string): Date {
+  const m = DATE_RE.exec(date);
+  if (!m) throw new Error(`invalid date string: ${date}`);
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+}
+
+/** Adds n calendar days to a "YYYY-MM-DD" date (n may be negative). */
+export function addDays(date: string, n: number): string {
+  const d = toUtcMidnight(date);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Day of week for a "YYYY-MM-DD" date: 0 = Sunday ... 6 = Saturday. */
+export function weekdayOf(date: string): number {
+  return toUtcMidnight(date).getUTCDay();
+}
+
+/** The seven bookable dates: Dhaka today through today + 6. */
+export function bookingWindow(now: Date): string[] {
+  const today = dhakaToday(now);
+  return Array.from({ length: 7 }, (_, i) => addDays(today, i));
+}
+
+/**
+ * Estimated consultation time for a serial: start + (serial - 1) * avgMinutes,
+ * wrapping past midnight. Returns "HH:MM".
+ */
+export function estimatedTime(startTime: string, serialNo: number, avgMinutes: number): string {
+  const [h, m] = startTime.split(":").map(Number);
+  const total = (h * 60 + m + (serialNo - 1) * avgMinutes) % (24 * 60);
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
+/** True only for a real calendar date in "YYYY-MM-DD" form (rejects e.g. 2026-02-30). */
+export function isDateString(s: string): boolean {
+  const m = DATE_RE.exec(s);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}

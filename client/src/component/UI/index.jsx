@@ -1,0 +1,25 @@
+import React from "react";
+
+export function PageHeader({ title, description, action }) {
+  return <header className="app-page-header">
+    <div><h1 className="app-heading">{title}</h1>{description && <p className="app-subheading">{description}</p>}</div>
+    {action && <div className="app-page-header-action">{action}</div>}
+    <style>{`.app-page-header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding-bottom:22px;border-bottom:1px solid var(--line);margin-bottom:26px}.app-page-header-action{flex-shrink:0}@media(max-width:620px){.app-page-header{align-items:flex-start;flex-direction:column}.app-page-header-action{width:100%}}`}</style>
+  </header>;
+}
+
+export function LoadingState({ label = "Loading" }) {
+  return <div className="app-state" role="status" aria-live="polite"><span className="app-spinner" aria-hidden="true" /><strong>{label}</strong><style>{`.app-spinner{width:26px;height:26px;border:3px solid #d9e7e8;border-top-color:var(--teal);border-radius:50%;animation:app-spin .8s linear infinite}@keyframes app-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.app-spinner{animation:none;border-top-color:#d9e7e8;border-right-color:var(--teal)}}`}</style></div>;
+}
+
+export function EmptyState({ title, description, action }) {
+  return <div className="app-surface app-state"><strong>{title}</strong>{description && <span>{description}</span>}{action}</div>;
+}
+
+export function ErrorState({ title = "We couldn't load this information", description = "Check your connection and try again.", onRetry }) {
+  return <div className="app-surface app-state" role="alert"><strong>{title}</strong><span>{description}</span>{onRetry && <button className="app-action app-action-secondary" onClick={onRetry}>Try again</button>}</div>;
+}
+
+export function StatusBadge({ children, tone = "neutral" }) {
+  return <span className={`app-status app-status-${tone}`}>{children}<style>{`.app-status{display:inline-flex;align-items:center;min-height:24px;padding:3px 8px;border:1px solid transparent;border-radius:4px;font-size:.75rem;font-weight:650;white-space:nowrap}.app-status-neutral{background:#edf2f3;color:#4c626b;border-color:#dae3e5}.app-status-success{background:#e8f4ed;color:#286b45;border-color:#cce5d5}.app-status-warning{background:#fff3df;color:#8d531a;border-color:#f3dfbd}.app-status-danger{background:#faeaea;color:#963d3d;border-color:#efcccc}`}</style></span>;
+}

@@ -1,0 +1,248 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  time,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+
+export const roleEnum = pgEnum("role", ["patient", "doctor", "admin", "staff"]);
+export const doctorStatusEnum = pgEnum("doctor_status", ["draft", "pending", "approved", "rejected", "suspended"]);
+export const apptTypeEnum = pgEnum("appt_type", ["consultation", "report_review"]);
+export const apptStatusEnum = pgEnum("appt_status", [
+  "booked",
+  "checked_in",
+  "in_progress",
+  "completed",
+  "cancelled",
+  "no_show",
+]);
+export const recordCategoryEnum = pgEnum("record_category", [
+  "blood_test",
+  "xray",
+  "mri",
+  "ct_scan",
+  "prescription",
+  "other",
+]);
+export const recordSourceEnum = pgEnum("record_source", ["patient", "hospital"]);
+export const labStatusEnum = pgEnum("lab_status", ["pending", "completed", "cancelled"]);
+export const relationEnum = pgEnum("relation", ["self", "father", "mother", "child", "spouse", "sibling", "other"]);
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export const users = pgTable("users", {
+  id: id(),
+  firebaseUid: text("firebase_uid").notNull().unique(),
+  email: text("email").notNull().unique(),
+  role: roleEnum("role").notNull(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  photoUrl: text("photo_url"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const patients = pgTable(
+  "patients",
+  {
+    id: id(),
+    accountUserId: uuid("account_user_id")
+      .notNull()
+      .references(() => users.id),
+    relation: relationEnum("relation").notNull().default("self"),
+    fullName: text("full_name").notNull(),
+    dob: date("dob"),
+    gender: text("gender"),
+    bloodGroup: text("blood_group"),
+    phone: text("phone"),
+    emergencyContactName: text("emergency_contact_name"),
+    emergencyContactPhone: text("emergency_contact_phone"),
+    medicalHistory: text("medical_history"),
+    allergies: text("allergies"),
+    patientCode: text("patient_code")
+      .notNull()
+      .unique()
+      .default(sql`'P-' || lpad(nextval('patient_code_seq')::text, 6, '0')`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("patients_one_self_per_account").on(t.accountUserId).where(sql`${t.relation} = 'self'`),
+    check(
+      "patients_blood_group_check",
+      sql`${t.bloodGroup} IS NULL OR ${t.bloodGroup} IN ('A+','A-','B+','B-','AB+','AB-','O+','O-')`,
+    ),
+  ],
+);
+
+export const departments = pgTable("departments", {
+  id: id(),
+  name: text("name").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  createdAt: createdAt(),
+});
+
+export const doctors = pgTable(
+  "doctors",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id),
+    departmentId: uuid("department_id").references(() => departments.id),
+    specialty: text("specialty"),
+    degrees: text("degrees"),
+    bmdcRegNo: text("bmdc_reg_no").unique(),
+    experienceYears: integer("experience_years"),
+    consultationFee: integer("consultation_fee"),
+    reportReviewFee: integer("report_review_fee"),
+    bio: text("bio"),
+    status: doctorStatusEnum("status").notNull().default("draft"),
+    rejectionReason: text("rejection_reason"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [check("doctors_review_fee_check", sql`${t.reportReviewFee} <= ${t.consultationFee}`)],
+);
+
+export const doctorSchedules = pgTable(
+  "doctor_schedules",
+  {
+    id: id(),
+    doctorId: uuid("doctor_id")
+      .notNull()
+      .references(() => doctors.id, { onDelete: "cascade" }),
+    weekday: smallint("weekday").notNull(),
+    startTime: time("start_time").notNull(),
+    endTime: time("end_time").notNull(),
+    maxPatients: integer("max_patients").notNull(),
+    avgMinutes: integer("avg_minutes").notNull().default(10),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("doctor_schedules_doctor_weekday_unique").on(t.doctorId, t.weekday),
+    check("doctor_schedules_weekday_check", sql`${t.weekday} BETWEEN 0 AND 6`),
+    check("doctor_schedules_max_patients_check", sql`${t.maxPatients} > 0`),
+    check("doctor_schedules_avg_minutes_check", sql`${t.avgMinutes} > 0`),
+    check("doctor_schedules_time_check", sql`${t.endTime} > ${t.startTime}`),
+  ],
+);
+
+export const doctorDocuments = pgTable("doctor_documents", {
+  id: id(),
+  doctorId: uuid("doctor_id")
+    .notNull()
+    .references(() => doctors.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  fileKey: text("file_key").notNull(),
+  mimeType: text("mime_type").notNull(),
+  createdAt: createdAt(),
+});
+
+export const appointments = pgTable(
+  "appointments",
+  {
+    id: id(),
+    patientId: uuid("patient_id")
+      .notNull()
+      .references(() => patients.id),
+    doctorId: uuid("doctor_id")
+      .notNull()
+      .references(() => doctors.id),
+    bookedByUserId: uuid("booked_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    date: date("date").notNull(),
+    serialNo: integer("serial_no").notNull(),
+    type: apptTypeEnum("type").notNull(),
+    fee: integer("fee").notNull(),
+    notes: text("notes"),
+    status: apptStatusEnum("status").notNull().default("booked"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("appointments_doctor_date_serial_unique").on(t.doctorId, t.date, t.serialNo),
+    uniqueIndex("appointments_active_patient_doctor_date")
+      .on(t.patientId, t.doctorId, t.date)
+      .where(sql`${t.status} <> 'cancelled'`),
+    index("appointments_doctor_date_idx").on(t.doctorId, t.date),
+  ],
+);
+
+export const labOrders = pgTable("lab_orders", {
+  id: id(),
+  patientId: uuid("patient_id")
+    .notNull()
+    .references(() => patients.id),
+  tests: jsonb("tests").$type<{ name: string; price: number }[]>().notNull(),
+  status: labStatusEnum("status").notNull().default("pending"),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const medicalRecords = pgTable("medical_records", {
+  id: id(),
+  patientId: uuid("patient_id")
+    .notNull()
+    .references(() => patients.id),
+  category: recordCategoryEnum("category").notNull(),
+  title: text("title").notNull(),
+  testDate: date("test_date"),
+  facility: text("facility"),
+  fileKey: text("file_key").notNull(),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  source: recordSourceEnum("source").notNull(),
+  uploadedByUserId: uuid("uploaded_by_user_id")
+    .notNull()
+    .references(() => users.id),
+  relatedDoctorId: uuid("related_doctor_id").references(() => doctors.id),
+  labOrderId: uuid("lab_order_id").references((): AnyPgColumn => labOrders.id),
+  createdAt: createdAt(),
+});
+
+export const appointmentRecords = pgTable(
+  "appointment_records",
+  {
+    appointmentId: uuid("appointment_id")
+      .notNull()
+      .references(() => appointments.id, { onDelete: "cascade" }),
+    recordId: uuid("record_id")
+      .notNull()
+      .references(() => medicalRecords.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.appointmentId, t.recordId] })],
+);
+
+export const siteReviews = pgTable(
+  "site_reviews",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    rating: smallint("rating").notNull(),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("site_reviews_rating_check", sql`${t.rating} BETWEEN 1 AND 5`)],
+);

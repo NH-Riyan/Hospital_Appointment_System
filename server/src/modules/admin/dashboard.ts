@@ -1,0 +1,109 @@
+import { Router, type RequestHandler } from "express";
+import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { AppDeps } from "../../app";
+import { appointments, doctors, patients, users } from "../../db/schema";
+import { HttpError } from "../../lib/errors";
+import { isUuid } from "../../lib/ids";
+import { escapeLike } from "../../lib/like";
+import { dhakaToday, isDateString } from "../../lib/time";
+import { parse } from "../../lib/validate";
+import { loadAppointments } from "../appointments/load";
+
+const searchQuery = z.object({ q: z.string().trim().min(2).max(100) });
+const dateQuery = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD") });
+const patchSchema = z.object({ isActive: z.boolean() }).strict();
+
+export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Router {
+  const { db } = deps;
+  const router = Router();
+
+  const userColumns = {
+    id: users.id,
+    email: users.email,
+    name: users.name,
+    role: users.role,
+    isActive: users.isActive,
+    patientCode: patients.patientCode,
+    doctorStatus: doctors.status,
+  };
+  const userQuery = () =>
+    db
+      .select(userColumns)
+      .from(users)
+      .leftJoin(patients, and(eq(patients.accountUserId, users.id), eq(patients.relation, "self")))
+      .leftJoin(doctors, eq(doctors.userId, users.id));
+
+  type UserRow = Awaited<ReturnType<typeof userQuery>>[number];
+  const userDto = (r: UserRow) => ({
+    id: r.id,
+    email: r.email,
+    name: r.name,
+    role: r.role,
+    ...(r.patientCode ? { patientCode: r.patientCode } : {}),
+    ...(r.doctorStatus ? { doctorStatus: r.doctorStatus } : {}),
+    isActive: r.isActive,
+  });
+
+  router.get("/admin/stats", ...guard, async (_req, res) => {
+    const today = dhakaToday(deps.now());
+    const [d] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        approved: sql<number>`(count(*) filter (where ${doctors.status} = 'approved'))::int`,
+        pending: sql<number>`(count(*) filter (where ${doctors.status} = 'pending'))::int`,
+      })
+      .from(doctors);
+    const [p] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(users)
+      .where(eq(users.role, "patient"));
+    const [a] = await db
+      .select({
+        appointments: sql<number>`(count(*) filter (where ${appointments.status} <> 'cancelled'))::int`,
+        completed: sql<number>`(count(*) filter (where ${appointments.status} = 'completed'))::int`,
+        cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
+        noShow: sql<number>`(count(*) filter (where ${appointments.status} = 'no_show'))::int`,
+      })
+      .from(appointments)
+      .where(eq(appointments.date, today));
+    res.json({ doctors: d, patients: p, today: { date: today, ...a } });
+  });
+
+  router.get("/admin/users", ...guard, async (req, res) => {
+    const { q } = parse(searchQuery, req.query);
+    const pat = `%${escapeLike(q)}%`;
+    const rows = await userQuery()
+      .where(or(ilike(users.email, pat), ilike(users.name, pat), ilike(patients.patientCode, pat)))
+      .orderBy(asc(users.name), asc(users.id))
+      .limit(20);
+    res.json(rows.map(userDto));
+  });
+
+  router.patch("/admin/users/:id", ...guard, async (req, res) => {
+    const id = String(req.params.id);
+    if (!isUuid(id)) throw new HttpError(404, "not_found", "User not found");
+    const { isActive } = parse(patchSchema, req.body ?? {});
+    if (!isActive && id === req.user!.id) {
+      throw new HttpError(409, "cannot_deactivate_self", "You cannot deactivate your own account");
+    }
+    const updated = await db.update(users).set({ isActive }).where(eq(users.id, id)).returning({ id: users.id });
+    if (updated.length === 0) throw new HttpError(404, "not_found", "User not found");
+    const [row] = await userQuery().where(eq(users.id, id));
+    res.json(userDto(row));
+  });
+
+  router.get("/admin/appointments", ...guard, async (req, res) => {
+    const { date } = parse(dateQuery, req.query);
+    const items = await loadAppointments(db, eq(appointments.date, date));
+    items.sort(
+      (a, b) =>
+        a.doctor.name.localeCompare(b.doctor.name, "en") ||
+        a.doctor.id.localeCompare(b.doctor.id) ||
+        a.serialNo - b.serialNo,
+    );
+    res.json(items);
+  });
+
+  return router;
+}

@@ -1,0 +1,333 @@
+import request from "supertest";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { labOrders, medicalRecords, patients, users } from "../src/db/schema";
+import { LAB_TESTS } from "../src/modules/lab-orders/catalog";
+import { auth, fakeStorage, makeAdmin, makePatient, resetDb, testDeps } from "./helpers";
+
+const storage = fakeStorage();
+const deps = testDeps({ storage });
+const { db } = deps;
+const app = createApp(deps);
+const PDF = Buffer.from("%PDF-1.4 test");
+
+beforeEach(async () => {
+  await resetDb(db);
+  storage.files.clear();
+});
+
+async function makeStaff() {
+  const uid = randomUUID();
+  const [user] = await db
+    .insert(users)
+    .values({ firebaseUid: uid, email: `${uid}@test.local`, role: "staff", name: "Staff" })
+    .returning();
+  return { user, uid };
+}
+
+async function admin() {
+  const { user } = await makeAdmin(db);
+  return { user, uid: user.firebaseUid };
+}
+
+async function patientSetup() {
+  const p = await makePatient(db);
+  return { ...p, uid: p.user.firebaseUid };
+}
+
+const order = (uid: string, body: object) => request(app).post("/api/lab-orders").set(auth(uid)).send(body);
+
+function report(uid: string, id: string, fields: Record<string, string> = {}, file: Buffer | null = PDF) {
+  let r = request(app).post(`/api/admin/lab-orders/${id}/report`).set(auth(uid));
+  const f = { category: "blood_test", title: "Lab report", ...fields };
+  for (const [k, v] of Object.entries(f)) r = r.field(k, v);
+  if (file) r = r.attach("file", file, { filename: "r.pdf", contentType: "application/pdf" });
+  return r;
+}
+
+describe("lab catalog", () => {
+  it("has unique codes and positive integer prices", () => {
+    const codes = LAB_TESTS.map((t) => t.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const t of LAB_TESTS) {
+      expect(t.code).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+      expect(Number.isInteger(t.price) && t.price > 0).toBe(true);
+    }
+  });
+
+  it("GET /api/lab-tests is public", async () => {
+    const res = await request(app).get("/api/lab-tests");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(LAB_TESTS);
+  });
+});
+
+describe("POST /api/lab-orders", () => {
+  it("creates an order with a price snapshot and total", async () => {
+    const { uid, patient } = await patientSetup();
+    const res = await order(uid, { testCodes: ["cbc", "lipid-profile", "cbc"] });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ patientId: patient.id, status: "pending", total: 1300 });
+    expect(res.body.tests).toEqual([
+      { code: "cbc", name: "Complete Blood Count (CBC)", price: 500 },
+      { code: "lipid-profile", name: "Lipid Profile", price: 800 },
+    ]);
+    expect(typeof res.body.createdAt).toBe("string");
+  });
+
+  it("rejects unknown codes with details", async () => {
+    const { uid } = await patientSetup();
+    const res = await order(uid, { testCodes: ["cbc", "nope"] });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("unknown_test");
+    expect(JSON.stringify(res.body.error.details)).toContain("nope");
+  });
+
+  it("rejects empty and more than 10 codes", async () => {
+    const { uid } = await patientSetup();
+    expect((await order(uid, { testCodes: [] })).status).toBe(400);
+    expect((await order(uid, {})).status).toBe(400);
+    const eleven = LAB_TESTS.slice(0, 11).map((t) => t.code);
+    expect((await order(uid, { testCodes: eleven })).status).toBe(400);
+  });
+
+  it("403 for another account's patientId, ok for own dependent", async () => {
+    const a = await patientSetup();
+    const b = await patientSetup();
+    expect((await order(a.uid, { testCodes: ["ecg"], patientId: b.patient.id })).status).toBe(403);
+    const [dep] = await db
+      .insert(patients)
+      .values({ accountUserId: a.user.id, relation: "child", fullName: "Kid" })
+      .returning();
+    const ok = await order(a.uid, { testCodes: ["ecg"], patientId: dep.id });
+    expect(ok.status).toBe(201);
+    expect(ok.body.patientId).toBe(dep.id);
+  });
+
+  it("requires auth and patient role", async () => {
+    expect((await request(app).post("/api/lab-orders").send({ testCodes: ["cbc"] })).status).toBe(401);
+    const { uid } = await admin();
+    expect((await order(uid, { testCodes: ["cbc"] })).status).toBe(403);
+  });
+});
+
+describe("GET /api/lab-orders/mine", () => {
+  it("lists own orders newest first with null reportRecordId, only own", async () => {
+    const a = await patientSetup();
+    const b = await patientSetup();
+    const first = await order(a.uid, { testCodes: ["cbc"] });
+    const second = await order(a.uid, { testCodes: ["ecg", "crp"] });
+    await order(b.uid, { testCodes: ["cbc"] });
+    const res = await request(app).get("/api/lab-orders/mine").set(auth(a.uid));
+    expect(res.status).toBe(200);
+    expect(res.body.map((o: { id: string }) => o.id)).toEqual([second.body.id, first.body.id]);
+    expect(res.body[0]).toMatchObject({ total: 950, status: "pending", completedAt: null, reportRecordId: null });
+  });
+});
+
+describe("admin report upload", () => {
+  it("completes the order and the record shows in the patient library as hospital", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc", "lft"] });
+    const res = await report(ad.uid, o.body.id, { title: "CBC + LFT", testDate: "2026-12-17" });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ patientId: a.patient.id, source: "hospital", title: "CBC + LFT", testDate: "2026-12-17" });
+    expect(JSON.stringify(res.body)).not.toContain("fileKey");
+
+    const [row] = await db.select().from(labOrders).where(eq(labOrders.id, o.body.id));
+    expect(row.status).toBe("completed");
+    expect(row.completedAt).not.toBeNull();
+    const [rec] = await db.select().from(medicalRecords).where(eq(medicalRecords.id, res.body.id));
+    expect(rec.labOrderId).toBe(o.body.id);
+    expect(rec.uploadedByUserId).toBe(ad.user.id);
+    expect(rec.fileKey.startsWith(`records/${a.patient.id}/`)).toBe(true);
+
+    const mine = await request(app).get("/api/records/mine").set(auth(a.uid));
+    expect(mine.body.map((r: { id: string; source: string }) => [r.id, r.source])).toEqual([[res.body.id, "hospital"]]);
+    const orders = await request(app).get("/api/lab-orders/mine").set(auth(a.uid));
+    expect(orders.body[0]).toMatchObject({ status: "completed", reportRecordId: res.body.id });
+    expect(orders.body[0].completedAt).not.toBeNull();
+  });
+
+  it("staff can upload too", async () => {
+    const a = await patientSetup();
+    const s = await makeStaff();
+    const o = await order(a.uid, { testCodes: ["ecg"] });
+    expect((await report(s.uid, o.body.id)).status).toBe(201);
+  });
+
+  it("second upload on the same order is 409 and leaves no extra file or record", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    expect((await report(ad.uid, o.body.id)).status).toBe(201);
+    const again = await report(ad.uid, o.body.id);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("order_not_pending");
+    expect(storage.files.size).toBe(1);
+    expect(await db.select().from(medicalRecords)).toHaveLength(1);
+  });
+
+  it("concurrent uploads: exactly one wins", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    const [r1, r2] = await Promise.all([report(ad.uid, o.body.id), report(ad.uid, o.body.id)]);
+    expect([r1.status, r2.status].sort()).toEqual([201, 409]);
+    expect(storage.files.size).toBe(1);
+    expect(await db.select().from(medicalRecords)).toHaveLength(1);
+  });
+
+  it("cancelled order is 409 and file is removed", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    await db.update(labOrders).set({ status: "cancelled" }).where(eq(labOrders.id, o.body.id));
+    const res = await report(ad.uid, o.body.id);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("order_not_pending");
+    expect(storage.files.size).toBe(0);
+  });
+
+  it("404 for malformed or unknown order id", async () => {
+    const ad = await admin();
+    expect((await report(ad.uid, "nope")).status).toBe(404);
+    expect((await report(ad.uid, randomUUID())).status).toBe(404);
+    expect(storage.files.size).toBe(0);
+  });
+
+  it("validates fields and file", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    expect((await report(ad.uid, o.body.id, { category: "bogus" })).status).toBe(400);
+    expect((await report(ad.uid, o.body.id, { title: "" })).status).toBe(400);
+    expect((await report(ad.uid, o.body.id, { testDate: "2026-12-19" })).status).toBe(400);
+    expect((await report(ad.uid, o.body.id, {}, null)).status).toBe(400);
+    const [row] = await db.select().from(labOrders).where(eq(labOrders.id, o.body.id));
+    expect(row.status).toBe("pending");
+    expect(storage.files.size).toBe(0);
+  });
+
+  it("a failed transaction removes the uploaded file and keeps the order pending", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    const failing = new Proxy(db, {
+      get(t, p) {
+        if (p === "transaction") return async () => { throw new Error("boom"); };
+        const v = (t as never)[p];
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+      },
+    });
+    const failApp = createApp({ ...deps, db: failing });
+    const res = await request(failApp)
+      .post(`/api/admin/lab-orders/${o.body.id}/report`)
+      .set(auth(ad.uid))
+      .field("category", "blood_test")
+      .field("title", "x")
+      .attach("file", PDF, { filename: "r.pdf", contentType: "application/pdf" });
+    expect(res.status).toBe(500);
+    expect(storage.files.size).toBe(0);
+    const [row] = await db.select().from(labOrders).where(eq(labOrders.id, o.body.id));
+    expect(row.status).toBe("pending");
+  });
+
+  it("patient is forbidden on every admin lab route", async () => {
+    const a = await patientSetup();
+    const id = randomUUID();
+    expect((await report(a.uid, id)).status).toBe(403);
+    expect((await request(app).get("/api/admin/lab-orders").set(auth(a.uid))).status).toBe(403);
+    expect((await request(app).get("/api/admin/patients/lookup?code=P-000001").set(auth(a.uid))).status).toBe(403);
+    expect((await request(app).post("/api/admin/records").set(auth(a.uid)).field("patientId", a.patient.id)).status).toBe(403);
+  });
+});
+
+describe("GET /api/admin/lab-orders", () => {
+  it("lists with patient info, filters by status, orders by status rule", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o1 = await order(a.uid, { testCodes: ["cbc"] });
+    const o2 = await order(a.uid, { testCodes: ["ecg"] });
+    await report(ad.uid, o1.body.id);
+
+    const all = await request(app).get("/api/admin/lab-orders").set(auth(ad.uid));
+    expect(all.status).toBe(200);
+    expect(all.body.map((o: { id: string }) => o.id)).toEqual([o2.body.id, o1.body.id]);
+    expect(all.body[0].patient).toEqual({ id: a.patient.id, fullName: a.patient.fullName, patientCode: a.patient.patientCode });
+
+    const pending = await request(app).get("/api/admin/lab-orders?status=pending").set(auth(ad.uid));
+    expect(pending.body.map((o: { id: string }) => o.id)).toEqual([o2.body.id]);
+    const done = await request(app).get("/api/admin/lab-orders?status=completed").set(auth(ad.uid));
+    expect(done.body.map((o: { id: string }) => o.id)).toEqual([o1.body.id]);
+
+    const o3 = await order(a.uid, { testCodes: ["crp"] });
+    const pend2 = await request(app).get("/api/admin/lab-orders?status=pending").set(auth(ad.uid));
+    expect(pend2.body.map((o: { id: string }) => o.id)).toEqual([o2.body.id, o3.body.id]);
+  });
+
+  it("400 for an invalid status; staff allowed", async () => {
+    const s = await makeStaff();
+    expect((await request(app).get("/api/admin/lab-orders?status=bogus").set(auth(s.uid))).status).toBe(400);
+    expect((await request(app).get("/api/admin/lab-orders").set(auth(s.uid))).status).toBe(200);
+  });
+});
+
+describe("GET /api/admin/patients/lookup", () => {
+  it("finds by code", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    await db.update(patients).set({ dob: "1990-05-06" }).where(eq(patients.id, a.patient.id));
+    const res = await request(app).get(`/api/admin/patients/lookup?code=${a.patient.patientCode}`).set(auth(ad.uid));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ id: a.patient.id, patientCode: a.patient.patientCode, fullName: a.patient.fullName, dob: "1990-05-06" });
+  });
+
+  it("dob null; unknown 404; malformed or missing code 400", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const ok = await request(app).get(`/api/admin/patients/lookup?code=${a.patient.patientCode}`).set(auth(ad.uid));
+    expect(ok.body.dob).toBeNull();
+    expect((await request(app).get("/api/admin/patients/lookup?code=P-999999").set(auth(ad.uid))).status).toBe(404);
+    expect((await request(app).get("/api/admin/patients/lookup?code=abc").set(auth(ad.uid))).status).toBe(400);
+    expect((await request(app).get("/api/admin/patients/lookup").set(auth(ad.uid))).status).toBe(400);
+  });
+});
+
+describe("POST /api/admin/records", () => {
+  const create = (uid: string, fields: Record<string, string>, file: Buffer | null = PDF) => {
+    let r = request(app).post("/api/admin/records").set(auth(uid));
+    for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
+    if (file) r = r.attach("file", file, { filename: "x.pdf", contentType: "application/pdf" });
+    return r;
+  };
+
+  it("creates a hospital record for the patient (admin and staff)", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const s = await makeStaff();
+    const res = await create(ad.uid, { patientId: a.patient.id, category: "xray", title: "Chest X-ray" });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ patientId: a.patient.id, source: "hospital", category: "xray" });
+    const [rec] = await db.select().from(medicalRecords).where(eq(medicalRecords.id, res.body.id));
+    expect(rec.uploadedByUserId).toBe(ad.user.id);
+    expect(rec.labOrderId).toBeNull();
+    expect((await create(s.uid, { patientId: a.patient.id, category: "mri", title: "MRI" })).status).toBe(201);
+    const mine = await request(app).get("/api/records/mine").set(auth(a.uid));
+    expect(mine.body).toHaveLength(2);
+  });
+
+  it("404 patient_not_found, 400 for bad patientId/fields", async () => {
+    const ad = await admin();
+    const res = await create(ad.uid, { patientId: randomUUID(), category: "xray", title: "t" });
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe("patient_not_found");
+    expect(storage.files.size).toBe(0);
+    expect((await create(ad.uid, { patientId: "nope", category: "xray", title: "t" })).status).toBe(400);
+    const a = await patientSetup();
+    expect((await create(ad.uid, { patientId: a.patient.id, category: "bad", title: "t" })).status).toBe(400);
+  });
+});

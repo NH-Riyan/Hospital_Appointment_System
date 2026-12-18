@@ -1,0 +1,337 @@
+import request from "supertest";
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { appointmentRecords, appointments, doctors, doctorSchedules, medicalRecords, patients } from "../src/db/schema";
+import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
+
+const deps = testDeps();
+const { db } = deps;
+const app = createApp(deps);
+
+// FIXED_NOW = Fri 2026-12-18 12:00 Dhaka
+const TODAY = "2026-12-18";
+const TOMORROW = "2026-12-19";
+const DAY3 = "2026-12-20";
+
+const allDays = (over: Partial<ScheduleInput> = {}): ScheduleInput[] =>
+  Array.from({ length: 7 }, (_, weekday) => ({
+    weekday,
+    startTime: "18:00",
+    endTime: "21:00",
+    maxPatients: 10,
+    avgMinutes: 10,
+    ...over,
+  }));
+
+beforeEach(() => resetDb(db));
+
+const book = async (uid: string, doctorId: string, date: string, type = "consultation", extra: object = {}) => {
+  const r = await request(app).post("/api/appointments").set(auth(uid)).send({ doctorId, date, type, ...extra });
+  expect(r.status).toBe(201);
+  return r.body.id as string;
+};
+const setStatus = (id: string, status: "completed" | "cancelled" | "no_show" | "checked_in" | "in_progress") =>
+  db.update(appointments).set({ status }).where(eq(appointments.id, id));
+
+describe("GET /api/appointments/mine", () => {
+  it("splits tabs and orders them; default tab is upcoming", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const uid = p.user.firebaseUid;
+    const a1 = await book(uid, doctor.id, TOMORROW);
+    const a2 = await book(uid, doctor.id, DAY3);
+    const a3 = await book(uid, doctor.id, "2026-12-21");
+    const a4 = await book(uid, doctor.id, "2026-12-22");
+    const a5 = await book(uid, doctor.id, "2026-12-23");
+    await setStatus(a2, "completed");
+    await setStatus(a3, "no_show");
+    await setStatus(a4, "cancelled");
+    await setStatus(a5, "in_progress");
+    // an old booked row in the past does not count as upcoming
+    await db.update(appointments).set({ date: "2026-12-10" }).where(eq(appointments.id, a1));
+
+    const ids = async (qs: string) => {
+      const r = await request(app).get(`/api/appointments/mine${qs}`).set(auth(uid));
+      expect(r.status).toBe(200);
+      return r.body.map((x: { id: string }) => x.id);
+    };
+    expect(await ids("")).toEqual([a5]);
+    expect(await ids("?tab=upcoming")).toEqual([a5]);
+    expect(await ids("?tab=completed")).toEqual([a3, a2]);
+    expect(await ids("?tab=cancelled")).toEqual([a4]);
+  });
+
+  it("upcoming is ascending by date then serial; invalid tab -> 400", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const other = await makePatient(db);
+    const later = await book(p.user.firebaseUid, doctor.id, DAY3);
+    await book(other.user.firebaseUid, doctor.id, TOMORROW);
+    const sooner = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const r = await request(app).get("/api/appointments/mine").set(auth(p.user.firebaseUid));
+    expect(r.body.map((x: { id: string }) => x.id)).toEqual([sooner, later]);
+    const bad = await request(app).get("/api/appointments/mine?tab=nope").set(auth(p.user.firebaseUid));
+    expect(bad.status).toBe(400);
+  });
+
+  it("returns the full DTO with records, scoped to the caller's account profiles", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    await db.update(doctors).set({ specialty: "Cardiology" }).where(eq(doctors.id, doctor.id));
+    const p = await makePatient(db);
+    const [child] = await db
+      .insert(patients)
+      .values({ accountUserId: p.user.id, relation: "child", fullName: "Kid" })
+      .returning();
+    const stranger = await makePatient(db);
+    const [rec] = await db
+      .insert(medicalRecords)
+      .values({
+        patientId: p.patient.id,
+        category: "blood_test",
+        title: "CBC",
+        fileKey: "k/1",
+        mimeType: "application/pdf",
+        sizeBytes: 10,
+        source: "patient",
+        uploadedByUserId: p.user.id,
+        relatedDoctorId: doctor.id,
+      })
+      .returning();
+    const own = await book(p.user.firebaseUid, doctor.id, TOMORROW, "report_review", {
+      notes: "hello",
+      recordIds: [rec.id],
+    });
+    const forChild = await book(p.user.firebaseUid, doctor.id, DAY3, "consultation", { patientId: child.id });
+    await book(stranger.user.firebaseUid, doctor.id, TOMORROW);
+
+    const r = await request(app).get("/api/appointments/mine").set(auth(p.user.firebaseUid));
+    expect(r.body).toHaveLength(2);
+    expect(r.body.map((x: { id: string }) => x.id)).toEqual([own, forChild]);
+    expect(r.body[0]).toEqual({
+      id: own,
+      date: TOMORROW,
+      serialNo: 1,
+      estimatedTime: "18:00",
+      type: "report_review",
+      status: "booked",
+      fee: 300,
+      notes: "hello",
+      doctor: { id: doctor.id, name: dUser.name, specialty: "Cardiology", photoUrl: null },
+      patient: { id: p.patient.id, fullName: p.patient.fullName, patientCode: p.patient.patientCode },
+      records: [
+        {
+          id: rec.id,
+          patientId: p.patient.id,
+          category: "blood_test",
+          title: "CBC",
+          testDate: null,
+          facility: null,
+          mimeType: "application/pdf",
+          sizeBytes: 10,
+          source: "patient",
+          relatedDoctorName: dUser.name,
+          createdAt: expect.any(String),
+        },
+      ],
+      createdAt: expect.any(String),
+    });
+    expect(r.body[1].records).toEqual([]);
+    expect(r.body[1].patient.id).toBe(child.id);
+    expect(JSON.stringify(r.body)).not.toMatch(/https?:|fileKey|file_key/);
+  });
+
+  it("estimatedTime is null when the schedule row no longer exists", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    await db.delete(doctorSchedules).where(eq(doctorSchedules.doctorId, doctor.id));
+    const r = await request(app).get("/api/appointments/mine").set(auth(p.user.firebaseUid));
+    expect(r.body[0].estimatedTime).toBeNull();
+  });
+
+  it("a suspended doctor's existing appointment is still listed for the patient", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    await db.update(doctors).set({ status: "suspended" }).where(eq(doctors.id, doctor.id));
+    const r = await request(app).get("/api/appointments/mine").set(auth(p.user.firebaseUid));
+    expect(r.status).toBe(200);
+    expect(r.body.map((x: { id: string }) => x.id)).toEqual([id]);
+    expect(r.body[0].doctor.id).toBe(doctor.id);
+  });
+
+  it("is patient-only and requires auth", async () => {
+    const d = await makeDoctor(db);
+    expect((await request(app).get("/api/appointments/mine")).status).toBe(401);
+    expect((await request(app).get("/api/appointments/mine").set(auth(d.user.firebaseUid))).status).toBe(403);
+  });
+});
+
+describe("GET /api/appointments/:id", () => {
+  it("allows owner, the doctor and admin; forbids others; 404 for bad ids", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const other = await makeDoctor(db);
+    const p = await makePatient(db);
+    const stranger = await makePatient(db);
+    const admin = await makeAdmin(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const get = (uid: string, path = id) => request(app).get(`/api/appointments/${path}`).set(auth(uid));
+
+    const ok = await get(p.user.firebaseUid);
+    expect(ok.status).toBe(200);
+    expect(ok.body.id).toBe(id);
+    expect((await get(dUser.firebaseUid)).status).toBe(200);
+    expect((await get(admin.user.firebaseUid)).status).toBe(200);
+    const f1 = await get(stranger.user.firebaseUid);
+    expect(f1.status).toBe(403);
+    expect(f1.body.error.code).toBe("forbidden");
+    expect((await get(other.user.firebaseUid)).status).toBe(403);
+    const nf = await get(p.user.firebaseUid, "00000000-0000-4000-8000-000000000000");
+    expect(nf.status).toBe(404);
+    expect(nf.body.error.code).toBe("not_found");
+    expect((await get(p.user.firebaseUid, "garbage")).status).toBe(404);
+  });
+});
+
+describe("POST /api/appointments/:id/cancel", () => {
+  it("cancels tomorrow's booking (200), sets cancelled_at, returns the DTO", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const r = await request(app).post(`/api/appointments/${id}/cancel`).set(auth(p.user.firebaseUid));
+    expect(r.status).toBe(200);
+    expect(r.body.id).toBe(id);
+    expect(r.body.status).toBe("cancelled");
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
+    expect(row.cancelledAt).not.toBeNull();
+  });
+
+  it("today's booking -> 409 cannot_cancel; cancelling twice -> 409", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const today = await book(p.user.firebaseUid, doctor.id, TODAY);
+    const r = await request(app).post(`/api/appointments/${today}/cancel`).set(auth(p.user.firebaseUid));
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("cannot_cancel");
+    const t = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    await request(app).post(`/api/appointments/${t}/cancel`).set(auth(p.user.firebaseUid));
+    const again = await request(app).post(`/api/appointments/${t}/cancel`).set(auth(p.user.firebaseUid));
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("cannot_cancel");
+  });
+
+  it("another patient, the doctor and admin -> 403; unknown -> 404", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const stranger = await makePatient(db);
+    const admin = await makeAdmin(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const cancel = (uid: string, path = id) => request(app).post(`/api/appointments/${path}/cancel`).set(auth(uid));
+    expect((await cancel(stranger.user.firebaseUid)).status).toBe(403);
+    expect((await cancel(dUser.firebaseUid)).status).toBe(403);
+    expect((await cancel(admin.user.firebaseUid)).status).toBe(403);
+    expect((await cancel(p.user.firebaseUid, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
+    expect(row.status).toBe("booked");
+  });
+
+  it("frees the slot for the same patient to rebook (cancelled serial not reused)", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    await request(app).post(`/api/appointments/${id}/cancel`).set(auth(p.user.firebaseUid));
+    const again = await request(app)
+      .post("/api/appointments")
+      .set(auth(p.user.firebaseUid))
+      .send({ doctorId: doctor.id, date: TOMORROW, type: "consultation" });
+    expect(again.status).toBe(201);
+    expect(again.body.serialNo).toBe(2);
+  });
+});
+
+describe("GET /api/doctor/me/day", () => {
+  it("returns stats and items ordered by serial", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p1 = await makePatient(db);
+    const p2 = await makePatient(db);
+    const p3 = await makePatient(db);
+    const a1 = await book(p1.user.firebaseUid, doctor.id, TOMORROW);
+    const a2 = await book(p2.user.firebaseUid, doctor.id, TOMORROW);
+    const a3 = await book(p3.user.firebaseUid, doctor.id, TOMORROW, "report_review");
+    await setStatus(a1, "completed");
+    await setStatus(a2, "cancelled");
+    const r = await request(app).get(`/api/doctor/me/day?date=${TOMORROW}`).set(auth(dUser.firebaseUid));
+    expect(r.status).toBe(200);
+    expect(r.body.date).toBe(TOMORROW);
+    expect(r.body.stats).toEqual({ total: 3, completed: 1, waiting: 1, reportReviews: 1, cancelled: 1 });
+    expect(r.body.items.map((x: { id: string }) => x.id)).toEqual([a1, a2, a3]);
+    expect(r.body.items[0].patient.patientCode).toBe(p1.patient.patientCode);
+  });
+
+  it("defaults to Dhaka today, accepts any valid date, rejects bad dates, is doctor-only", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const today = await book(p.user.firebaseUid, doctor.id, TODAY);
+    await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const r = await request(app).get("/api/doctor/me/day").set(auth(dUser.firebaseUid));
+    expect(r.body.date).toBe(TODAY);
+    expect(r.body.items.map((x: { id: string }) => x.id)).toEqual([today]);
+    const past = await request(app).get("/api/doctor/me/day?date=2020-01-01").set(auth(dUser.firebaseUid));
+    expect(past.status).toBe(200);
+    expect(past.body.stats.total).toBe(0);
+    expect((await request(app).get("/api/doctor/me/day?date=2026-02-30").set(auth(dUser.firebaseUid))).status).toBe(400);
+    expect((await request(app).get("/api/doctor/me/day?date=abc").set(auth(dUser.firebaseUid))).status).toBe(400);
+    expect((await request(app).get("/api/doctor/me/day").set(auth(p.user.firebaseUid))).status).toBe(403);
+  });
+
+  it("only shows this doctor's appointments", async () => {
+    const a = await makeDoctor(db, { schedules: allDays() });
+    const b = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    await book(p.user.firebaseUid, a.doctor.id, TOMORROW);
+    const r = await request(app).get(`/api/doctor/me/day?date=${TOMORROW}`).set(auth(b.user.firebaseUid));
+    expect(r.body.items).toEqual([]);
+    expect(r.body.stats).toEqual({ total: 0, completed: 0, waiting: 0, reportReviews: 0, cancelled: 0 });
+  });
+});
+
+describe("POST /api/doctor/appointments/:id/complete", () => {
+  it("completes, sets completed_at from deps.now, returns the DTO; twice -> 409", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const r = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
+    expect(r.status).toBe(200);
+    expect(r.body.status).toBe("completed");
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
+    expect(row.completedAt?.toISOString()).toBe(deps.now().toISOString());
+    const again = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("invalid_transition");
+  });
+
+  it("a cancelled appointment cannot be completed (409)", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    await setStatus(id, "cancelled");
+    const r = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("invalid_transition");
+  });
+
+  it("doctor B completing doctor A's appointment -> 403; patient -> 403; unknown -> 404", async () => {
+    const a = await makeDoctor(db, { schedules: allDays() });
+    const b = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const id = await book(p.user.firebaseUid, a.doctor.id, TOMORROW);
+    const post = (uid: string, path = id) => request(app).post(`/api/doctor/appointments/${path}/complete`).set(auth(uid));
+    expect((await post(b.user.firebaseUid)).status).toBe(403);
+    expect((await post(p.user.firebaseUid)).status).toBe(403);
+    expect((await post(a.user.firebaseUid, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    expect((await post(a.user.firebaseUid, "garbage")).status).toBe(404);
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
+    expect(row.status).toBe("booked");
+  });
+});
