@@ -45,6 +45,11 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
       // Serialises all bookings for this doctor.
       const [doctor] = await tx.select().from(doctors).where(eq(doctors.id, input.doctorId)).for("update");
       if (!doctor || doctor.status !== "approved") throw new HttpError(404, "doctor_not_found", "Doctor not found");
+      const [doctorUser] = await tx
+        .select({ name: users.name, isActive: users.isActive })
+        .from(users)
+        .where(eq(users.id, doctor.userId));
+      if (!doctorUser?.isActive) throw new HttpError(404, "doctor_not_found", "Doctor not found");
 
       if (!bookingWindow(now).includes(input.date)) {
         throw new HttpError(422, "outside_window", "Date is outside the booking window");
@@ -104,8 +109,6 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
       if (recordIds.length) {
         await tx.insert(appointmentRecords).values(recordIds.map((recordId) => ({ appointmentId: appt.id, recordId })));
       }
-      const [{ name }] = await tx.select({ name: users.name }).from(users).where(eq(users.id, doctor.userId));
-
       return {
         id: appt.id,
         serialNo,
@@ -113,7 +116,7 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
         estimatedTime: estimatedTime(schedule.startTime.slice(0, 5), serialNo, schedule.avgMinutes),
         fee,
         type: input.type,
-        doctorName: name,
+        doctorName: doctorUser.name,
       };
     });
   } catch (err) {

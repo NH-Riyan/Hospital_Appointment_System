@@ -11,27 +11,27 @@ import { formatDateLabel, formatTaka } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
 
 const DoctorIdentity = ({ doctor }) => (
-  <div className="flex items-center gap-3 min-w-0">
+  <div className="flex items-center gap-3.5 min-w-0">
     {doctor.photoUrl ? (
       <img
         src={doctor.photoUrl}
         alt={doctor.name}
-        className="w-10 h-10 rounded-full object-cover border border-line shrink-0"
+        className="w-11 h-11 rounded-[12px] object-cover object-top border border-line bg-canvas shrink-0"
       />
     ) : (
       <div
         aria-hidden="true"
-        className="w-10 h-10 rounded-full bg-brand-soft text-brand flex items-center justify-center font-bold text-sm shrink-0"
+        className="w-11 h-11 rounded-[12px] bg-brand-soft border border-line text-brand-strong flex items-center justify-center font-display font-bold text-sm shrink-0"
       >
         {doctor.name?.charAt(0)}
       </div>
     )}
     <div className="min-w-0">
       <div className="flex items-center gap-1.5">
-        <p className="font-semibold text-ink text-sm truncate">{doctor.name}</p>
+        <p className="font-semibold text-ink text-[15px] truncate">{doctor.name}</p>
         <MdVerified className="w-4 h-4 text-brand shrink-0" aria-label="Verified doctor" />
       </div>
-      <p className="text-xs text-muted truncate">{doctor.specialty || "General"}</p>
+      <p className="text-[13px] font-medium text-brand truncate">{doctor.specialty || "General"}</p>
     </div>
   </div>
 );
@@ -56,115 +56,119 @@ const PatientHistory = () => {
   }, [appointments]);
 
   return (
-    <div className="app-content">
-      <PageHeader
-        title="My history"
-        description="A record of your completed appointments."
-      />
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content space-y-6">
+        <PageHeader
+          title="My history"
+          description="A record of your completed appointments."
+        />
 
-      <dl className="app-stats mb-6 max-w-xs">
-        <div className="app-stat">
-          <dt>Total visits</dt>
-          <dd>{appointments.length}</dd>
-        </div>
-      </dl>
+        <dl className="app-stats max-w-xs">
+          <div className="app-stat">
+            <dt>Total visits</dt>
+            <dd>{appointments.length}</dd>
+          </div>
+        </dl>
 
-      {isLoading ? (
-        <LoadingState label="Loading your history" />
-      ) : isError ? (
-        <ErrorState title="Failed to load your history" onRetry={refetch} />
-      ) : groups.length === 0 ? (
-        <EmptyState title="No visit history yet" description="Completed appointments will appear here once your visit is done." />
-      ) : (
-        <div className="space-y-8">
-          {groups.map(([dateKey, list]) => (
-            <section key={dateKey} className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="app-section-title flex items-center gap-2">
-                  <HiOutlineCalendar className="w-5 h-5 text-brand shrink-0" aria-hidden="true" />
-                  {formatDateLabel(dateKey)}
-                </h2>
-                <span className="text-xs text-muted font-medium whitespace-nowrap">
-                  {list.length} appointment{list.length !== 1 ? "s" : ""}
-                </span>
-              </div>
+        {isLoading ? (
+          <LoadingState label="Loading your history" />
+        ) : isError ? (
+          <ErrorState title="Failed to load your history" onRetry={refetch} />
+        ) : groups.length === 0 ? (
+          <EmptyState title="No visit history yet" description="Completed appointments will appear here once your visit is done." />
+        ) : (
+          <div className="space-y-8">
+            {groups.map(([dateKey, list]) => (
+              <section key={dateKey} className="space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="app-section-title flex items-center gap-2.5">
+                    <span className="app-icon-chip" aria-hidden="true">
+                      <HiOutlineCalendar className="w-[18px] h-[18px]" />
+                    </span>
+                    <span>{formatDateLabel(dateKey)}</span>
+                  </h2>
+                  <span className="text-[13px] text-muted font-medium whitespace-nowrap tabular-nums">
+                    {list.length} appointment{list.length !== 1 ? "s" : ""}
+                  </span>
+                </div>
 
-              <div className="hidden md:block app-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Doctor</th>
-                      <th>Serial</th>
-                      <th>Fee</th>
-                      <th>Status</th>
-                      <th className="text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {list.map((apt) => (
-                      <tr key={apt.id}>
-                        <td>
-                          <DoctorIdentity doctor={apt.doctor} />
-                        </td>
-                        <td className="text-sm font-bold text-navy whitespace-nowrap">
-                          {apt.serialNo}
-                        </td>
-                        <td className="text-sm font-medium text-ink whitespace-nowrap">
-                          {formatTaka(apt.fee)}
-                        </td>
-                        <td>
-                          <StatusBadge tone={STATUS_TONE[apt.status]}>
-                            {STATUS_LABEL[apt.status] || apt.status}
-                          </StatusBadge>
-                        </td>
-                        <td className="text-right">
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/dashboard/history-details/${apt.id}`)}
-                            className="app-action app-action-secondary app-action-sm"
-                          >
-                            View details
-                          </button>
-                        </td>
+                <div className="hidden md:block app-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Doctor</th>
+                        <th>Serial</th>
+                        <th>Fee</th>
+                        <th>Status</th>
+                        <th className="text-right">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {list.map((apt) => (
+                        <tr key={apt.id}>
+                          <td>
+                            <DoctorIdentity doctor={apt.doctor} />
+                          </td>
+                          <td className="font-semibold text-navy whitespace-nowrap tabular-nums">
+                            #{apt.serialNo}
+                          </td>
+                          <td className="font-semibold text-ink whitespace-nowrap tabular-nums">
+                            {formatTaka(apt.fee)}
+                          </td>
+                          <td>
+                            <StatusBadge tone={STATUS_TONE[apt.status]}>
+                              {STATUS_LABEL[apt.status] || apt.status}
+                            </StatusBadge>
+                          </td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/dashboard/history-details/${apt.id}`)}
+                              className="app-action app-action-secondary app-action-sm"
+                            >
+                              View details
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-              <ul className="md:hidden app-surface divide-y divide-line">
-                {list.map((apt) => (
-                  <li key={apt.id} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <DoctorIdentity doctor={apt.doctor} />
-                      <StatusBadge tone={STATUS_TONE[apt.status]}>
-                        {STATUS_LABEL[apt.status] || apt.status}
-                      </StatusBadge>
-                    </div>
-                    <dl className="grid grid-cols-2 gap-3 text-sm">
-                      <div>
-                        <dt className="text-xs text-muted">Serial</dt>
-                        <dd className="font-bold text-navy tabular-nums">{apt.serialNo}</dd>
+                <ul className="md:hidden app-surface divide-y divide-line">
+                  {list.map((apt) => (
+                    <li key={apt.id} className="p-5 space-y-3.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <DoctorIdentity doctor={apt.doctor} />
+                        <StatusBadge tone={STATUS_TONE[apt.status]}>
+                          {STATUS_LABEL[apt.status] || apt.status}
+                        </StatusBadge>
                       </div>
-                      <div>
-                        <dt className="text-xs text-muted">Fee</dt>
-                        <dd className="font-semibold text-ink tabular-nums">{formatTaka(apt.fee)}</dd>
-                      </div>
-                    </dl>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/dashboard/history-details/${apt.id}`)}
-                      className="app-action app-action-secondary app-action-sm w-full"
-                    >
-                      View details
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
+                      <dl className="app-panel-soft p-3 grid grid-cols-2 gap-3 text-sm">
+                        <div>
+                          <dt className="text-xs text-muted font-medium">Serial</dt>
+                          <dd className="font-semibold text-navy tabular-nums mt-0.5">#{apt.serialNo}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted font-medium">Fee</dt>
+                          <dd className="font-semibold text-ink tabular-nums mt-0.5">{formatTaka(apt.fee)}</dd>
+                        </div>
+                      </dl>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/dashboard/history-details/${apt.id}`)}
+                        className="app-action app-action-secondary app-action-sm w-full"
+                      >
+                        View details
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -175,8 +179,10 @@ const History = () => {
   if (me?.role === "doctor") {
     // The doctor's visit history is built in Task 21.
     return (
-      <div className="app-content">
-        <EmptyState title="Visit history" description="Your patient visit history will be available here soon." />
+      <div className="bg-canvas min-h-screen">
+        <div className="app-content">
+          <EmptyState title="Visit history" description="Your patient visit history will be available here soon." />
+        </div>
       </div>
     );
   }

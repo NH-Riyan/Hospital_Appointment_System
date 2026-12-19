@@ -20,15 +20,18 @@ const useMe = () => {
     queryFn: async () => {
       try {
         const res = await axiosSecure.get("/me");
-        return { me: res.data, notRegistered: false, disabled: false };
+        return { me: res.data, notRegistered: false, disabled: false, emailNotVerified: false };
       } catch (error) {
         const status = error.response?.status;
         const code = error.response?.data?.error?.code;
         if (status === 404 && code === "not_registered") {
-          return { me: null, notRegistered: true, disabled: false };
+          return { me: null, notRegistered: true, disabled: false, emailNotVerified: false };
         }
         if (status === 403 && code === "account_disabled") {
-          return { me: null, notRegistered: false, disabled: true };
+          return { me: null, notRegistered: false, disabled: true, emailNotVerified: false };
+        }
+        if (status === 403 && code === "email_not_verified") {
+          return { me: null, notRegistered: false, disabled: false, emailNotVerified: true };
         }
         throw error;
       }
@@ -40,6 +43,7 @@ const useMe = () => {
     isLoading: authLoading || (!!uid && query.isPending),
     notRegistered: query.data?.notRegistered ?? false,
     disabled: query.data?.disabled ?? false,
+    emailNotVerified: query.data?.emailNotVerified ?? false,
     isError: query.isError,
     refetch: query.refetch,
   };

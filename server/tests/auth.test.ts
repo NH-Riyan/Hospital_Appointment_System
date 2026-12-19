@@ -1,6 +1,7 @@
 import express from "express";
 import request from "supertest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { config } from "../src/config";
 import { eq } from "drizzle-orm";
 import { createApp } from "../src/app";
 import { authenticate, requireRole } from "../src/auth/middleware";
@@ -61,6 +62,38 @@ describe("auth", () => {
     expect(me.body).toEqual(res.body);
   });
 
+  it("PATCH /me sets and clears the profile photo (https only, strict body)", async () => {
+    await request(app).post("/api/auth/register").set(auth("u1")).send({ role: "patient", name: "Rahim" });
+    const set = await request(app).patch("/api/me").set(auth("u1")).send({ photoUrl: "https://i.ibb.co/abc/me.png" });
+    expect(set.status).toBe(200);
+    expect(set.body).toMatchObject({ photoUrl: "https://i.ibb.co/abc/me.png", patientCode: "P-000001" });
+    expect((await request(app).get("/api/me").set(auth("u1"))).body.photoUrl).toBe("https://i.ibb.co/abc/me.png");
+    for (const bad of [{ photoUrl: "http://x.test/a.png" }, { photoUrl: "javascript:alert(1)" }, { photoUrl: "not a url" }, {}, { photoUrl: "https://x.test/a.png", name: "x" }]) {
+      expect((await request(app).patch("/api/me").set(auth("u1")).send(bad)).status).toBe(400);
+    }
+    const cleared = await request(app).patch("/api/me").set(auth("u1")).send({ photoUrl: null });
+    expect(cleared.body.photoUrl).toBeNull();
+    expect((await request(app).patch("/api/me").send({ photoUrl: null })).status).toBe(401);
+    expect((await request(app).patch("/api/me").set(auth("nobody")).send({ photoUrl: null })).status).toBe(404);
+  });
+
+  it("lets unverified emails through when verification is not required", async () => {
+    const res = await request(app).post("/api/auth/register").set(auth("unverified2")).send({ role: "patient", name: "Karim" });
+    expect(res.status).toBe(201);
+  });
+
+  it("rejects unverified emails with 403 email_not_verified on register and /me", async () => {
+    config.REQUIRE_EMAIL_VERIFICATION = true;
+    onTestFinished(() => {
+      config.REQUIRE_EMAIL_VERIFICATION = false;
+    });
+    const reg = await request(app).post("/api/auth/register").set(auth("unverified1")).send({ role: "patient", name: "Rahim" });
+    expect(reg.status).toBe(403);
+    expect(reg.body.error.code).toBe("email_not_verified");
+    expect((await request(app).get("/api/me").set(auth("unverified1"))).body.error.code).toBe("email_not_verified");
+    expect((await request(app).get("/api/patients/me").set(auth("unverified1"))).status).toBe(403);
+  });
+
   it("returns 409 on a second register with the same token", async () => {
     await request(app).post("/api/auth/register").set(auth("u1")).send({ role: "patient", name: "A" });
     const res = await request(app).post("/api/auth/register").set(auth("u1")).send({ role: "patient", name: "A" });
@@ -89,12 +122,22 @@ describe("auth", () => {
       { role: "patient", name: "x".repeat(121) },
       { role: "patient", name: "X", phone: "1".repeat(21) },
       { role: "patient", name: "X", photoUrl: "not a url" },
+      { role: "patient", name: "X", photoUrl: "http://img.test/a.png" },
+      { role: "patient", name: "X", photoUrl: "javascript:alert(1)" },
+      { role: "patient", name: "X", photoUrl: `https://img.test/${"a".repeat(1000)}` },
     ]) {
       const res = await request(app).post("/api/auth/register").set(auth("u1")).send(body);
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe("validation_error");
     }
     expect(await db.select().from(users)).toHaveLength(0);
+
+    const trimmed = await request(app)
+      .post("/api/auth/register")
+      .set(auth("u-trim"))
+      .send({ role: "patient", name: "Trimmed", photoUrl: "  https://img.test/a.png  " });
+    expect(trimmed.status).toBe(201);
+    expect(trimmed.body.photoUrl).toBe("https://img.test/a.png");
   });
 
   it("takes the email from the token and ignores a body email", async () => {
@@ -110,7 +153,7 @@ describe("auth", () => {
 
   it("returns 409 when the token email is already used by another account", async () => {
     await makePatient(db, "same");
-    const verifyToken = async () => ({ uid: "other-uid", email: "same@test.local" });
+    const verifyToken = async () => ({ uid: "other-uid", email: "same@test.local", emailVerified: true });
     const res = await request(createApp({ ...deps, verifyToken }))
       .post("/api/auth/register")
       .set("Authorization", "Bearer x")

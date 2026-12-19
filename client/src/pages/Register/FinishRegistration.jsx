@@ -1,9 +1,18 @@
-import { useContext, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { FaHospital } from "react-icons/fa";
 import { AuthContext } from "../../Context/AuthContext";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import useMe from "../../component/Hooks/useMe";
+
+const readPendingRegistration = () => {
+  try {
+    const raw = sessionStorage.getItem("pendingRegistration");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
 
 // Shown when Firebase sign-up worked but the server has no account for the user yet.
 const FinishRegistration = () => {
@@ -12,11 +21,18 @@ const FinishRegistration = () => {
   const { refetch } = useMe();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const pending = useMemo(readPendingRegistration, []);
   const {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm({ defaultValues: { name: user?.displayName || "", phone: "", role: "patient" } });
+  } = useForm({
+    defaultValues: {
+      name: pending?.name || user?.displayName || "",
+      phone: pending?.phone || "",
+      role: pending?.role === "doctor" || pending?.role === "patient" ? pending.role : "patient",
+    },
+  });
 
   const onSubmit = async ({ role, name, phone }) => {
     setSubmitting(true);
@@ -26,11 +42,13 @@ const FinishRegistration = () => {
         role,
         name,
         phone: phone || undefined,
-        photoUrl: user?.photoURL || undefined,
+        photoUrl: user?.photoURL || pending?.photoUrl || undefined,
       });
+      sessionStorage.removeItem("pendingRegistration");
       await refetch();
     } catch (err) {
       if (err.response?.data?.error?.code === "already_registered") {
+        sessionStorage.removeItem("pendingRegistration");
         await refetch();
         return;
       }

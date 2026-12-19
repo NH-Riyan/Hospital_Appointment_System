@@ -1,6 +1,7 @@
 import React from "react";
-import { NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet } from "react-router";
 import Navbar from "../component/Navbar/Navbar";
+import Logo from "../component/Brand/Logo";
 import useMe from "../component/Hooks/useMe";
 import { HiOutlineStar, HiOutlineFolderOpen, HiOutlineClipboardDocumentList, HiOutlineUserCircle } from "react-icons/hi2";
 
@@ -8,30 +9,41 @@ const DashboardLayout = () => {
   const { me, isLoading: meLoading } = useMe();
   const role = me?.role;
   const navItems = [
-    ["/dashboard/profile", "Profile", <HiOutlineUserCircle />],
-    ...(!meLoading && role === "patient" ? [["/dashboard/reviews", "Reviews", <HiOutlineStar />]] : []),
-    ...(!meLoading && role === "patient" ? [["/dashboard/records", "My records", <HiOutlineFolderOpen />]] : []),
-    ["/dashboard/myhistory", "Visit history", <HiOutlineClipboardDocumentList />],
+    ["/dashboard/profile", "Profile", <HiOutlineUserCircle size={16} />],
+    ...(!meLoading && role === "patient" ? [
+      ["/dashboard/reviews", "Reviews", <HiOutlineStar size={16} />],
+      ["/dashboard/records", "My records", <HiOutlineFolderOpen size={16} />],
+      ["/dashboard/myhistory", "Visit history", <HiOutlineClipboardDocumentList size={16} />],
+    ] : []),
   ];
   return <div className="app-page">
     <Navbar />
     <div className="app-dashboard-layout">
       <aside className="app-dashboard-aside" aria-label="Account navigation">
+        <div className="app-dashboard-brand">
+          <Link to="/" className="inline-flex items-center rounded-md">
+            <Logo size={26} />
+          </Link>
+        </div>
         <p className="app-dashboard-label">My account</p>
         <nav>{navItems.map(([to, label, icon]) => <NavLink key={to} to={to} className={({ isActive }) => `app-dashboard-link${isActive ? " is-active" : ""}`}>
-          <span aria-hidden="true">{icon}</span>{label}
+          <span className="app-dashboard-icon" aria-hidden="true">{icon}</span>{label}
         </NavLink>)}</nav>
       </aside>
       <main className="app-dashboard-main"><Outlet /></main>
     </div>
     <style>{`
-      .app-dashboard-layout{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:calc(100vh - 68px)}
-      .app-dashboard-aside{background:#fff;border-right:1px solid var(--line);padding:26px 14px}
-      .app-dashboard-label{margin:0 12px 12px;color:#74868c;font-size:.76rem;font-weight:650}
-      .app-dashboard-aside nav{display:grid;gap:3px}.app-dashboard-link{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:5px;color:#53666e;text-decoration:none;font-size:.88rem;font-weight:550}
-      .app-dashboard-link:hover{background:#f3f7f7;color:var(--navy)}.app-dashboard-link.is-active{background:#e8f3f2;color:#116c68;font-weight:650}
-      .app-dashboard-main{min-width:0;overflow:hidden}.app-dashboard-main>div{background:transparent!important}
-      @media(max-width:700px){.app-dashboard-layout{grid-template-columns:1fr}.app-dashboard-aside{padding:10px 14px;border-right:0;border-bottom:1px solid var(--line)}.app-dashboard-label{display:none}.app-dashboard-aside nav{display:flex;overflow-x:auto}.app-dashboard-link{white-space:nowrap}}
+      .app-dashboard-layout{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 64px)}
+      .app-dashboard-aside{background:#fff;border-right:1px solid var(--line);padding:24px 16px}
+      .app-dashboard-brand{padding:4px 12px 16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+      .app-dashboard-label{margin:0 12px 8px;color:var(--muted);font-size:.8125rem;font-weight:600}
+      .app-dashboard-aside nav{display:grid;gap:4px}
+      .app-dashboard-link{display:flex;align-items:center;gap:12px;min-height:44px;padding:10px 12px;border-radius:10px;color:var(--muted);text-decoration:none;font-size:.9375rem;font-weight:500;transition:background-color .15s ease,color .15s ease}
+      .app-dashboard-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex-shrink:0}
+      .app-dashboard-link:hover{background:#eef3f1;color:var(--ink)}
+      .app-dashboard-link.is-active{background:var(--teal-soft);color:var(--teal-strong);font-weight:600}
+      .app-dashboard-main{min-width:0}.app-dashboard-main>div{background:transparent!important}
+      @media(max-width:768px){.app-dashboard-layout{grid-template-columns:1fr}.app-dashboard-aside{padding:10px 16px;border-right:0;border-bottom:1px solid var(--line)}.app-dashboard-brand,.app-dashboard-label{display:none}.app-dashboard-aside nav{display:flex;gap:6px;overflow-x:auto}.app-dashboard-link{white-space:nowrap;min-height:44px;padding:8px 14px;font-size:.875rem}}
     `}</style>
   </div>;
 };

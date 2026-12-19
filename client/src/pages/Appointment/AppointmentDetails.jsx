@@ -1,24 +1,40 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router";
+import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import useMe from "../../component/Hooks/useMe";
-import { HiOutlineCalendar, HiOutlineUser, HiOutlineDocumentText } from "react-icons/hi2";
+import {
+  HiOutlineArrowLeft,
+  HiOutlineBuildingOffice2,
+  HiOutlineClock,
+  HiOutlineDocumentText,
+  HiOutlineUser,
+} from "react-icons/hi2";
 import { MdVerified } from "react-icons/md";
 import { RiStethoscopeLine } from "react-icons/ri";
-import { ErrorState, LoadingState, PageHeader, StatusBadge } from "../../component/UI";
+import { ErrorState, StatusBadge } from "../../component/UI";
+import { AppointmentDetailsSkeleton } from "../../component/Appointment/AppointmentSkeletons";
+import DoctorAvatar from "../../component/Appointment/DoctorAvatar";
+import StatusTimeline from "../../component/Appointment/StatusTimeline";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
-import { apiErrorMessage, formatDateLabel, formatTaka } from "../../utils/dhakaDate";
+import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE, canCancelAppointment } from "../../utils/appointments";
-import { categoryLabel } from "../../utils/records";
+import { doctorDisplayName } from "../../utils/doctorName";
+import { categoryLabel, formatSize } from "../../utils/records";
+import { formatRange12, formatTime12 } from "../../utils/time12";
+import { relativeDay } from "../../utils/relativeDay";
+import {
+  STATUS_GUIDANCE,
+  formatLongDate,
+  visitTypeLabel,
+} from "../../utils/appointmentDisplay";
 
 const AppointmentDetails = () => {
   const { me } = useMe();
   const role = me?.role;
   const { id } = useParams();
-  const navigate = useNavigate();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const [cancelError, setCancelError] = useState("");
@@ -56,172 +72,272 @@ const AppointmentDetails = () => {
       text: "Are you sure you want to cancel this appointment? Your serial number will not be reused.",
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: "#dc2626",
-      cancelButtonColor: "#6b7280",
+      confirmButtonColor: "#a33d3d",
+      cancelButtonColor: "#52686d",
       confirmButtonText: "Yes, cancel it",
       cancelButtonText: "No, keep it",
     });
     if (result.isConfirmed) cancel.mutate();
   };
 
-  if (isLoading) return <LoadingState label="Loading appointment" />;
+  if (isLoading) return <AppointmentDetailsSkeleton />;
 
   if (isError || !appointment) {
     const notFound = error?.response?.status === 404 || error?.response?.status === 403;
     return (
       <div className="bg-canvas min-h-screen">
         <div className="app-content space-y-4">
+          <Link
+            to="/appointments"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-strong hover:text-brand"
+          >
+            <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
+            {role === "doctor" ? "Appointments" : "My appointments"}
+          </Link>
           <ErrorState
             title={notFound ? "Appointment not found" : "Failed to load appointment details"}
             description={apiErrorMessage(error, "Check your connection and try again.")}
             onRetry={notFound ? undefined : refetch}
           />
-          <div>
-            <button type="button" onClick={() => navigate(-1)} className="app-action app-action-secondary">
-              Go back
-            </button>
-          </div>
         </div>
       </div>
     );
   }
 
-  const { date, status, notes, fee, estimatedTime, serialNo, type, doctor, patient, records, createdAt } = appointment;
-  const showCancel = role === "patient" && canCancelAppointment(appointment);
+  const {
+    date,
+    status,
+    notes,
+    fee,
+    estimatedTime,
+    session,
+    queue,
+    serialNo,
+    type,
+    doctor,
+    patient,
+    records,
+  } = appointment;
+
+  const isPatient = role === "patient";
+  const showCancel = isPatient && canCancelAppointment(appointment);
+
+  const doctorName = doctorDisplayName(doctor?.name);
+  const relLabel = relativeDay(date);
+  const longDate = formatLongDate(date);
+  const estTime12 = estimatedTime ? formatTime12(estimatedTime) : "";
+  const sessionRange12 = session ? formatRange12(session.startTime, session.endTime) : "";
+  const guidance = STATUS_GUIDANCE[status] || "";
 
   return (
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
-        <PageHeader
-          title="Appointment details"
-          description="View full information about this booking."
-          action={<StatusBadge tone={STATUS_TONE[status]}>{STATUS_LABEL[status] || status}</StatusBadge>}
-        />
+        <div>
+          <Link
+            to="/appointments"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-strong hover:text-brand min-h-[44px] py-2"
+          >
+            <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
+            {role === "doctor" ? "Appointments" : "My appointments"}
+          </Link>
+        </div>
 
-        <section className="app-surface p-5 sm:p-6 space-y-6">
-          <h2 className="app-section-title flex items-center gap-2">
-            <HiOutlineCalendar className="w-5 h-5 text-brand shrink-0" aria-hidden="true" />
-            Appointment summary
-          </h2>
+        {/* 1. Ticket hero */}
+        <section className="app-surface p-5 sm:p-6 space-y-5" aria-label="Appointment ticket">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <span className="block text-sm font-medium text-muted">Serial number</span>
+              <h1 className="font-display text-5xl sm:text-6xl font-bold text-ink tabular-nums leading-none mt-1.5">
+                #{serialNo}
+              </h1>
+            </div>
 
-          <dl className="app-stats">
-            <div className="app-stat">
-              <dt>Serial</dt>
-              <dd>{serialNo}</dd>
+            <div className="flex flex-wrap items-center gap-2">
+              {relLabel && (
+                <span className="inline-flex items-center min-h-[28px] px-2.5 py-1 rounded-[8px] bg-brand-soft text-brand-strong text-[13px] font-semibold">
+                  {relLabel}
+                </span>
+              )}
+              <StatusBadge tone={STATUS_TONE[status]}>
+                {STATUS_LABEL[status] || status}
+              </StatusBadge>
             </div>
-            <div className="app-stat">
-              <dt>Date</dt>
-              <dd style={{ fontSize: "1rem", fontWeight: 600 }}>{formatDateLabel(date)}</dd>
-            </div>
-            <div className="app-stat">
-              <dt>Est. time</dt>
-              <dd style={{ fontSize: "1rem", fontWeight: 600 }}>{estimatedTime || "To be announced"}</dd>
-            </div>
-            <div className="app-stat">
-              <dt>Fee</dt>
-              <dd>{formatTaka(fee)}</dd>
-            </div>
-            <div className="app-stat">
-              <dt>Type</dt>
-              <dd style={{ fontSize: "1rem", fontWeight: 600 }}>
-                {type === "report_review" ? "Report review" : "Consultation"}
-              </dd>
-            </div>
-            <div className="app-stat">
-              <dt>Booked at</dt>
-              <dd className="text-muted" style={{ fontSize: "0.875rem", fontWeight: 500 }}>{new Date(createdAt).toLocaleString()}</dd>
-            </div>
-          </dl>
+          </div>
 
-          {notes && (
-            <div className="pt-5 border-t border-line space-y-2">
-              <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-                <HiOutlineDocumentText className="w-4 h-4 text-warn shrink-0" aria-hidden="true" />
-                Patient notes
-              </h3>
-              <div className="app-notice app-notice-warning leading-relaxed whitespace-pre-wrap">
-                {notes}
-              </div>
+          <div className="app-panel-soft p-4 sm:p-5 space-y-2">
+            <p className="text-base sm:text-lg font-semibold text-ink">{longDate}</p>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
+              <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+                <HiOutlineClock className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                {estTime12 ? `Est. ~${estTime12}` : "Queue-based"}
+              </span>
+              {sessionRange12 && (
+                <span className="text-muted tabular-nums">Session {sessionRange12}</span>
+              )}
             </div>
-          )}
-
-          <div className="pt-5 border-t border-line space-y-3">
-            <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-              <HiOutlineDocumentText className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-              Attached records
-            </h3>
-            {records.length === 0 ? (
-              <p className="text-sm text-muted">No records were attached to this appointment.</p>
-            ) : (
-              <ul className="divide-y divide-line border border-line rounded-lg bg-white">
-                {records.map((r) => (
-                  <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-3 flex-wrap">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink break-words">{r.title}</p>
-                      <p className="text-xs text-muted mt-0.5">
-                        {categoryLabel(r.category)}
-                        {r.testDate ? ` · ${r.testDate}` : ""}
-                      </p>
-                    </div>
-                    <OpenRecordButton recordId={r.id} className="app-action app-action-secondary app-action-sm">
-                      View
-                    </OpenRecordButton>
-                  </li>
-                ))}
-              </ul>
+            {queue && (
+              <p className="text-sm font-semibold text-brand-strong tabular-nums pt-0.5">
+                {queue.ahead} {queue.ahead === 1 ? "patient" : "patients"} ahead ·{" "}
+                {queue.totalBooked} booked for this session
+              </p>
             )}
           </div>
+
+          {guidance && (
+            <p className="text-sm text-muted leading-relaxed">{guidance}</p>
+          )}
         </section>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <section className="app-surface p-5 sm:p-6 space-y-4">
-            <h2 className="app-section-title flex items-center gap-2">
-              <RiStethoscopeLine className="w-5 h-5 text-brand shrink-0" aria-hidden="true" />
-              Doctor information
-            </h2>
-            <div className="flex items-center gap-4">
-              {doctor.photoUrl ? (
-                <img
-                  src={doctor.photoUrl}
-                  alt={doctor.name}
-                  className="w-16 h-16 rounded-full object-cover border border-line shrink-0"
-                />
-              ) : (
-                <div
-                  aria-hidden="true"
-                  className="w-16 h-16 rounded-full bg-brand-soft text-brand flex items-center justify-center text-xl font-bold shrink-0"
-                >
-                  {doctor.name?.charAt(0)}
-                </div>
-              )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-base font-bold text-ink truncate">{doctor.name}</h3>
-                  <MdVerified className="w-4 h-4 text-brand shrink-0" aria-label="Verified doctor" />
-                </div>
-                <p className="text-sm text-muted mt-0.5">{doctor.specialty || "General"}</p>
-              </div>
+        {/* 2. Status timeline + 3. Doctor */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <section className="lg:col-span-5 app-surface p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5">
+              <span className="app-icon-chip" aria-hidden="true">
+                <HiOutlineClock className="w-[18px] h-[18px]" />
+              </span>
+              <h2 className="app-section-title">Status timeline</h2>
             </div>
+            <StatusTimeline appointment={appointment} />
           </section>
 
-          <section className="app-surface p-5 sm:p-6 space-y-4">
-            <h2 className="app-section-title flex items-center gap-2">
-              <HiOutlineUser className="w-5 h-5 text-brand shrink-0" aria-hidden="true" />
-              Patient information
-            </h2>
-            <div className="flex items-center gap-4">
-              <div
-                aria-hidden="true"
-                className="w-16 h-16 rounded-full bg-slate-100 border border-line text-navy flex items-center justify-center text-xl font-bold shrink-0"
-              >
-                {patient.fullName?.charAt(0)}
+          <section className="lg:col-span-7 app-surface p-5 sm:p-6 flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <span className="app-icon-chip" aria-hidden="true">
+                  <RiStethoscopeLine className="w-[18px] h-[18px]" />
+                </span>
+                <h2 className="app-section-title">Doctor</h2>
               </div>
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-ink truncate">{patient.fullName}</h3>
-                <p className="text-xs font-mono text-muted mt-1">
-                  Patient ID: {patient.patientCode}
-                </p>
+
+              <div className="flex items-start gap-4">
+                <DoctorAvatar doctor={doctor} size="lg" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-base font-semibold text-ink truncate">{doctorName}</h3>
+                    <MdVerified className="w-4 h-4 text-brand shrink-0" aria-label="Verified doctor" />
+                  </div>
+                  <p className="text-sm font-medium text-brand">
+                    {doctor?.specialty || "General"}
+                  </p>
+                  {doctor?.departmentName && (
+                    <p className="text-sm text-muted inline-flex items-center gap-1.5">
+                      <HiOutlineBuildingOffice2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{doctor.departmentName}</span>
+                    </p>
+                  )}
+                  {doctor?.degrees && (
+                    <p className="text-sm text-muted">{doctor.degrees}</p>
+                  )}
+                </div>
               </div>
+            </div>
+
+            {doctor?.id && (
+              <div className="pt-4 border-t border-line">
+                <Link
+                  to={`/doctor/${doctor.id}`}
+                  className="app-action app-action-secondary app-action-sm w-full sm:w-auto"
+                >
+                  View doctor profile
+                </Link>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* 4. Visit details + Records and notes */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <section className="lg:col-span-5 app-surface p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="app-icon-chip" aria-hidden="true">
+                <HiOutlineUser className="w-[18px] h-[18px]" />
+              </span>
+              <h2 className="app-section-title">Visit details</h2>
+            </div>
+
+            <dl className="divide-y divide-line">
+              <div className="py-3 first:pt-0 flex items-baseline justify-between gap-4">
+                <dt className="text-sm text-muted">Type</dt>
+                <dd className="text-sm font-semibold text-ink text-right">
+                  {visitTypeLabel(type)}
+                </dd>
+              </div>
+              <div className="py-3 flex items-baseline justify-between gap-4">
+                <dt className="text-sm text-muted">Fee</dt>
+                <dd className="font-display text-lg font-bold text-ink tabular-nums text-right">
+                  {formatTaka(fee)}
+                </dd>
+              </div>
+              <div className="py-3 flex items-baseline justify-between gap-4">
+                <dt className="text-sm text-muted">Patient</dt>
+                <dd className="text-sm font-semibold text-ink text-right">
+                  {patient?.fullName}
+                </dd>
+              </div>
+              <div className="py-3 last:pb-0 flex items-baseline justify-between gap-4">
+                <dt className="text-sm text-muted">Patient ID</dt>
+                <dd className="text-sm font-mono text-muted text-right">
+                  {patient?.patientCode}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="lg:col-span-7 app-surface p-5 sm:p-6 space-y-5">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2.5">
+                <span className="app-icon-chip" aria-hidden="true">
+                  <HiOutlineDocumentText className="w-[18px] h-[18px]" />
+                </span>
+                <h2 className="app-section-title">Records and notes</h2>
+              </div>
+
+              <div className="pt-1">
+                <h3 className="text-sm font-medium text-muted mb-1.5">Notes</h3>
+                {notes ? (
+                  <p className="rounded-[10px] border border-line bg-canvas/60 px-4 py-3 text-sm text-ink leading-relaxed whitespace-pre-wrap">
+                    {notes}
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted">No notes added</p>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-line space-y-3">
+              <h3 className="text-sm font-medium text-muted">Attached records</h3>
+              {records.length === 0 ? (
+                <p className="text-sm text-muted">No records were attached to this appointment.</p>
+              ) : (
+                <ul className="divide-y divide-line border border-line rounded-[12px]">
+                  {records.map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-semibold text-ink break-words">{r.title}</p>
+                        <p className="text-[13px] text-muted mt-0.5 tabular-nums">
+                          {[
+                            categoryLabel(r.category),
+                            r.testDate || null,
+                            r.facility || null,
+                            r.sizeBytes ? formatSize(r.sizeBytes) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      <OpenRecordButton
+                        recordId={r.id}
+                        className="app-action app-action-secondary app-action-sm w-full sm:w-auto shrink-0"
+                      >
+                        View
+                      </OpenRecordButton>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </section>
         </div>
@@ -232,21 +348,17 @@ const AppointmentDetails = () => {
           </p>
         )}
 
-        <div className="flex items-center justify-end gap-3 pt-2 flex-wrap">
+        {/* 5. Actions */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1">
           <DoctorAppointmentActions appointment={appointment} role={role} />
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="app-action app-action-secondary"
-          >
-            Back to appointments
-          </button>
+
+
           {showCancel && (
             <button
               type="button"
               onClick={handleCancel}
               disabled={cancel.isPending}
-              className="app-action app-action-danger"
+              className="app-action app-action-danger w-full sm:w-auto sm:ml-auto"
             >
               {cancel.isPending ? "Cancelling…" : "Cancel appointment"}
             </button>

@@ -1,6 +1,16 @@
-import { eq, inArray, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../../db/client";
-import { appointmentRecords, appointments, doctorSchedules, doctors, medicalRecords, patients, users } from "../../db/schema";
+import {
+  appointmentRecords,
+  appointments,
+  departments,
+  doctorSchedules,
+  doctors,
+  medicalRecords,
+  patients,
+  users,
+} from "../../db/schema";
 import { estimatedTime, weekdayOf } from "../../lib/time";
 import { selectRecordDtos, toRecordDto, type RecordDto } from "../records/dto";
 
@@ -9,20 +19,32 @@ export type AppointmentDto = {
   date: string;
   serialNo: number;
   estimatedTime: string | null;
+  session: { startTime: string; endTime: string; avgMinutes: number } | null;
   type: "consultation" | "report_review";
   status: typeof appointments.$inferSelect.status;
   fee: number;
   notes: string | null;
-  doctor: { id: string; name: string; specialty: string | null; photoUrl: string | null };
+  queue: { ahead: number; totalBooked: number } | null;
+  doctor: {
+    id: string;
+    name: string;
+    specialty: string | null;
+    degrees: string | null;
+    departmentName: string | null;
+    photoUrl: string | null;
+  };
   patient: { id: string; fullName: string; patientCode: string };
   records: RecordDto[];
+  cancelledAt: string | null;
+  completedAt: string | null;
   createdAt: string;
 };
 
 /**
  * Loads appointments matching `where` as DTOs, in the order given by `orderBy`.
- * Fixed number of queries regardless of result size: appointments (joined to doctor and
- * patient), schedules for the involved doctors, and records for all appointments at once.
+ * Fixed number of queries regardless of result size: appointments (joined to doctor,
+ * department and patient), schedules for the involved doctors, grouped queue counts
+ * for booked appointments, and records for all appointments at once.
  */
 export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: SQL[] = []): Promise<AppointmentDto[]> {
   const query = db
@@ -34,10 +56,14 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       status: appointments.status,
       fee: appointments.fee,
       notes: appointments.notes,
+      cancelledAt: appointments.cancelledAt,
+      completedAt: appointments.completedAt,
       createdAt: appointments.createdAt,
       doctorId: doctors.id,
       doctorName: users.name,
       specialty: doctors.specialty,
+      degrees: doctors.degrees,
+      departmentName: departments.name,
       photoUrl: users.photoUrl,
       patientId: patients.id,
       patientName: patients.fullName,
@@ -46,6 +72,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
     .from(appointments)
     .innerJoin(doctors, eq(doctors.id, appointments.doctorId))
     .innerJoin(users, eq(users.id, doctors.userId))
+    .leftJoin(departments, eq(departments.id, doctors.departmentId))
     .innerJoin(patients, eq(patients.id, appointments.patientId))
     .where(where)
     .$dynamic();
@@ -55,6 +82,27 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
   const doctorIds = [...new Set(rows.map((r) => r.doctorId))];
   const schedules = await db.select().from(doctorSchedules).where(inArray(doctorSchedules.doctorId, doctorIds));
   const scheduleOf = new Map(schedules.map((s) => [`${s.doctorId}:${s.weekday}`, s]));
+
+  const bookedIds = rows.filter((r) => r.status === "booked").map((r) => r.id);
+  const queueOf = new Map<string, { ahead: number; totalBooked: number }>();
+  if (bookedIds.length > 0) {
+    const peer = alias(appointments, "peer");
+    const queueRows = await db
+      .select({
+        id: appointments.id,
+        ahead: sql<number>`count(*) filter (where ${peer.status} in ('booked', 'completed') and ${peer.serialNo} < ${appointments.serialNo})`.mapWith(
+          Number,
+        ),
+        totalBooked: sql<number>`count(*) filter (where ${peer.status} <> 'cancelled')`.mapWith(Number),
+      })
+      .from(appointments)
+      .innerJoin(peer, and(eq(peer.doctorId, appointments.doctorId), eq(peer.date, appointments.date)))
+      .where(inArray(appointments.id, bookedIds))
+      .groupBy(appointments.id);
+    for (const q of queueRows) {
+      queueOf.set(q.id, { ahead: q.ahead, totalBooked: q.totalBooked });
+    }
+  }
 
   const links = await db
     .select({ appointmentId: appointmentRecords.appointmentId, recordId: appointmentRecords.recordId })
@@ -82,13 +130,30 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       date: r.date,
       serialNo: r.serialNo,
       estimatedTime: sched ? estimatedTime(sched.startTime, r.serialNo, sched.avgMinutes) : null,
+      session: sched
+        ? {
+            startTime: sched.startTime.slice(0, 5),
+            endTime: sched.endTime.slice(0, 5),
+            avgMinutes: sched.avgMinutes,
+          }
+        : null,
       type: r.type,
       status: r.status,
       fee: r.fee,
       notes: r.notes,
-      doctor: { id: r.doctorId, name: r.doctorName, specialty: r.specialty, photoUrl: r.photoUrl },
+      queue: r.status === "booked" ? (queueOf.get(r.id) ?? { ahead: 0, totalBooked: 1 }) : null,
+      doctor: {
+        id: r.doctorId,
+        name: r.doctorName,
+        specialty: r.specialty,
+        degrees: r.degrees,
+        departmentName: r.departmentName ?? null,
+        photoUrl: r.photoUrl,
+      },
       patient: { id: r.patientId, fullName: r.patientName, patientCode: r.patientCode },
       records: recordsOf.get(r.id) ?? [],
+      cancelledAt: r.cancelledAt ? r.cancelledAt.toISOString() : null,
+      completedAt: r.completedAt ? r.completedAt.toISOString() : null,
       createdAt: r.createdAt.toISOString(),
     };
   });

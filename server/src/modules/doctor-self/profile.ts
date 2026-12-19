@@ -17,6 +17,10 @@ export async function buildDoctorProfile(db: Db, doctor: typeof doctors.$inferSe
   const [dept] = doctor.departmentId
     ? await db.select({ name: departments.name }).from(departments).where(eq(departments.id, doctor.departmentId))
     : [];
+  const pendingDeptId = doctor.pendingChanges?.departmentId;
+  const [pendingDept] = pendingDeptId
+    ? await db.select({ name: departments.name }).from(departments).where(eq(departments.id, pendingDeptId))
+    : [];
   const schedules = await db
     .select()
     .from(doctorSchedules)
@@ -42,6 +46,10 @@ export async function buildDoctorProfile(db: Db, doctor: typeof doctors.$inferSe
     rejectionReason: doctor.rejectionReason,
     submittedAt: doctor.submittedAt?.toISOString() ?? null,
     approvedAt: doctor.approvedAt?.toISOString() ?? null,
+    pendingChanges: doctor.pendingChanges ?? null,
+    pendingChangesAt: doctor.pendingChangesAt?.toISOString() ?? null,
+    changesReviewNote: doctor.changesReviewNote ?? null,
+    ...(pendingDeptId ? { pendingDepartmentName: pendingDept?.name ?? null } : {}),
     schedules: schedules.map(scheduleDto),
     documents: docs,
     missing: missingForSubmission(doctor, schedules, docs),

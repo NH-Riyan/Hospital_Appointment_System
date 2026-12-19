@@ -1,183 +1,207 @@
 /* eslint-disable react/prop-types */
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { Link } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { HiChevronRight } from "react-icons/hi2";
-import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../../component/UI";
-import { formatDateLabel, formatTaka } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { EmptyState, ErrorState, PageHeader } from "../../component/UI";
+import { AppointmentListSkeleton } from "../../component/Appointment/AppointmentSkeletons";
+import NextUpCard from "../../component/Appointment/NextUpCard";
+import { apiErrorMessage } from "../../utils/dhakaDate";
+import { groupAppointmentsByMonth } from "../../utils/appointmentDisplay";
 
 const TABS = [
   ["upcoming", "Upcoming"],
-  ["completed", "Completed"],
+  ["completed", "Past"],
   ["cancelled", "Cancelled"],
 ];
 
-const EMPTY_TEXT = {
-  upcoming: ["No upcoming appointments", "You don't have any scheduled visits at the moment."],
-  completed: ["No completed visits yet", "Visits you have attended will appear here."],
-  cancelled: ["No cancelled appointments", "Appointments you cancel will appear here."],
+const EMPTY_COPY = {
+  upcoming: [
+    "No upcoming appointments",
+    "Book a doctor to receive your serial number and estimated visit time.",
+  ],
+  completed: [
+    "No past visits yet",
+    "Completed appointments and visit summaries will appear here.",
+  ],
+  cancelled: [
+    "No cancelled appointments",
+    "Any booking you cancel will remain here for reference.",
+  ],
 };
-
-const DoctorIdentity = ({ doctor }) => (
-  <div className="flex items-center gap-3 min-w-0">
-    {doctor.photoUrl ? (
-      <img
-        src={doctor.photoUrl}
-        alt={doctor.name}
-        className="w-10 h-10 rounded-full object-cover border border-line shrink-0"
-      />
-    ) : (
-      <div
-        aria-hidden="true"
-        className="w-10 h-10 rounded-full bg-brand-soft text-brand flex items-center justify-center text-sm font-bold shrink-0"
-      >
-        {doctor.name?.charAt(0)}
-      </div>
-    )}
-    <div className="min-w-0">
-      <p className="font-semibold text-ink text-sm truncate">{doctor.name}</p>
-      <p className="text-xs text-muted truncate">{doctor.specialty || "General"}</p>
-    </div>
-  </div>
-);
 
 const PatientAppointments = () => {
   const axiosSecure = useAxiosSecure();
-  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState("upcoming");
+  const [cancellingId, setCancellingId] = useState(null);
 
-  const { data: appointments = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ["patientAppointments", tab],
-    queryFn: async () => (await axiosSecure.get("/appointments/mine", { params: { tab } })).data,
+  const upcomingQuery = useQuery({
+    queryKey: ["patientAppointments", "upcoming"],
+    queryFn: async () =>
+      (await axiosSecure.get("/appointments/mine", { params: { tab: "upcoming" } })).data,
     refetchOnWindowFocus: true,
   });
 
+  const completedQuery = useQuery({
+    queryKey: ["patientAppointments", "completed"],
+    queryFn: async () =>
+      (await axiosSecure.get("/appointments/mine", { params: { tab: "completed" } })).data,
+    refetchOnWindowFocus: true,
+  });
+
+  const cancelledQuery = useQuery({
+    queryKey: ["patientAppointments", "cancelled"],
+    queryFn: async () =>
+      (await axiosSecure.get("/appointments/mine", { params: { tab: "cancelled" } })).data,
+    refetchOnWindowFocus: true,
+  });
+
+  const queriesByTab = {
+    upcoming: upcomingQuery,
+    completed: completedQuery,
+    cancelled: cancelledQuery,
+  };
+
+  const activeQuery = queriesByTab[tab];
+  const appointments = activeQuery.data ?? [];
+
+  const cancelMutation = useMutation({
+    mutationFn: async (id) => (await axiosSecure.post(`/appointments/${id}/cancel`)).data,
+    onMutate: (id) => setCancellingId(id),
+    onSuccess: async (_data, id) => {
+      queryClient.invalidateQueries({ queryKey: ["patientAppointments"] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      queryClient.invalidateQueries({ queryKey: ["records"] });
+      queryClient.invalidateQueries({ queryKey: ["doctor"] });
+      await Swal.fire({
+        title: "Cancelled",
+        text: "Your appointment has been cancelled.",
+        icon: "success",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onError: (err, id) => {
+      queryClient.invalidateQueries({ queryKey: ["patientAppointments"] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      Swal.fire({
+        title: "Could not cancel",
+        text: apiErrorMessage(err, "Failed to cancel the appointment."),
+        icon: "error",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setCancellingId(null),
+  });
+
+  const handleCancel = async (apt) => {
+    if (cancelMutation.isPending) return;
+    const result = await Swal.fire({
+      title: "Cancel appointment?",
+      text: "Are you sure you want to cancel this appointment? Your serial number will not be reused.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#a33d3d",
+      cancelButtonColor: "#52686d",
+      confirmButtonText: "Yes, cancel it",
+      cancelButtonText: "No, keep it",
+    });
+    if (result.isConfirmed) {
+      cancelMutation.mutate(apt.id);
+    }
+  };
+
+  const nextUpId = tab === "upcoming" && appointments.length > 0 ? appointments[0].id : null;
+  const monthGroups = groupAppointmentsByMonth(appointments);
+
+  const upcomingCount = upcomingQuery.data?.length ?? 0;
+
   return (
     <div className="bg-canvas min-h-screen">
-      <div className="app-content">
+      <div className="app-content space-y-6">
         <PageHeader
           title="My appointments"
-          description="Manage your consultations and review past visits."
+          description="Your visit tickets, queue status, and consultation history."
+          action={
+            <Link to="/" className="app-action">
+              Book a doctor
+            </Link>
+          }
         />
 
-        <div className="mb-6">
-          <div className="app-tabs" role="tablist" aria-label="Appointment filter">
-            {TABS.map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={tab === value}
-                onClick={() => setTab(value)}
-                className="app-tab"
-              >
-                {label}
-              </button>
-            ))}
+        <div>
+          <div className="app-tabs w-full sm:w-auto" role="tablist" aria-label="Appointment filter">
+            {TABS.map(([value, label]) => {
+              const q = queriesByTab[value];
+              const count = q.isSuccess ? q.data.length : null;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === value}
+                  onClick={() => setTab(value)}
+                  className="app-tab flex-1 sm:flex-initial"
+                >
+                  <span>{label}</span>
+                  {count !== null && (
+                    <span className="ml-1.5 text-muted tabular-nums">({count})</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {isLoading ? (
-          <LoadingState label="Loading your appointments" />
-        ) : isError ? (
-          <ErrorState title="Failed to load your appointments" onRetry={refetch} />
+        {activeQuery.isLoading ? (
+          <AppointmentListSkeleton />
+        ) : activeQuery.isError ? (
+          <ErrorState title="Failed to load your appointments" onRetry={activeQuery.refetch} />
         ) : appointments.length === 0 ? (
-          <EmptyState title={EMPTY_TEXT[tab][0]} description={EMPTY_TEXT[tab][1]} />
+          <EmptyState
+            title={EMPTY_COPY[tab][0]}
+            description={EMPTY_COPY[tab][1]}
+            action={
+              tab === "cancelled" && upcomingCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setTab("upcoming")}
+                  className="app-action app-action-secondary mt-2"
+                >
+                  View upcoming ({upcomingCount})
+                </button>
+              ) : (
+                <Link
+                  to="/"
+                  className={`app-action mt-2 ${tab === "upcoming" ? "" : "app-action-secondary"}`}
+                >
+                  Book a doctor
+                </Link>
+              )
+            }
+          />
         ) : (
-          <>
-            <div className="hidden md:block app-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Doctor</th>
-                    <th>Date</th>
-                    <th>Est. time</th>
-                    <th>Serial</th>
-                    <th>Fee</th>
-                    <th>Status</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {appointments.map((apt) => (
-                    <tr key={apt.id}>
-                      <td>
-                        <DoctorIdentity doctor={apt.doctor} />
-                      </td>
-                      <td className="text-sm text-ink whitespace-nowrap">
-                        {formatDateLabel(apt.date)}
-                      </td>
-                      <td className="text-sm text-muted whitespace-nowrap">
-                        {apt.estimatedTime || "To be announced"}
-                      </td>
-                      <td className="text-sm font-bold text-navy whitespace-nowrap">
-                        {apt.serialNo}
-                      </td>
-                      <td className="text-sm font-medium text-ink whitespace-nowrap">
-                        {formatTaka(apt.fee)}
-                      </td>
-                      <td>
-                        <StatusBadge tone={STATUS_TONE[apt.status]}>
-                          {STATUS_LABEL[apt.status] || apt.status}
-                        </StatusBadge>
-                      </td>
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/appointment-details/${apt.id}`)}
-                          className="app-action app-action-secondary app-action-sm"
-                        >
-                          View details
-                          <HiChevronRight className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
+          <div className="space-y-6 max-w-5xl">
+            {monthGroups.map((group) => (
+              <section key={group.label} className="space-y-3" aria-label={group.label}>
+                <h2 className="text-sm font-semibold text-muted px-0.5">{group.label}</h2>
+                <ul className="space-y-3" role="list">
+                  {group.items.map((apt) => (
+                    <li key={apt.id}>
+                      <NextUpCard
+                        appointment={apt}
+                        isNextUp={apt.id === nextUpId}
+                        onCancel={handleCancel}
+                        isCancelling={cancelMutation.isPending && cancellingId === apt.id}
+                        disableCancel={cancelMutation.isPending}
+                      />
+                    </li>
                   ))}
-                </tbody>
-              </table>
-            </div>
-
-            <ul className="md:hidden app-surface divide-y divide-line">
-              {appointments.map((apt) => (
-                <li key={apt.id} className="p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <DoctorIdentity doctor={apt.doctor} />
-                    <StatusBadge tone={STATUS_TONE[apt.status]}>
-                      {STATUS_LABEL[apt.status] || apt.status}
-                    </StatusBadge>
-                  </div>
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                    <div>
-                      <dt className="text-xs text-muted">Serial</dt>
-                      <dd className="font-bold text-navy tabular-nums">{apt.serialNo}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">Fee</dt>
-                      <dd className="font-semibold text-ink tabular-nums">{formatTaka(apt.fee)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">Date</dt>
-                      <dd className="font-medium text-ink">{formatDateLabel(apt.date)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">Est. time</dt>
-                      <dd className="text-ink">{apt.estimatedTime || "To be announced"}</dd>
-                    </div>
-                  </dl>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/appointment-details/${apt.id}`)}
-                    className="app-action app-action-secondary app-action-sm w-full"
-                  >
-                    View details
-                    <HiChevronRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
+                </ul>
+              </section>
+            ))}
+          </div>
         )}
       </div>
     </div>

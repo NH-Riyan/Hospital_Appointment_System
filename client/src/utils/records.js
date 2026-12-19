@@ -31,6 +31,9 @@ export async function openRecordFile(axiosSecure, recordId) {
   if (win) win.opener = null;
   try {
     const { data } = await axiosSecure.get(`/records/${recordId}/url`);
+    if (typeof data?.url !== "string" || !/^https:\/\//.test(data.url)) {
+      throw new Error("Invalid file URL.");
+    }
     if (win) win.location.href = data.url;
     else window.open(data.url, "_blank");
   } catch (err) {

@@ -74,6 +74,7 @@ export const patients = pgTable(
     emergencyContactPhone: text("emergency_contact_phone"),
     medicalHistory: text("medical_history"),
     allergies: text("allergies"),
+    address: text("address"),
     patientCode: text("patient_code")
       .notNull()
       .unique()
@@ -96,6 +97,17 @@ export const departments = pgTable("departments", {
   createdAt: createdAt(),
 });
 
+export type DoctorPendingChanges = {
+  departmentId?: string;
+  specialty?: string;
+  degrees?: string;
+  bmdcRegNo?: string;
+  experienceYears?: number;
+  consultationFee?: number;
+  reportReviewFee?: number;
+  bio?: string;
+};
+
 export const doctors = pgTable(
   "doctors",
   {
@@ -116,6 +128,9 @@ export const doctors = pgTable(
     rejectionReason: text("rejection_reason"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
+    pendingChanges: jsonb("pending_changes").$type<DoctorPendingChanges>(),
+    pendingChangesAt: timestamp("pending_changes_at", { withTimezone: true }),
+    changesReviewNote: text("changes_review_note"),
     createdAt: createdAt(),
   },
   (t) => [check("doctors_review_fee_check", sql`${t.reportReviewFee} <= ${t.consultationFee}`)],

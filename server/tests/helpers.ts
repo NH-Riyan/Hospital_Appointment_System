@@ -27,7 +27,8 @@ export async function resetDb(db: Db) {
 export const fakeVerifier: TokenVerifier = async (token) => {
   if (!token.startsWith("test:") || token.length === 5) throw new Error("invalid token");
   const uid = token.slice(5);
-  return { uid, email: `${uid}@test.local` };
+  // uids starting with "unverified" model an email/password account whose inbox is not confirmed yet
+  return { uid, email: `${uid}@test.local`, emailVerified: !uid.startsWith("unverified") };
 };
 
 export const auth = (uid: string) => ({ Authorization: `Bearer test:${uid}` });

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { patients } from "../../db/schema";
+import { patients, users } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { dhakaToday, isDateString } from "../../lib/time";
 import { parse } from "../../lib/validate";
@@ -23,6 +23,7 @@ function toDto(p: typeof patients.$inferSelect) {
     emergencyContactPhone: p.emergencyContactPhone ?? null,
     medicalHistory: p.medicalHistory ?? null,
     allergies: p.allergies ?? null,
+    address: p.address ?? null,
   };
 }
 
@@ -46,6 +47,7 @@ export function patientsRouter(deps: AppDeps): Router {
       emergencyContactPhone: z.string().trim().max(20).nullable(),
       medicalHistory: z.string().trim().max(2000).nullable(),
       allergies: z.string().trim().max(2000).nullable(),
+      address: z.string().trim().max(300).nullable(),
     })
     .partial()
     .strict();
@@ -68,7 +70,13 @@ export function patientsRouter(deps: AppDeps): Router {
     const current = await selfProfile(req.user!.id);
     const patch = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
     if (Object.keys(patch).length === 0) return void res.json(toDto(current));
-    const [updated] = await db.update(patients).set(patch).where(eq(patients.id, current.id)).returning();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx.update(patients).set(patch).where(eq(patients.id, current.id)).returning();
+      if (body.fullName !== undefined && body.fullName !== current.fullName) {
+        await tx.update(users).set({ name: body.fullName }).where(eq(users.id, req.user!.id));
+      }
+      return row;
+    });
     res.json(toDto(updated));
   });
 

@@ -4,6 +4,7 @@ import Home from "../pages/home/Home";
 import AuthLayout from "../layout/AuthLayout";
 import Login from "../pages/Login/Login";
 import Register from "../pages/Register/Register";
+import VerifyEmail from "../pages/Register/VerifyEmail";
 import Appointment from "../pages/Appointment/Appointment";
 import AppointmentDetails from "../pages/Appointment/AppointmentDetails";
 import PrivateRoutes from "../component/PrivateRoutes/PrivateRoutes";
@@ -25,11 +26,13 @@ import Departments from "../pages/admin/Departments";
 import DirectReportUpload from "../pages/admin/DirectReportUpload";
 import UserReport from "../pages/UserReport.jsx/UserReport.jsx";
 import RecordsLibrary from "../pages/Records/RecordsLibrary";
+import NotFound from "../pages/NotFound";
 
 export const router = createBrowserRouter([
   {
     path: "/",
     Component: RootLayout,
+    errorElement: <NotFound />,
     children: [
       {
         index: true,
@@ -87,13 +90,7 @@ export const router = createBrowserRouter([
       },
       {
         path: "/doctor/:id",
-        element: (
-          <PrivateRoutes>
-            <RoleRoute roles={["patient"]}>
-              <DocDetails></DocDetails>
-            </RoleRoute>
-          </PrivateRoutes>
-        ),
+        element: <DocDetails></DocDetails>,
       },
       {
         path: "/makeappointment/:id",
@@ -170,6 +167,7 @@ export const router = createBrowserRouter([
   },
   {
     path: "/auth",
+    errorElement: <NotFound />,
     element: <AuthLayout></AuthLayout>,
     children: [
       {
@@ -180,10 +178,15 @@ export const router = createBrowserRouter([
         path: "/auth/register",
         element: <Register></Register>,
       },
+      {
+        path: "/auth/verify-email",
+        element: <VerifyEmail></VerifyEmail>,
+      },
     ],
   },
   {
     path: "/dashboard",
+    errorElement: <NotFound />,
     element: (
       <PrivateRoutes>
         <RoleRoute roles={["doctor", "patient"]}>
@@ -230,4 +233,5 @@ export const router = createBrowserRouter([
       },
     ],
   },
+  { path: "*", element: <NotFound /> },
 ]);

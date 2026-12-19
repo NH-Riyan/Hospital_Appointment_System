@@ -1,3 +1,4 @@
+import { config } from "../config";
 import type { RequestHandler } from "express";
 import { eq } from "drizzle-orm";
 import type { AppDeps } from "../app";
@@ -25,11 +26,15 @@ export function authenticate(deps: Pick<AppDeps, "db" | "verifyToken">): Request
       const header = req.headers.authorization;
       const match = header ? /^Bearer\s+(.+)$/i.exec(header) : null;
       if (!match) throw new HttpError(401, "unauthenticated", "Missing bearer token");
-      let identity: { uid: string; email: string };
+      let identity: { uid: string; email: string; emailVerified: boolean };
       try {
         identity = await deps.verifyToken(match[1].trim());
       } catch {
         throw new HttpError(401, "unauthenticated", "Invalid or expired token");
+      }
+      // Email/password accounts must confirm their inbox first (Google sign-in is verified by Firebase).
+      if (config.REQUIRE_EMAIL_VERIFICATION && !identity.emailVerified) {
+        throw new HttpError(403, "email_not_verified", "Verify your email address, then sign in again");
       }
       req.firebase = { uid: identity.uid, email: identity.email };
       const [row] = await deps.db.select().from(users).where(eq(users.firebaseUid, identity.uid)).limit(1);

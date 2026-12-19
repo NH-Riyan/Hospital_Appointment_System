@@ -53,7 +53,9 @@ describe("missingForSubmission", () => {
   });
   it("treats 0 experience as filled and blank strings as missing", () => {
     expect(missingForSubmission(full, [{}], [{}])).toEqual([]);
-    expect(missingForSubmission({ ...full, specialty: "  " }, [{}], [{}])).toEqual(["specialty"]);
+    expect(missingForSubmission({ ...full, specialty: null }, [{}], [{}])).toEqual([]);
+    expect(missingForSubmission({ ...full, specialty: "  " }, [{}], [{}])).toEqual([]);
+    expect(missingForSubmission({ ...full, degrees: "  " }, [{}], [{}])).toEqual(["degrees"]);
     expect(missingForSubmission(full, [], [{}])).toEqual(["schedule"]);
     expect(missingForSubmission(full, [{}], [])).toEqual(["certificate"]);
   });
@@ -85,7 +87,9 @@ describe("doctor self-service", () => {
     expect(res.body).toEqual({
       id: doctor.id, departmentId: null, departmentName: null, specialty: null, degrees: null, bmdcRegNo: null,
       experienceYears: null, consultationFee: null, reportReviewFee: null, bio: null, status: "draft",
-      rejectionReason: null, submittedAt: null, approvedAt: null, schedules: [], documents: [],
+      rejectionReason: null, submittedAt: null, approvedAt: null,
+      pendingChanges: null, pendingChangesAt: null, changesReviewNote: null,
+      schedules: [], documents: [],
       missing: ["departmentId", "specialty", "degrees", "bmdcRegNo", "experienceYears", "consultationFee", "reportReviewFee", "schedule", "certificate"],
     });
   });
@@ -183,16 +187,108 @@ describe("doctor self-service", () => {
       expect((await request(app).put("/api/doctor/me/profile").set(b.h).send({ bmdcRegNo: "DUP-1" })).status).toBe(409);
     });
 
-    it("approved doctor: fee change stays approved; same degrees stays approved; new bmdcRegNo or degrees -> pending", async () => {
+    it("draft doctor's PUT updates directly and derives specialty from departmentId", async () => {
+      const d = await dept("Neurology");
+      const { h } = await setup("draft");
+      const res = await request(app)
+        .put("/api/doctor/me/profile")
+        .set(h)
+        .send({ departmentId: d.id, degrees: "MBBS, MD", bmdcRegNo: "D-101" });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        status: "draft",
+        departmentId: d.id,
+        departmentName: "Neurology",
+        specialty: "Neurology",
+        degrees: "MBBS, MD",
+        bmdcRegNo: "D-101",
+        pendingChanges: null,
+      });
+    });
+
+    it("approved doctor: PUT stores pendingChanges, keeps live fields & search visibility, merges, checks fees, and supports withdraw", async () => {
+      const d1 = await dept("Cardiology");
+      const d2 = await dept("Neurology");
       const { doctor, h } = await setup("approved");
-      await db.update(doctors).set({ degrees: "MBBS", bmdcRegNo: "A-1", consultationFee: 800, reportReviewFee: 300 }).where(eq(doctors.id, doctor.id));
+      await db
+        .update(doctors)
+        .set({
+          departmentId: d1.id,
+          specialty: "Cardiology",
+          degrees: "MBBS",
+          bmdcRegNo: "A-1",
+          experienceYears: 5,
+          consultationFee: 800,
+          reportReviewFee: 300,
+          changesReviewNote: "Previous note",
+        })
+        .where(eq(doctors.id, doctor.id));
+
       const put = (b: object) => request(app).put("/api/doctor/me/profile").set(h).send(b);
-      expect((await put({ consultationFee: 900 })).body.status).toBe("approved");
-      expect((await put({ degrees: "MBBS", bmdcRegNo: "A-1" })).body.status).toBe("approved");
-      const r = await put({ bmdcRegNo: "A-2" });
-      expect(r.body.status).toBe("pending");
-      await db.update(doctors).set({ status: "approved" }).where(eq(doctors.id, doctor.id));
-      expect((await put({ degrees: "MBBS, MD" })).body.status).toBe("pending");
+
+      // Empty diff clears nothing and keeps changesReviewNote intact
+      const noop = await put({ degrees: "MBBS", consultationFee: 800 });
+      expect(noop.status).toBe(200);
+      expect(noop.body.pendingChanges).toBeNull();
+      expect(noop.body.changesReviewNote).toBe("Previous note");
+
+      // First PUT stores diff (including derived specialty), keeps live fields & approved status
+      const first = await put({ departmentId: d2.id, consultationFee: 1200, bmdcRegNo: "A-2" });
+      expect(first.status).toBe(200);
+      expect(first.body).toMatchObject({
+        status: "approved",
+        departmentId: d1.id,
+        departmentName: "Cardiology",
+        specialty: "Cardiology",
+        consultationFee: 800,
+        bmdcRegNo: "A-1",
+        changesReviewNote: null,
+        pendingChangesAt: FIXED_NOW.toISOString(),
+        pendingDepartmentName: "Neurology",
+        pendingChanges: {
+          departmentId: d2.id,
+          specialty: "Neurology",
+          consultationFee: 1200,
+          bmdcRegNo: "A-2",
+        },
+      });
+
+      // Doctor remains visible in public search with live values
+      const search = await request(app).get("/api/doctors");
+      expect(search.status).toBe(200);
+      expect(search.body.items).toEqual([
+        expect.objectContaining({
+          id: doctor.id,
+          specialty: "Cardiology",
+          departmentName: "Cardiology",
+          consultationFee: 800,
+        }),
+      ]);
+
+      // Fee rule checked against merged pending values: 1000 <= 1200 succeeds even though live fee is 800
+      const second = await put({ degrees: "MBBS, MD", reportReviewFee: 1000 });
+      expect(second.status).toBe(200);
+      expect(second.body.pendingChanges).toEqual({
+        departmentId: d2.id,
+        specialty: "Neurology",
+        consultationFee: 1200,
+        bmdcRegNo: "A-2",
+        degrees: "MBBS, MD",
+        reportReviewFee: 1000,
+      });
+
+      // Fee rule checked against merged values: 1201 > 1200 fails
+      const badFee = await put({ reportReviewFee: 1201 });
+      expect(badFee.status).toBe(400);
+      expect(badFee.body.error.code).toBe("validation_error");
+
+      // Withdraw clears pendingChanges and pendingChangesAt
+      const del = await request(app).delete("/api/doctor/me/profile/pending-changes").set(h);
+      expect(del.status).toBe(204);
+      const after = await request(app).get("/api/doctor/me/profile").set(h);
+      expect(after.status).toBe(200);
+      expect(after.body.pendingChanges).toBeNull();
+      expect(after.body.pendingChangesAt).toBeNull();
     });
 
     it("suspended doctor can edit but stays suspended", async () => {
@@ -296,6 +392,15 @@ describe("doctor self-service", () => {
       expect(await db.select().from(doctorDocuments)).toHaveLength(0);
       expect((await request(app).delete(`/api/doctor/me/documents/${created.body.id}`).set(a.h)).status).toBe(404);
       expect((await request(app).delete("/api/doctor/me/documents/not-a-uuid").set(a.h)).status).toBe(404);
+    });
+
+    it("still removes the document row if storage.remove fails", async () => {
+      const a = await setup();
+      const created = await upload(a.h, "mine", PDF, "application/pdf");
+      const bad = { ...storage, remove: async () => { throw new Error("storage down"); } };
+      const app2 = createApp({ ...deps, storage: bad });
+      expect((await request(app2).delete(`/api/doctor/me/documents/${created.body.id}`).set(a.h)).status).toBe(204);
+      expect(await db.select().from(doctorDocuments)).toHaveLength(0);
     });
   });
 });

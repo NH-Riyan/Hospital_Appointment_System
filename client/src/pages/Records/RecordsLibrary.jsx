@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from ".
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 import { ACCEPT_ATTR, CATEGORIES, categoryLabel, formatSize, validateRecordFile } from "../../utils/records";
+import { doctorDisplayName } from "../../utils/doctorName";
 
 const UploadForm = () => {
   const axiosSecure = useAxiosSecure();
@@ -52,11 +53,11 @@ const UploadForm = () => {
   };
 
   return (
-    <form onSubmit={submit} className="app-surface p-5 sm:p-6 mb-6 grid gap-4 sm:grid-cols-2" aria-label="Upload a record" noValidate>
+    <form onSubmit={submit} className="app-surface p-5 sm:p-6 grid gap-4 sm:grid-cols-2" aria-label="Upload a record" noValidate>
       <h2 className="app-section-title sm:col-span-2">Upload a record</h2>
       <div className="app-field">
         <label htmlFor="record-category" className="app-label">Category</label>
-        <select id="record-category" className="app-input" value={category} onChange={(e) => setCategory(e.target.value)}>
+        <select id="record-category" className="app-input app-select" value={category} onChange={(e) => setCategory(e.target.value)}>
           {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </div>
@@ -86,7 +87,7 @@ const UploadForm = () => {
         />
       </div>
       {error && <p role="alert" className="sm:col-span-2 app-notice app-notice-danger">{error}</p>}
-      <div className="sm:col-span-2 flex justify-end">
+      <div className="sm:col-span-2 flex justify-end pt-1">
         <button type="submit" className="app-action" disabled={upload.isPending}>
           {upload.isPending ? "Uploading…" : "Upload record"}
         </button>
@@ -118,8 +119,8 @@ const RecordsLibrary = () => {
       text: `"${record.title}" will be permanently deleted. This cannot be undone.`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: "#dc2626",
-      cancelButtonColor: "#6b7280",
+      confirmButtonColor: "#a33d3d",
+      cancelButtonColor: "#52686d",
       confirmButtonText: "Yes, delete it",
       cancelButtonText: "Keep it",
     });
@@ -127,134 +128,137 @@ const RecordsLibrary = () => {
   };
 
   return (
-    <div className="app-content">
-      <PageHeader title="My records" description="Upload and keep your test reports, scans and prescriptions in one private place." />
-      <UploadForm />
+    <div className="bg-canvas min-h-screen">
+      <div className="app-content space-y-6">
+        <PageHeader title="My records" description="Upload and keep your test reports, scans and prescriptions in one private place." />
+        <UploadForm />
 
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <h2 className="app-section-title">Library</h2>
-        <div className="flex items-center gap-2">
-          <label htmlFor="records-filter-category" className="app-label whitespace-nowrap">
-            Category
-          </label>
-          <select
-            id="records-filter-category"
-            className="app-input"
-            style={{ width: "auto" }}
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            <option value="">All categories</option>
-            {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </div>
-      </div>
-
-      {isLoading ? (
-        <LoadingState label="Loading your records" />
-      ) : isError ? (
-        <ErrorState title="Failed to load your records" onRetry={refetch} />
-      ) : records.length === 0 ? (
-        <EmptyState
-          title={category ? "No records in this category" : "No records yet"}
-          description={category ? "Try another category or upload a new record." : "Upload your first record above."}
-        />
-      ) : (
-        <>
-          <div className="hidden md:block app-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Category</th>
-                  <th>Details</th>
-                  <th>Source</th>
-                  <th>Size</th>
-                  <th className="text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {records.map((r) => (
-                  <tr key={r.id}>
-                    <td className="font-semibold text-ink text-sm max-w-xs break-words">
-                      {r.title}
-                    </td>
-                    <td className="text-sm text-ink whitespace-nowrap">
-                      {categoryLabel(r.category)}
-                    </td>
-                    <td className="text-sm text-muted">
-                      {[r.testDate, r.facility, r.relatedDoctorName ? `Dr. ${r.relatedDoctorName}` : null]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </td>
-                    <td>
-                      <StatusBadge tone={r.source === "hospital" ? "success" : "neutral"}>
-                        {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
-                      </StatusBadge>
-                    </td>
-                    <td className="text-sm text-muted whitespace-nowrap">
-                      {formatSize(r.sizeBytes)}
-                    </td>
-                    <td className="text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        <OpenRecordButton recordId={r.id} className="app-action app-action-secondary app-action-sm">
-                          Download
-                        </OpenRecordButton>
-                        {r.source === "patient" && (
-                          <button
-                            type="button"
-                            className="app-action app-action-danger app-action-sm"
-                            disabled={remove.isPending}
-                            onClick={() => confirmDelete(r)}
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h2 className="app-section-title">Library</h2>
+            <div className="flex items-center gap-2.5">
+              <label htmlFor="records-filter-category" className="app-label whitespace-nowrap">
+                Category
+              </label>
+              <select
+                id="records-filter-category"
+                className="app-select w-auto min-w-[180px]"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                <option value="">All categories</option>
+                {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </div>
           </div>
 
-          <ul className="md:hidden app-surface divide-y divide-line">
-            {records.map((r) => (
-              <li key={r.id} className="p-4 space-y-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <strong className="text-ink break-words">{r.title}</strong>
-                    <StatusBadge tone={r.source === "hospital" ? "success" : "neutral"}>
-                      {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
-                    </StatusBadge>
-                  </div>
-                  <p className="text-sm text-muted mt-1">
-                    {categoryLabel(r.category)}
-                    {r.testDate ? ` · ${r.testDate}` : ""}
-                    {r.facility ? ` · ${r.facility}` : ""}
-                    {r.relatedDoctorName ? ` · Dr. ${r.relatedDoctorName}` : ""} · {formatSize(r.sizeBytes)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <OpenRecordButton recordId={r.id} className="app-action app-action-secondary app-action-sm">
-                    Download
-                  </OpenRecordButton>
-                  {r.source === "patient" && (
-                    <button
-                      type="button"
-                      className="app-action app-action-danger app-action-sm"
-                      disabled={remove.isPending}
-                      onClick={() => confirmDelete(r)}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+          {isLoading ? (
+            <LoadingState label="Loading your records" />
+          ) : isError ? (
+            <ErrorState title="Failed to load your records" onRetry={refetch} />
+          ) : records.length === 0 ? (
+            <EmptyState
+              title={category ? "No records in this category" : "No records yet"}
+              description={category ? "Try another category or upload a new record." : "Upload your first record above."}
+            />
+          ) : (
+            <>
+              <div className="hidden md:block app-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Category</th>
+                      <th>Details</th>
+                      <th>Source</th>
+                      <th>Size</th>
+                      <th className="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {records.map((r) => (
+                      <tr key={r.id}>
+                        <td className="font-semibold text-ink text-[15px] max-w-xs break-words">
+                          {r.title}
+                        </td>
+                        <td className="text-[15px] text-ink whitespace-nowrap">
+                          {categoryLabel(r.category)}
+                        </td>
+                        <td className="text-sm text-muted">
+                          {[r.testDate, r.facility, r.relatedDoctorName ? doctorDisplayName(r.relatedDoctorName) : null]
+                            .filter(Boolean)
+                            .join(" · ") || "—"}
+                        </td>
+                        <td>
+                          <StatusBadge tone={r.source === "hospital" ? "success" : "neutral"}>
+                            {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
+                          </StatusBadge>
+                        </td>
+                        <td className="text-sm text-muted whitespace-nowrap tabular-nums">
+                          {formatSize(r.sizeBytes)}
+                        </td>
+                        <td className="text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <OpenRecordButton recordId={r.id} className="app-action app-action-secondary app-action-sm">
+                              Download
+                            </OpenRecordButton>
+                            {r.source === "patient" && (
+                              <button
+                                type="button"
+                                className="app-action app-action-danger app-action-sm"
+                                disabled={remove.isPending}
+                                onClick={() => confirmDelete(r)}
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <ul className="md:hidden app-surface divide-y divide-line">
+                {records.map((r) => (
+                  <li key={r.id} className="p-5 space-y-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <strong className="text-ink text-[15px] break-words">{r.title}</strong>
+                        <StatusBadge tone={r.source === "hospital" ? "success" : "neutral"}>
+                          {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
+                        </StatusBadge>
+                      </div>
+                      <p className="text-sm text-muted mt-1 tabular-nums">
+                        {categoryLabel(r.category)}
+                        {r.testDate ? ` · ${r.testDate}` : ""}
+                        {r.facility ? ` · ${r.facility}` : ""}
+                        {r.relatedDoctorName ? ` · ${doctorDisplayName(r.relatedDoctorName)}` : ""} · {formatSize(r.sizeBytes)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <OpenRecordButton recordId={r.id} className="app-action app-action-secondary app-action-sm">
+                        Download
+                      </OpenRecordButton>
+                      {r.source === "patient" && (
+                        <button
+                          type="button"
+                          className="app-action app-action-danger app-action-sm"
+                          disabled={remove.isPending}
+                          onClick={() => confirmDelete(r)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
     </div>
   );
 };

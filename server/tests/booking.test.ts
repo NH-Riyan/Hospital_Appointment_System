@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { appointmentRecords, appointments, doctors, medicalRecords } from "../src/db/schema";
+import { appointmentRecords, appointments, doctors, medicalRecords, users } from "../src/db/schema";
 import { addDays, weekdayOf } from "../src/lib/time";
 import { auth, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
 
@@ -178,6 +178,15 @@ describe("POST /api/appointments", () => {
       expect(r.status).toBe(404);
       expect(r.body.error.code).toBe("doctor_not_found");
     }
+  });
+
+  it("deactivated doctor (users.isActive=false) -> 404 doctor_not_found", async () => {
+    const { doctor, user } = await makeDoctor(db, { schedules: allDays() });
+    await db.update(users).set({ isActive: false }).where(eq(users.id, user.id));
+    const a = await makePatient(db);
+    const r = await book(a.user.firebaseUid, { doctorId: doctor.id, date: TOMORROW, type: "consultation" });
+    expect(r.status).toBe(404);
+    expect(r.body.error.code).toBe("doctor_not_found");
   });
 
   it("doctor suspended after booking: new booking -> 404, existing appointment stays booked", async () => {

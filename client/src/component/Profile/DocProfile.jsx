@@ -5,14 +5,18 @@ import Swal from "sweetalert2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import useMe from "../Hooks/useMe";
 import { ErrorState, LoadingState, PageHeader, StatusBadge } from "../UI";
+import ProfilePhotoEditor from "./ProfilePhotoEditor";
 import DoctorScheduleEditor from "../Doctor/DoctorScheduleEditor";
 import DoctorDocumentsSection from "../Doctor/DoctorDocumentsSection";
+import DegreeSelect, { parseDegrees } from "../Doctor/DegreeSelect";
 import {
-  SPECIALTY_SUGGESTIONS,
-  formatMissingField,
-  validateAndBuildProfilePayload,
+  BMDC_RE,
+  formatMissingField as baseFormatMissingField,
 } from "../Doctor/doctorProfileUtils";
-import { apiErrorMessage } from "../../utils/dhakaDate";
+import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
+
+const formatMissingField = (key) =>
+  key === "departmentId" ? "Specialty" : baseFormatMissingField(key);
 
 const STATUS_BANNER = {
   draft: {
@@ -47,16 +51,194 @@ const STATUS_BANNER = {
   },
 };
 
-const toFormState = (p) => ({
-  departmentId: p?.departmentId ?? "",
-  specialty: p?.specialty ?? "",
-  degrees: p?.degrees ?? "",
-  bmdcRegNo: p?.bmdcRegNo ?? "",
-  experienceYears: p?.experienceYears ?? "",
-  consultationFee: p?.consultationFee ?? "",
-  reportReviewFee: p?.reportReviewFee ?? "",
-  bio: p?.bio ?? "",
-});
+const toFormState = (p) => {
+  const effective = p?.pendingChanges ? { ...p, ...p.pendingChanges } : p;
+  return {
+    departmentId: effective?.departmentId ?? "",
+    degrees: parseDegrees(effective?.degrees).join(", "),
+    bmdcRegNo: effective?.bmdcRegNo ?? "",
+    experienceYears: effective?.experienceYears ?? "",
+    consultationFee: effective?.consultationFee ?? "",
+    reportReviewFee: effective?.reportReviewFee ?? "",
+    bio: effective?.bio ?? "",
+  };
+};
+
+const isWholeNumber = (v) => /^\d+$/.test(String(v).trim());
+
+function validateAndBuildProfilePayload(form, currentProfile) {
+  const errors = {};
+  const payload = {};
+
+  const dept = String(form.departmentId || "").trim();
+  if (dept) {
+    payload.departmentId = dept;
+  } else if (currentProfile?.departmentId) {
+    errors.departmentId = "Specialty cannot be cleared.";
+  }
+
+  const degreesList = parseDegrees(form.degrees);
+  const degreesJoined = degreesList.join(", ");
+  if (degreesList.length === 0) {
+    errors.degrees = "Select at least one degree.";
+  } else if (degreesJoined.length > 500) {
+    errors.degrees = "Degrees must be 500 characters or fewer.";
+  } else {
+    payload.degrees = degreesJoined;
+  }
+
+  const bmdcRegNo = String(form.bmdcRegNo || "").trim();
+  if (bmdcRegNo) {
+    if (!BMDC_RE.test(bmdcRegNo)) {
+      errors.bmdcRegNo = "BMDC registration must be 3–20 letters, digits, or hyphens.";
+    } else {
+      payload.bmdcRegNo = bmdcRegNo;
+    }
+  } else if (currentProfile?.bmdcRegNo) {
+    errors.bmdcRegNo = "BMDC registration number cannot be empty.";
+  }
+
+  const expStr = String(form.experienceYears ?? "").trim();
+  if (expStr !== "") {
+    if (!isWholeNumber(expStr)) {
+      errors.experienceYears = "Enter a whole number between 0 and 70.";
+    } else {
+      const n = Number(expStr);
+      if (n < 0 || n > 70) {
+        errors.experienceYears = "Years of experience must be between 0 and 70.";
+      } else {
+        payload.experienceYears = n;
+      }
+    }
+  } else if (currentProfile?.experienceYears != null) {
+    errors.experienceYears = "Years of experience cannot be empty.";
+  }
+
+  const feeStr = String(form.consultationFee ?? "").trim();
+  if (feeStr !== "") {
+    if (!isWholeNumber(feeStr)) {
+      errors.consultationFee = "Enter a whole number in Taka (1–100,000).";
+    } else {
+      const n = Number(feeStr);
+      if (n < 1 || n > 100000) {
+        errors.consultationFee = "Consultation fee must be between 1 and 100,000 Taka.";
+      } else {
+        payload.consultationFee = n;
+      }
+    }
+  } else if (currentProfile?.consultationFee != null) {
+    errors.consultationFee = "Consultation fee cannot be empty.";
+  }
+
+  const reviewFeeStr = String(form.reportReviewFee ?? "").trim();
+  if (reviewFeeStr !== "") {
+    if (!isWholeNumber(reviewFeeStr)) {
+      errors.reportReviewFee = "Enter a whole number in Taka (1–100,000).";
+    } else {
+      const n = Number(reviewFeeStr);
+      if (n < 1 || n > 100000) {
+        errors.reportReviewFee = "Report review fee must be between 1 and 100,000 Taka.";
+      } else {
+        payload.reportReviewFee = n;
+      }
+    }
+  } else if (currentProfile?.reportReviewFee != null) {
+    errors.reportReviewFee = "Report review fee cannot be empty.";
+  }
+
+  const effectiveFee = payload.consultationFee ?? currentProfile?.consultationFee;
+  const effectiveReviewFee = payload.reportReviewFee ?? currentProfile?.reportReviewFee;
+  if (
+    !errors.consultationFee &&
+    !errors.reportReviewFee &&
+    effectiveFee != null &&
+    effectiveReviewFee != null &&
+    effectiveReviewFee > effectiveFee
+  ) {
+    errors.reportReviewFee = "Report review fee cannot exceed consultation fee.";
+  }
+
+  const bio = String(form.bio ?? "").trim();
+  if (bio.length > 2000) {
+    errors.bio = "Bio must be 2000 characters or fewer.";
+  } else {
+    payload.bio = bio;
+  }
+
+  return { errors, payload };
+}
+
+function buildPendingDiffItems(profile, departments) {
+  const pc = profile?.pendingChanges;
+  if (!pc || typeof pc !== "object") return [];
+  const deptNameById = new Map(departments.map((d) => [d.id, d.name]));
+  const items = [];
+
+  if (pc.departmentId !== undefined) {
+    items.push({
+      key: "departmentId",
+      label: "Specialty",
+      current: profile.departmentName || "Not set",
+      next: profile.pendingDepartmentName || deptNameById.get(pc.departmentId) || pc.departmentId,
+    });
+  } else if (pc.specialty !== undefined) {
+    items.push({
+      key: "specialty",
+      label: "Specialty",
+      current: profile.specialty || "Not set",
+      next: pc.specialty,
+    });
+  }
+  if (pc.degrees !== undefined) {
+    items.push({
+      key: "degrees",
+      label: "Degrees",
+      current: profile.degrees || "Not set",
+      next: pc.degrees,
+    });
+  }
+  if (pc.bmdcRegNo !== undefined) {
+    items.push({
+      key: "bmdcRegNo",
+      label: "BMDC registration",
+      current: profile.bmdcRegNo || "Not set",
+      next: pc.bmdcRegNo,
+    });
+  }
+  if (pc.experienceYears !== undefined) {
+    items.push({
+      key: "experienceYears",
+      label: "Experience",
+      current: profile.experienceYears != null ? `${profile.experienceYears} years` : "Not set",
+      next: `${pc.experienceYears} years`,
+    });
+  }
+  if (pc.consultationFee !== undefined) {
+    items.push({
+      key: "consultationFee",
+      label: "Consultation fee",
+      current: formatTaka(profile.consultationFee),
+      next: formatTaka(pc.consultationFee),
+    });
+  }
+  if (pc.reportReviewFee !== undefined) {
+    items.push({
+      key: "reportReviewFee",
+      label: "Report review fee",
+      current: formatTaka(profile.reportReviewFee),
+      next: formatTaka(pc.reportReviewFee),
+    });
+  }
+  if (pc.bio !== undefined) {
+    items.push({
+      key: "bio",
+      label: "Bio",
+      current: profile.bio ? profile.bio : "Empty",
+      next: pc.bio ? pc.bio : "Empty",
+    });
+  }
+  return items;
+}
 
 const Field = ({ id, label, hint, error, children }) => (
   <div className="app-field">
@@ -82,6 +264,7 @@ const DocProfile = () => {
   const [fieldErrors, setFieldErrors] = useState({});
   const [saveError, setSaveError] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
+  const [withdrawError, setWithdrawError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [submitMissing, setSubmitMissing] = useState([]);
   const submitMissingRef = useRef(submitMissing);
@@ -138,11 +321,37 @@ const DocProfile = () => {
       setForm(toFormState(updated));
       setFieldErrors({});
       setSaveError("");
-      setSavedMsg("Profile details saved.");
+      setWithdrawError("");
+      if (updated.status === "approved") {
+        setSavedMsg(
+          updated.pendingChanges
+            ? "Your changes have been submitted for admin review."
+            : "No changes to submit.",
+        );
+      } else {
+        setSavedMsg("Profile details saved.");
+      }
     },
     onError: (err) => {
       setSavedMsg("");
       setSaveError(apiErrorMessage(err, "Could not save profile."));
+    },
+  });
+
+  const withdrawChangesMutation = useMutation({
+    mutationFn: async () => {
+      await axiosSecure.delete("/doctor/me/profile/pending-changes");
+    },
+    onSuccess: async () => {
+      setWithdrawError("");
+      setSavedMsg("");
+      setSaveError("");
+      await queryClient.invalidateQueries({ queryKey: ["doctorProfile"] });
+      const fresh = queryClient.getQueryData(["doctorProfile"]);
+      setForm(fresh ? toFormState(fresh) : null);
+    },
+    onError: (err) => {
+      setWithdrawError(apiErrorMessage(err, "Could not withdraw pending changes."));
     },
   });
 
@@ -218,7 +427,10 @@ const DocProfile = () => {
     setSavedMsg("");
     setSaveError("");
 
-    const { errors, payload } = validateAndBuildProfilePayload(form, profile);
+    const effectiveProfile = profile?.pendingChanges
+      ? { ...profile, ...profile.pendingChanges }
+      : profile;
+    const { errors, payload } = validateAndBuildProfilePayload(form, effectiveProfile);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
@@ -232,45 +444,38 @@ const DocProfile = () => {
   const canSubmitForReview =
     profile.status === "draft" || profile.status === "rejected";
   const missingList = profile.missing || [];
+  const hasPendingChanges = Boolean(
+    profile.pendingChanges && Object.keys(profile.pendingChanges).length > 0,
+  );
+  const pendingDiffItems = hasPendingChanges
+    ? buildPendingDiffItems(profile, departments)
+    : [];
+  const isApproved = profile.status === "approved";
 
   return (
     <div className="app-content space-y-6">
       <PageHeader title="Doctor profile" />
 
+      <ProfilePhotoEditor />
+
       <div className="app-surface p-5 sm:p-6 space-y-6">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border border-line bg-brand-soft flex items-center justify-center shrink-0">
-              {me?.photoUrl ? (
-                <img
-                  src={me.photoUrl}
-                  alt={me?.name || "Doctor"}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="text-2xl font-bold text-brand">
-                  {me?.name?.charAt(0) || "D"}
-                </span>
-              )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="app-section-title text-lg sm:text-xl">
+                {me?.name || "Doctor profile"}
+              </h2>
+              <StatusBadge tone={banner.tone}>{banner.label}</StatusBadge>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="app-section-title text-lg sm:text-xl">
-                  {me?.name || "Doctor profile"}
-                </h2>
-                <StatusBadge tone={banner.tone}>{banner.label}</StatusBadge>
-              </div>
-              {me?.email && (
-                <p className="text-sm text-muted mt-0.5 break-all">{me.email}</p>
-              )}
-              {profile.departmentName && (
-                <p className="text-xs font-medium text-brand mt-1">
-                  {profile.departmentName}
-                  {profile.specialty ? ` · ${profile.specialty}` : ""}
-                </p>
-              )}
-            </div>
+            {me?.email && (
+              <p className="text-sm text-muted mt-0.5 break-all">{me.email}</p>
+            )}
+            {(profile.departmentName || profile.specialty) && (
+              <p className="text-xs font-medium text-brand mt-1">
+                {profile.departmentName || profile.specialty}
+              </p>
+            )}
           </div>
         </div>
 
@@ -285,27 +490,69 @@ const DocProfile = () => {
           )}
         </div>
 
+        {/* Pending Profile Changes / Last Review Note */}
+        {hasPendingChanges && (
+          <div role="status" className="app-notice app-notice-warning space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <p className="font-semibold text-sm">
+                Your changes are waiting for admin approval. Patients still see your current profile.
+              </p>
+              <button
+                type="button"
+                disabled={withdrawChangesMutation.isPending}
+                onClick={() => {
+                  setWithdrawError("");
+                  withdrawChangesMutation.mutate();
+                }}
+                className="app-action app-action-secondary app-action-sm shrink-0"
+              >
+                {withdrawChangesMutation.isPending ? "Withdrawing…" : "Withdraw changes"}
+              </button>
+            </div>
+            {pendingDiffItems.length > 0 && (
+              <ul className="space-y-1 text-xs border-t border-[#f3dfbd] pt-2">
+                {pendingDiffItems.map((item) => (
+                  <li key={item.key} className="break-words">
+                    <span className="font-semibold">{item.label}:</span>{" "}
+                    <span className="text-muted">{item.current}</span>{" "}
+                    <span aria-hidden="true">→</span>{" "}
+                    <span className="font-semibold">{item.next}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {withdrawError && (
+              <p role="alert" className="app-error-text">
+                {withdrawError}
+              </p>
+            )}
+          </div>
+        )}
+
+        {!hasPendingChanges && profile.changesReviewNote && (
+          <div role="status" className="app-notice app-notice-danger">
+            <p className="text-sm font-semibold">
+              Your last changes were not approved: {profile.changesReviewNote}
+            </p>
+          </div>
+        )}
+
         {/* Profile Form */}
         <form onSubmit={handleSaveProfile} className="space-y-5" noValidate>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="app-section-title">Professional details</h3>
-            {profile.status === "approved" && (
-              <p className="text-xs text-warn">
-                Changing degrees or BMDC registration moves an approved profile back to review.
-              </p>
-            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <Field
               id="doc-department"
-              label="Department"
+              label="Specialty"
               error={fieldErrors.departmentId}
               hint={
                 deptsError
-                  ? "Could not load departments."
+                  ? "Could not load specialties."
                   : !deptsLoading && departments.length === 0
-                    ? "No departments are available yet."
+                    ? "No specialties are available yet."
                     : undefined
               }
             >
@@ -318,7 +565,7 @@ const DocProfile = () => {
                 onChange={(e) => updateField("departmentId", e.target.value)}
               >
                 <option value="">
-                  {deptsLoading ? "Loading departments…" : "Select department"}
+                  {deptsLoading ? "Loading specialties…" : "Select specialty"}
                 </option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -332,51 +579,23 @@ const DocProfile = () => {
                   onClick={() => refetchDepts()}
                   className="app-link text-xs mt-1 justify-self-start"
                 >
-                  Retry loading departments
+                  Retry loading specialties
                 </button>
               )}
             </Field>
 
             <Field
-              id="doc-specialty"
-              label="Specialty"
-              error={fieldErrors.specialty}
-            >
-              <input
-                id="doc-specialty"
-                type="text"
-                list="doctor-specialty-suggestions"
-                maxLength={120}
-                className="app-input"
-                placeholder="e.g. Cardiology"
-                value={form.specialty}
-                aria-invalid={fieldErrors.specialty ? "true" : undefined}
-                disabled={saveProfileMutation.isPending}
-                onChange={(e) => updateField("specialty", e.target.value)}
-              />
-              <datalist id="doctor-specialty-suggestions">
-                {SPECIALTY_SUGGESTIONS.map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
-            </Field>
-
-            <Field
               id="doc-degrees"
               label="Degrees"
-              hint="Comma-separated qualifications (max 500 characters)"
+              hint="Select one or more degrees or add a custom qualification"
               error={fieldErrors.degrees}
             >
-              <input
+              <DegreeSelect
                 id="doc-degrees"
-                type="text"
-                maxLength={500}
-                className="app-input"
-                placeholder="e.g. MBBS, FCPS (Medicine)"
                 value={form.degrees}
-                aria-invalid={fieldErrors.degrees ? "true" : undefined}
+                invalid={Boolean(fieldErrors.degrees)}
                 disabled={saveProfileMutation.isPending}
-                onChange={(e) => updateField("degrees", e.target.value)}
+                onChange={(next) => updateField("degrees", next)}
               />
             </Field>
 
@@ -501,7 +720,13 @@ const DocProfile = () => {
               disabled={saveProfileMutation.isPending}
               className="app-action"
             >
-              {saveProfileMutation.isPending ? "Saving profile…" : "Save profile"}
+              {isApproved
+                ? saveProfileMutation.isPending
+                  ? "Submitting changes…"
+                  : "Submit changes for review"
+                : saveProfileMutation.isPending
+                  ? "Saving profile…"
+                  : "Save profile"}
             </button>
           </div>
         </form>

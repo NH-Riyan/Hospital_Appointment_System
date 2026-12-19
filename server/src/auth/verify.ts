@@ -1,6 +1,6 @@
 import type { Config } from "../config";
 
-export type TokenVerifier = (token: string) => Promise<{ uid: string; email: string }>;
+export type TokenVerifier = (token: string) => Promise<{ uid: string; email: string; emailVerified: boolean }>;
 
 type FirebaseConfig = Pick<Config, "FIREBASE_PROJECT_ID" | "FIREBASE_CLIENT_EMAIL" | "FIREBASE_PRIVATE_KEY">;
 
@@ -40,6 +40,6 @@ export function firebaseVerifier(cfg: FirebaseConfig): TokenVerifier {
   return async (token) => {
     const decoded = await (await getAuthLazy()).verifyIdToken(token);
     if (!decoded.email) throw new Error("Token has no email");
-    return { uid: decoded.uid, email: decoded.email };
+    return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true };
   };
 }

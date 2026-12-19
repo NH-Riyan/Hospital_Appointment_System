@@ -5,6 +5,7 @@ import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
 import { labOrders, medicalRecords, patients } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
+import { isUuid } from "../../lib/ids";
 import { parse } from "../../lib/validate";
 import { LAB_TESTS } from "./catalog";
 
@@ -81,6 +82,32 @@ export function labOrdersRouter(deps: AppDeps): Router {
         reportRecordId: r.reportRecordId ?? null,
       })),
     );
+  });
+
+  router.post("/lab-orders/:id/cancel", ...patientOnly, async (req, res) => {
+    const id = String(req.params.id);
+    if (!isUuid(id)) throw new HttpError(404, "not_found", "Lab order not found");
+
+    const [existing] = await db
+      .select({ id: labOrders.id })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .where(and(eq(labOrders.id, id), eq(patients.accountUserId, req.user!.id)));
+    if (!existing) throw new HttpError(404, "not_found", "Lab order not found");
+
+    const [updated] = await db
+      .update(labOrders)
+      .set({ status: "cancelled" })
+      .where(and(eq(labOrders.id, id), eq(labOrders.status, "pending")))
+      .returning();
+    if (!updated) {
+      throw new HttpError(409, "invalid_transition", "Only pending lab orders can be cancelled");
+    }
+
+    res.json({
+      ...orderDto(updated),
+      completedAt: updated.completedAt?.toISOString() ?? null,
+    });
   });
 
   return router;

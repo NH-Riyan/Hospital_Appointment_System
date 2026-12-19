@@ -16,6 +16,26 @@ async function admin() {
   return auth(user.firebaseUid);
 }
 
+async function makeCompletePending() {
+  const { user, doctor } = await makeDoctor(db, { status: "pending", schedules: [sched] });
+  const [dep] = await db
+    .insert(departments)
+    .values({ name: `Dept-${randomUUID()}`, slug: `dept-${randomUUID()}` })
+    .returning();
+  await db
+    .update(doctors)
+    .set({
+      departmentId: dep.id,
+      specialty: "Heart",
+      degrees: "MBBS",
+      bmdcRegNo: `A-${randomUUID().slice(0, 8)}`,
+      experienceYears: 5,
+    })
+    .where(eq(doctors.id, doctor.id));
+  await db.insert(doctorDocuments).values({ doctorId: doctor.id, label: "MBBS", fileKey: "k", mimeType: "application/pdf" });
+  return { user, doctor };
+}
+
 describe("admin doctor verification", () => {
   beforeEach(() => resetDb(db));
 
@@ -73,7 +93,7 @@ describe("admin doctor verification", () => {
 
   it("approves a pending doctor, sets approvedAt and clears the rejection reason", async () => {
     const h = await admin();
-    const { doctor } = await makeDoctor(db, { status: "pending" });
+    const { doctor } = await makeCompletePending();
     await db.update(doctors).set({ rejectionReason: "old reason" }).where(eq(doctors.id, doctor.id));
     const res = await request(app).post(`/api/admin/doctors/${doctor.id}/approve`).set(h);
     expect(res.status).toBe(200);
@@ -83,13 +103,33 @@ describe("admin doctor verification", () => {
     expect(res.body.name).toBeTruthy();
   });
 
+  it("approving an incomplete pending doctor returns 422 incomplete_profile", async () => {
+    const h = await admin();
+    const { doctor } = await makeDoctor(db, { status: "pending" });
+    const res = await request(app).post(`/api/admin/doctors/${doctor.id}/approve`).set(h);
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe("incomplete_profile");
+    expect(res.body.error.message).toBe("Profile is incomplete");
+    expect(res.body.error.details).toEqual([
+      "departmentId",
+      "specialty",
+      "degrees",
+      "bmdcRegNo",
+      "experienceYears",
+      "schedule",
+      "certificate",
+    ]);
+    const [row] = await db.select().from(doctors).where(eq(doctors.id, doctor.id));
+    expect(row.status).toBe("pending");
+  });
+
   it("approving a draft doctor is 409 invalid_transition; a second approve is 409; unknown id is 404", async () => {
     const h = await admin();
     const { doctor } = await makeDoctor(db, { status: "draft" });
     const res = await request(app).post(`/api/admin/doctors/${doctor.id}/approve`).set(h);
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("invalid_transition");
-    const p = await makeDoctor(db, { status: "pending" });
+    const p = await makeCompletePending();
     expect((await request(app).post(`/api/admin/doctors/${p.doctor.id}/approve`).set(h)).status).toBe(200);
     expect((await request(app).post(`/api/admin/doctors/${p.doctor.id}/approve`).set(h)).status).toBe(409);
     expect((await request(app).post(`/api/admin/doctors/${randomUUID()}/approve`).set(h)).status).toBe(404);
@@ -98,7 +138,7 @@ describe("admin doctor verification", () => {
 
   it("concurrent approves: exactly one succeeds", async () => {
     const h = await admin();
-    const { doctor } = await makeDoctor(db, { status: "pending" });
+    const { doctor } = await makeCompletePending();
     const rs = await Promise.all([1, 2, 3].map(() => request(app).post(`/api/admin/doctors/${doctor.id}/approve`).set(h)));
     expect(rs.map((r) => r.status).sort()).toEqual([200, 409, 409]);
   });
@@ -141,7 +181,7 @@ describe("admin doctor verification", () => {
 
   it("suspends an approved doctor and reinstates, keeping approvedAt", async () => {
     const h = await admin();
-    const { doctor } = await makeDoctor(db, { status: "pending" });
+    const { doctor } = await makeCompletePending();
     await request(app).post(`/api/admin/doctors/${doctor.id}/approve`).set(h);
     const sus = await request(app).post(`/api/admin/doctors/${doctor.id}/suspend`).set(h);
     expect(sus.status).toBe(200);
@@ -174,6 +214,145 @@ describe("admin doctor verification", () => {
     expect((await request(app).get(`/api/admin/doctors/${b.doctor.id}/documents/${docA.id}/url`).set(h)).status).toBe(404);
     expect((await request(app).get(`/api/admin/doctors/${a.doctor.id}/documents/${randomUUID()}/url`).set(h)).status).toBe(404);
     expect((await request(app).get(`/api/admin/doctors/${a.doctor.id}/documents/nope/url`).set(h)).status).toBe(404);
+  });
+});
+
+describe("admin doctor change requests", () => {
+  beforeEach(() => resetDb(db));
+
+  it("rejects non-admin callers with 403 and anonymous with 401", async () => {
+    const { user: du, doctor } = await makeDoctor(db, { status: "approved" });
+    const { user: pu } = await makePatient(db);
+    for (const h of [auth(du.firebaseUid), auth(pu.firebaseUid)]) {
+      expect((await request(app).get("/api/admin/doctors/change-requests").set(h)).status).toBe(403);
+      expect((await request(app).post(`/api/admin/doctors/${doctor.id}/changes/approve`).set(h)).status).toBe(403);
+      expect((await request(app).post(`/api/admin/doctors/${doctor.id}/changes/reject`).set(h).send({ note: "No" })).status).toBe(403);
+    }
+    expect((await request(app).get("/api/admin/doctors/change-requests")).status).toBe(401);
+  });
+
+  it("lists approved change requests ordered by pendingChangesAt with resolved department names", async () => {
+    const h = await admin();
+    const [d1] = await db.insert(departments).values({ name: "Cardiology", slug: "cardiology" }).returning();
+    const [d2] = await db.insert(departments).values({ name: "Neurology", slug: "neurology" }).returning();
+    const a = await makeDoctor(db, { status: "approved" });
+    const b = await makeDoctor(db, { status: "approved" });
+    const c = await makeDoctor(db, { status: "suspended" });
+    await db.update(users).set({ photoUrl: "https://img.test/a.png" }).where(eq(users.id, a.user.id));
+    await db
+      .update(doctors)
+      .set({
+        departmentId: d1.id,
+        specialty: "Cardiology",
+        consultationFee: 800,
+        pendingChanges: { departmentId: d2.id, specialty: "Neurology", consultationFee: 1000 },
+        pendingChangesAt: new Date("2026-12-12T00:00:00Z"),
+      })
+      .where(eq(doctors.id, a.doctor.id));
+    await db
+      .update(doctors)
+      .set({
+        degrees: "MBBS",
+        pendingChanges: { degrees: "MBBS, FCPS" },
+        pendingChangesAt: new Date("2026-12-10T00:00:00Z"),
+      })
+      .where(eq(doctors.id, b.doctor.id));
+    await db
+      .update(doctors)
+      .set({
+        pendingChanges: { bio: "should not appear" },
+        pendingChangesAt: new Date("2026-12-09T00:00:00Z"),
+      })
+      .where(eq(doctors.id, c.doctor.id));
+
+    const res = await request(app).get("/api/admin/doctors/change-requests").set(h);
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: { id: string }) => r.id)).toEqual([b.doctor.id, a.doctor.id]);
+    expect(res.body[1]).toEqual({
+      id: a.doctor.id,
+      name: a.user.name,
+      photoUrl: "https://img.test/a.png",
+      pendingChangesAt: "2026-12-12T00:00:00.000Z",
+      current: { departmentId: d1.id, departmentName: "Cardiology", specialty: "Cardiology", consultationFee: 800 },
+      pending: { departmentId: d2.id, departmentName: "Neurology", specialty: "Neurology", consultationFee: 1000 },
+    });
+  });
+
+  it("approves pending changes, clears change-request fields, and returns 409 when none pending", async () => {
+    const h = await admin();
+    const [d1] = await db.insert(departments).values({ name: "Cardiology", slug: "cardiology" }).returning();
+    const [d2] = await db.insert(departments).values({ name: "Neurology", slug: "neurology" }).returning();
+    const { doctor } = await makeDoctor(db, { status: "approved", fee: 800, reviewFee: 300 });
+    await db
+      .update(doctors)
+      .set({
+        departmentId: d1.id,
+        specialty: "Cardiology",
+        degrees: "MBBS",
+        bmdcRegNo: "A-100",
+        pendingChanges: { departmentId: d2.id, specialty: "Neurology", degrees: "MBBS, MD", consultationFee: 1200 },
+        pendingChangesAt: FIXED_NOW,
+        changesReviewNote: "old",
+      })
+      .where(eq(doctors.id, doctor.id));
+
+    const ok = await request(app).post(`/api/admin/doctors/${doctor.id}/changes/approve`).set(h);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({
+      id: doctor.id,
+      departmentId: d2.id,
+      departmentName: "Neurology",
+      specialty: "Neurology",
+      degrees: "MBBS, MD",
+      consultationFee: 1200,
+      pendingChanges: null,
+      pendingChangesAt: null,
+      changesReviewNote: null,
+    });
+
+    const list = await request(app).get("/api/admin/doctors/change-requests").set(h);
+    expect(list.body).toEqual([]);
+
+    const again = await request(app).post(`/api/admin/doctors/${doctor.id}/changes/approve`).set(h);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("no_pending_changes");
+
+    expect((await request(app).post(`/api/admin/doctors/${randomUUID()}/changes/approve`).set(h)).status).toBe(404);
+    expect((await request(app).post("/api/admin/doctors/not-a-uuid/changes/approve").set(h)).status).toBe(404);
+  });
+
+  it("rejects pending changes with note, keeps live fields, and sets changesReviewNote", async () => {
+    const h = await admin();
+    const { user, doctor } = await makeDoctor(db, { status: "approved", fee: 800, reviewFee: 300 });
+    await db
+      .update(doctors)
+      .set({
+        degrees: "MBBS",
+        pendingChanges: { degrees: "MBBS, PhD" },
+        pendingChangesAt: FIXED_NOW,
+      })
+      .where(eq(doctors.id, doctor.id));
+
+    const url = `/api/admin/doctors/${doctor.id}/changes/reject`;
+    expect((await request(app).post(url).set(h).send({})).status).toBe(400);
+    expect((await request(app).post(url).set(h).send({ note: "   " })).status).toBe(400);
+    expect((await request(app).post(url).set(h).send({ note: "x".repeat(501) })).status).toBe(400);
+
+    const rej = await request(app).post(url).set(h).send({ note: "  Please upload your PhD certificate first  " });
+    expect(rej.status).toBe(200);
+    expect(rej.body).toMatchObject({
+      degrees: "MBBS",
+      pendingChanges: null,
+      pendingChangesAt: null,
+      changesReviewNote: "Please upload your PhD certificate first",
+    });
+
+    const prof = await request(app).get("/api/doctor/me/profile").set(auth(user.firebaseUid));
+    expect(prof.body.changesReviewNote).toBe("Please upload your PhD certificate first");
+    expect(prof.body.pendingChanges).toBeNull();
+
+    expect((await request(app).post(url).set(h).send({ note: "Again" })).status).toBe(409);
+    expect((await request(app).post(`/api/admin/doctors/${randomUUID()}/changes/reject`).set(h).send({ note: "x" })).status).toBe(404);
   });
 });
 

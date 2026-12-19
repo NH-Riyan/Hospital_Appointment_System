@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { AuthContext } from './AuthContext'
 import { auth } from '../Firebase/firebase.init';
-import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth';
 
 const AuthProvider = ({children}) => {
     const [user, setUser] = useState(null);
@@ -29,6 +29,33 @@ const AuthProvider = ({children}) => {
             .finally(() => setLoading(false));
     }
 
+    const sendVerificationEmail = () => {
+        if (!auth.currentUser) {
+            return Promise.reject(new Error("No authenticated user."));
+        }
+        return sendEmailVerification(auth.currentUser);
+    }
+
+    const resetPassword = (email) => {
+        return sendPasswordResetEmail(auth, email);
+    }
+
+    const reloadUser = async () => {
+        if (!auth.currentUser) return false;
+        await auth.currentUser.reload();
+        await auth.currentUser.getIdToken(true);
+        const current = auth.currentUser;
+        setUser({
+            ...current,
+            uid: current.uid,
+            email: current.email,
+            emailVerified: current.emailVerified,
+            displayName: current.displayName,
+            photoURL: current.photoURL,
+        });
+        return current.emailVerified;
+    }
+
     useEffect(() => {
         const unSubscribe = onAuthStateChanged(auth, currentUser => {
             setUser(currentUser);
@@ -47,7 +74,10 @@ const AuthProvider = ({children}) => {
         createUser,
         signIn,
         updateUserProfile,
-        logOut
+        logOut,
+        sendVerificationEmail,
+        resetPassword,
+        reloadUser
     }
 
   return (

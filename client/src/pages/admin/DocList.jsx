@@ -13,6 +13,8 @@ import {
 import {
   WEEKDAYS,
   apiErrorMessage,
+  dhakaToday,
+  formatDateLabel,
   formatTaka,
 } from "../../utils/dhakaDate";
 
@@ -46,6 +48,74 @@ const MIME_LABEL = {
   "image/png": "PNG",
 };
 
+const CHANGE_FIELD_LABELS = {
+  departmentId: "Specialty",
+  specialty: "Specialty",
+  degrees: "Degrees",
+  bmdcRegNo: "BMDC registration",
+  experienceYears: "Experience",
+  consultationFee: "Consultation fee",
+  reportReviewFee: "Report review fee",
+  bio: "Bio",
+};
+
+function formatChangeRows(req) {
+  const current = req?.current || {};
+  const pending = req?.pending || {};
+  const rows = [];
+
+  if (pending.departmentId !== undefined) {
+    rows.push({
+      key: "departmentId",
+      label: "Specialty",
+      before: current.departmentName || "Not set",
+      after: pending.departmentName || pending.departmentId,
+    });
+  } else if (pending.specialty !== undefined) {
+    rows.push({
+      key: "specialty",
+      label: "Specialty",
+      before: current.specialty || "Not set",
+      after: pending.specialty,
+    });
+  }
+
+  for (const key of [
+    "degrees",
+    "bmdcRegNo",
+    "experienceYears",
+    "consultationFee",
+    "reportReviewFee",
+    "bio",
+  ]) {
+    if (pending[key] === undefined) continue;
+    let before = current[key];
+    let after = pending[key];
+    if (key === "consultationFee" || key === "reportReviewFee") {
+      before = formatTaka(before);
+      after = formatTaka(after);
+    } else if (key === "experienceYears") {
+      before = before != null ? `${before} years` : "Not set";
+      after = `${after} years`;
+    } else if (key === "bio") {
+      before = before ? before : "Empty";
+      after = after ? after : "Empty";
+    } else {
+      before = before || "Not set";
+      after = after || "Not set";
+    }
+    rows.push({ key, label: CHANGE_FIELD_LABELS[key], before, after });
+  }
+  return rows;
+}
+
+const formatRequestedDate = (iso) => {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  return formatDateLabel(dhakaToday(dt));
+};
+
 const DocList = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
@@ -53,6 +123,7 @@ const DocList = () => {
   const [selectedId, setSelectedId] = useState(null);
   const [openingDocId, setOpeningDocId] = useState(null);
   const [actingKey, setActingKey] = useState("");
+  const [actingChangeKey, setActingChangeKey] = useState("");
 
   const {
     data: doctors = [],
@@ -62,12 +133,25 @@ const DocList = () => {
     refetch,
   } = useQuery({
     queryKey: ["adminDoctors", statusFilter],
+    enabled: statusFilter !== "changes",
     queryFn: async () =>
       (
         await axiosSecure.get("/admin/doctors", {
           params: { status: statusFilter },
         })
       ).data,
+  });
+
+  const {
+    data: changeRequests = [],
+    isLoading: changesLoading,
+    isError: changesError,
+    error: changesErrObj,
+    refetch: refetchChanges,
+  } = useQuery({
+    queryKey: ["adminDoctorChangeRequests"],
+    queryFn: async () =>
+      (await axiosSecure.get("/admin/doctors/change-requests")).data,
   });
 
   const {
@@ -124,6 +208,106 @@ const DocList = () => {
     },
     onSettled: () => setActingKey(""),
   });
+
+  const changeActionMutation = useMutation({
+    mutationFn: async ({ id, action, note }) => {
+      if (action === "reject") {
+        return (
+          await axiosSecure.post(`/admin/doctors/${id}/changes/reject`, {
+            note,
+          })
+        ).data;
+      }
+      return (
+        await axiosSecure.post(`/admin/doctors/${id}/changes/approve`)
+      ).data;
+    },
+    onMutate: ({ id, action }) => setActingChangeKey(`${id}:${action}`),
+    onSuccess: async (updated, { action }) => {
+      queryClient.invalidateQueries({ queryKey: ["adminDoctorChangeRequests"] });
+      queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+      queryClient.invalidateQueries({ queryKey: ["adminDoctor", updated.id] });
+      queryClient.invalidateQueries({ queryKey: ["adminStats"] });
+      await Swal.fire({
+        icon: "success",
+        title: action === "approve" ? "Changes approved" : "Changes rejected",
+        text:
+          action === "approve"
+            ? "The doctor's updated profile details are now live."
+            : "The requested changes were declined and the doctor has been notified.",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onError: (err, { id }) => {
+      if (err?.response?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: ["adminDoctorChangeRequests"] });
+        queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+        queryClient.invalidateQueries({ queryKey: ["adminDoctor", id] });
+      }
+      Swal.fire({
+        icon: "error",
+        title: "Action failed",
+        text: apiErrorMessage(err, "Could not process profile change request."),
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setActingChangeKey(""),
+  });
+
+  const handleChangeAction = async (req, action) => {
+    if (changeActionMutation.isPending) return;
+
+    if (action === "reject") {
+      const result = await Swal.fire({
+        title: "Reject profile changes?",
+        text: `Provide a reason for rejecting ${req.name || "this doctor"}'s changes.`,
+        input: "textarea",
+        inputPlaceholder: "Explain what needs to be corrected…",
+        inputAttributes: {
+          maxlength: "500",
+          "aria-label": "Rejection note",
+        },
+        showCancelButton: true,
+        confirmButtonColor: "#dc2626",
+        cancelButtonColor: "#6b7280",
+        confirmButtonText: "Reject changes",
+        cancelButtonText: "Cancel",
+        inputValidator: (value) => {
+          const trimmed = String(value || "").trim();
+          if (!trimmed) {
+            return "Reason is required.";
+          }
+          if (trimmed.length > 500) {
+            return "Reason must be 500 characters or fewer.";
+          }
+          return undefined;
+        },
+      });
+      if (result.isConfirmed) {
+        changeActionMutation.mutate({
+          id: req.id,
+          action: "reject",
+          note: result.value.trim(),
+        });
+      }
+      return;
+    }
+
+    const result = await Swal.fire({
+      title: "Approve profile changes?",
+      text: `Apply the requested changes to ${req.name || "this doctor"}'s live profile?`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: "#147d78",
+      cancelButtonColor: "#6b7280",
+      confirmButtonText: "Yes, approve",
+      cancelButtonText: "Cancel",
+    });
+
+    if (result.isConfirmed) {
+      changeActionMutation.mutate({ id: req.id, action: "approve" });
+    }
+  };
 
   const handleConfirmAction = async (doc, action) => {
     if (actionMutation.isPending) return;
@@ -210,6 +394,9 @@ const DocList = () => {
       const { data } = await axiosSecure.get(
         `/admin/doctors/${doctorId}/documents/${docId}/url`,
       );
+      if (typeof data?.url !== "string" || !/^https:\/\//.test(data.url)) {
+        throw new Error("Invalid document URL.");
+      }
       if (win) win.location.href = data.url;
       else window.open(data.url, "_blank", "noopener");
     } catch (err) {
@@ -319,10 +506,130 @@ const DocList = () => {
               </button>
             );
           })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={statusFilter === "changes"}
+            onClick={() => setStatusFilter("changes")}
+            className="app-tab"
+          >
+            Profile changes ({changeRequests.length})
+          </button>
         </div>
 
         {/* List */}
-        {isLoading ? (
+        {statusFilter === "changes" ? (
+          changesLoading ? (
+            <LoadingState label="Loading profile change requests" />
+          ) : changesError ? (
+            <ErrorState
+              title="Failed to load profile changes"
+              description={apiErrorMessage(
+                changesErrObj,
+                "Check your connection and try again.",
+              )}
+              onRetry={refetchChanges}
+            />
+          ) : changeRequests.length === 0 ? (
+            <EmptyState
+              title="No pending profile changes"
+              description="Approved doctors who submit profile updates will appear here for review."
+            />
+          ) : (
+            <div className="space-y-4">
+              {changeRequests.map((req) => {
+                const rows = formatChangeRows(req);
+                const busyApprove =
+                  changeActionMutation.isPending &&
+                  actingChangeKey === `${req.id}:approve`;
+                const busyReject =
+                  changeActionMutation.isPending &&
+                  actingChangeKey === `${req.id}:reject`;
+                const requestedDate = formatRequestedDate(req.pendingChangesAt);
+
+                return (
+                  <article key={req.id} className="app-surface p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {req.photoUrl ? (
+                          <img
+                            src={req.photoUrl}
+                            alt={req.name}
+                            className="w-12 h-12 rounded-full object-cover border border-line shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full bg-brand-soft text-brand border border-line flex items-center justify-center font-bold text-base shrink-0">
+                            {req.name?.charAt(0) || "D"}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(req.id)}
+                            className="text-left font-semibold text-ink hover:text-brand transition-colors"
+                          >
+                            {req.name}
+                          </button>
+                          {requestedDate && (
+                            <p className="text-xs text-muted">
+                              requested {requestedDate}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={changeActionMutation.isPending}
+                          onClick={() => handleChangeAction(req, "approve")}
+                          className="app-action app-action-sm"
+                        >
+                          {busyApprove ? "Approving…" : "Approve"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={changeActionMutation.isPending}
+                          onClick={() => handleChangeAction(req, "reject")}
+                          className="app-action app-action-danger app-action-sm"
+                        >
+                          {busyReject ? "Rejecting…" : "Reject"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="app-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Field</th>
+                            <th>Current</th>
+                            <th>Requested</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((row) => (
+                            <tr key={row.key}>
+                              <td className="font-semibold text-ink whitespace-nowrap">
+                                {row.label}
+                              </td>
+                              <td className="text-muted break-words">
+                                {row.before}
+                              </td>
+                              <td className="text-ink font-medium break-words">
+                                {row.after}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )
+        ) : isLoading ? (
           <LoadingState label="Loading doctors" />
         ) : isError ? (
           <ErrorState

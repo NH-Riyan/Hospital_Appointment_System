@@ -8,11 +8,19 @@ import { doctors, patients, users } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { parse } from "../../lib/validate";
 
+// https only: it is rendered as <img src>.
+const photoUrlSchema = z
+  .string()
+  .trim()
+  .max(1000)
+  .url()
+  .refine((u) => u.startsWith("https://"), "photoUrl must be an https URL");
+
 const registerSchema = z.object({
   role: z.enum(["patient", "doctor"]),
   name: z.string().trim().min(1).max(120),
   phone: z.string().trim().max(20).optional(),
-  photoUrl: z.string().url().optional(),
+  photoUrl: photoUrlSchema.optional(),
 });
 
 async function buildMe(db: Db, user: { id: string; role: string; name: string; email: string; photoUrl: string | null }) {
@@ -85,6 +93,15 @@ export function usersRouter(deps: AppDeps): Router {
       throw e;
     }
     res.status(201).json(await buildMe(db, created));
+  });
+
+  // Update the signed-in user's profile photo (any role). null removes it. https only: it is rendered as <img src>.
+  const photoSchema = z.object({ photoUrl: photoUrlSchema.nullable() }).strict();
+
+  router.patch("/me", authn, requireUser, async (req, res) => {
+    const body = parse(photoSchema, req.body ?? {});
+    const [user] = await db.update(users).set({ photoUrl: body.photoUrl }).where(eq(users.id, req.user!.id)).returning();
+    res.json(await buildMe(db, user));
   });
 
   router.get("/me", authn, requireUser, async (req, res) => {

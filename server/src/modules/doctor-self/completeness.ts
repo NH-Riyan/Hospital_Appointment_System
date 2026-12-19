@@ -18,11 +18,15 @@ const REQUIRED = [
   "reportReviewFee",
 ] as const;
 
+const hasValue = (v: string | number | null | undefined) =>
+  v !== null && v !== undefined && (typeof v !== "string" || v.trim() !== "");
+
 /** Fields still missing before a doctor can submit for verification. */
 export function missingForSubmission(doctor: CompletenessDoctor, schedules: unknown[], documents: unknown[]): string[] {
+  const hasDepartment = hasValue(doctor.departmentId);
   const missing: string[] = REQUIRED.filter((k) => {
-    const v = doctor[k];
-    return v === null || v === undefined || (typeof v === "string" && v.trim() === "");
+    if (k === "specialty" && hasDepartment) return false;
+    return !hasValue(doctor[k]);
   });
   if (schedules.length === 0) missing.push("schedule");
   if (documents.length === 0) missing.push("certificate");

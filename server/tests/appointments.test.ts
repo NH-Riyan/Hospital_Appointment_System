@@ -2,7 +2,7 @@ import request from "supertest";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { appointmentRecords, appointments, doctors, doctorSchedules, medicalRecords, patients } from "../src/db/schema";
+import { appointmentRecords, appointments, departments, doctors, doctorSchedules, medicalRecords, patients } from "../src/db/schema";
 import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
 
 const deps = testDeps();
@@ -113,11 +113,20 @@ describe("GET /api/appointments/mine", () => {
       date: TOMORROW,
       serialNo: 1,
       estimatedTime: "18:00",
+      session: { startTime: "18:00", endTime: "21:00", avgMinutes: 10 },
       type: "report_review",
       status: "booked",
       fee: 300,
       notes: "hello",
-      doctor: { id: doctor.id, name: dUser.name, specialty: "Cardiology", photoUrl: null },
+      queue: { ahead: 0, totalBooked: 2 },
+      doctor: {
+        id: doctor.id,
+        name: dUser.name,
+        specialty: "Cardiology",
+        degrees: null,
+        departmentName: null,
+        photoUrl: null,
+      },
       patient: { id: p.patient.id, fullName: p.patient.fullName, patientCode: p.patient.patientCode },
       records: [
         {
@@ -134,6 +143,8 @@ describe("GET /api/appointments/mine", () => {
           createdAt: expect.any(String),
         },
       ],
+      cancelledAt: null,
+      completedAt: null,
       createdAt: expect.any(String),
     });
     expect(r.body[1].records).toEqual([]);
@@ -141,13 +152,59 @@ describe("GET /api/appointments/mine", () => {
     expect(JSON.stringify(r.body)).not.toMatch(/https?:|fileKey|file_key/);
   });
 
-  it("estimatedTime is null when the schedule row no longer exists", async () => {
+  it("estimatedTime and session are null when the schedule row no longer exists", async () => {
     const { doctor } = await makeDoctor(db, { schedules: allDays() });
     const p = await makePatient(db);
     await book(p.user.firebaseUid, doctor.id, TOMORROW);
     await db.delete(doctorSchedules).where(eq(doctorSchedules.doctorId, doctor.id));
     const r = await request(app).get("/api/appointments/mine").set(auth(p.user.firebaseUid));
     expect(r.body[0].estimatedTime).toBeNull();
+    expect(r.body[0].session).toBeNull();
+  });
+
+  it("enriches DTO with session, degrees, departmentName, queue (skipping cancelled), and null queue for non-booked", async () => {
+    const [dept] = await db.insert(departments).values({ name: "Cardiology", slug: "cardiology" }).returning();
+    const { doctor } = await makeDoctor(db, {
+      schedules: allDays({ startTime: "17:30", endTime: "20:30", avgMinutes: 15 }),
+    });
+    await db
+      .update(doctors)
+      .set({ departmentId: dept.id, degrees: "MBBS, FCPS", specialty: "Interventional Cardiology" })
+      .where(eq(doctors.id, doctor.id));
+
+    const p1 = await makePatient(db);
+    const p2 = await makePatient(db);
+    const p3 = await makePatient(db);
+    const p4 = await makePatient(db);
+
+    const a1 = await book(p1.user.firebaseUid, doctor.id, TOMORROW); // serial 1 -> completed
+    const a2 = await book(p2.user.firebaseUid, doctor.id, TOMORROW); // serial 2 -> cancelled
+    const a3 = await book(p3.user.firebaseUid, doctor.id, TOMORROW); // serial 3 -> booked
+    const a4 = await book(p4.user.firebaseUid, doctor.id, TOMORROW); // serial 4 -> booked
+
+    await setStatus(a1, "completed");
+    await setStatus(a2, "cancelled");
+
+    const r3 = await request(app).get("/api/appointments/mine").set(auth(p3.user.firebaseUid));
+    expect(r3.status).toBe(200);
+    expect(r3.body[0].session).toEqual({ startTime: "17:30", endTime: "20:30", avgMinutes: 15 });
+    expect(r3.body[0].doctor.degrees).toBe("MBBS, FCPS");
+    expect(r3.body[0].doctor.departmentName).toBe("Cardiology");
+    // serial 1 (completed) is ahead, serial 2 (cancelled) is ignored; total non-cancelled = serials 1, 3, 4
+    expect(r3.body[0].queue).toEqual({ ahead: 1, totalBooked: 3 });
+
+    const r4 = await request(app).get("/api/appointments/mine").set(auth(p4.user.firebaseUid));
+    expect(r4.status).toBe(200);
+    // serial 1 (completed) and serial 3 (booked) are ahead
+    expect(r4.body[0].queue).toEqual({ ahead: 2, totalBooked: 3 });
+
+    const r1 = await request(app).get("/api/appointments/mine?tab=completed").set(auth(p1.user.firebaseUid));
+    expect(r1.status).toBe(200);
+    expect(r1.body[0].queue).toBeNull();
+
+    const r2 = await request(app).get("/api/appointments/mine?tab=cancelled").set(auth(p2.user.firebaseUid));
+    expect(r2.status).toBe(200);
+    expect(r2.body[0].queue).toBeNull();
   });
 
   it("a suspended doctor's existing appointment is still listed for the patient", async () => {
@@ -203,6 +260,7 @@ describe("POST /api/appointments/:id/cancel", () => {
     expect(r.status).toBe(200);
     expect(r.body.id).toBe(id);
     expect(r.body.status).toBe("cancelled");
+    expect(r.body.cancelledAt).toBe(deps.now().toISOString());
     const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
     expect(row.cancelledAt).not.toBeNull();
   });
@@ -300,10 +358,11 @@ describe("POST /api/doctor/appointments/:id/complete", () => {
   it("completes, sets completed_at from deps.now, returns the DTO; twice -> 409", async () => {
     const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
     const p = await makePatient(db);
-    const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const id = await book(p.user.firebaseUid, doctor.id, TODAY);
     const r = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
     expect(r.status).toBe(200);
     expect(r.body.status).toBe("completed");
+    expect(r.body.completedAt).toBe(deps.now().toISOString());
     const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
     expect(row.completedAt?.toISOString()).toBe(deps.now().toISOString());
     const again = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
@@ -311,10 +370,21 @@ describe("POST /api/doctor/appointments/:id/complete", () => {
     expect(again.body.error.code).toBe("invalid_transition");
   });
 
-  it("a cancelled appointment cannot be completed (409)", async () => {
+  it("rejects completing a future-dated appointment with 409 appointment_in_future", async () => {
     const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
     const p = await makePatient(db);
     const id = await book(p.user.firebaseUid, doctor.id, TOMORROW);
+    const r = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("appointment_in_future");
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
+    expect(row.status).toBe("booked");
+  });
+
+  it("a cancelled appointment cannot be completed (409)", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const id = await book(p.user.firebaseUid, doctor.id, TODAY);
     await setStatus(id, "cancelled");
     const r = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
     expect(r.status).toBe(409);
@@ -325,7 +395,7 @@ describe("POST /api/doctor/appointments/:id/complete", () => {
     const a = await makeDoctor(db, { schedules: allDays() });
     const b = await makeDoctor(db, { schedules: allDays() });
     const p = await makePatient(db);
-    const id = await book(p.user.firebaseUid, a.doctor.id, TOMORROW);
+    const id = await book(p.user.firebaseUid, a.doctor.id, TODAY);
     const post = (uid: string, path = id) => request(app).post(`/api/doctor/appointments/${path}/complete`).set(auth(uid));
     expect((await post(b.user.firebaseUid)).status).toBe(403);
     expect((await post(p.user.firebaseUid)).status).toBe(403);

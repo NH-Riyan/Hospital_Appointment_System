@@ -153,12 +153,15 @@ export function appointmentsRouter(deps: AppDeps): Router {
     const id = String(req.params.id);
     if (!isUuid(id)) throw notFound();
     const [row] = await db
-      .select({ userId: doctors.userId })
+      .select({ userId: doctors.userId, date: appointments.date })
       .from(appointments)
       .innerJoin(doctors, eq(doctors.id, appointments.doctorId))
       .where(eq(appointments.id, id));
     if (!row) throw notFound();
     if (row.userId !== req.user!.id) throw new HttpError(403, "forbidden", "Not your appointment");
+    if (row.date > dhakaToday(deps.now())) {
+      throw new HttpError(409, "appointment_in_future", "Future appointments cannot be completed");
+    }
     const updated = await db
       .update(appointments)
       .set({ status: "completed", completedAt: deps.now() })

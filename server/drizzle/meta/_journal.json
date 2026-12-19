@@ -8,6 +8,20 @@
       "when": 1797598878689,
       "tag": "0000_mature_radioactive_man",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797623170639,
+      "tag": "0001_flashy_patch",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797692199460,
+      "tag": "0002_dashing_raza",
+      "breakpoints": true
     }
   ]
 }

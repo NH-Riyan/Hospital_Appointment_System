@@ -14,6 +14,8 @@ const schema = z.object({
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
   PORT: z.coerce.number().int().positive().default(3000),
+  // Off by default so demo emails work while testing; set to "true" to enforce inbox verification.
+  REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
 });
 
 export type Config = z.infer<typeof schema>;

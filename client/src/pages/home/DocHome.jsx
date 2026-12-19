@@ -131,15 +131,6 @@ const DocHome = () => {
 
               <button
                 type="button"
-                onClick={() => navigate("/dashboard/myhistory")}
-                className="app-action app-action-secondary w-full justify-between"
-              >
-                <span>View recent history</span>
-                <FaArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
                 onClick={() => navigate("/dashboard/profile")}
                 className="app-action app-action-secondary w-full justify-between"
               >

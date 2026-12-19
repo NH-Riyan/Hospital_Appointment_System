@@ -1,113 +1,116 @@
 import React from "react";
-import { FaCircleCheck, FaArrowRight } from "react-icons/fa6";
+import { FaArrowRight } from "react-icons/fa6";
+import { HiOutlineCalendarDays, HiOutlineClock, HiOutlineDocumentText } from "react-icons/hi2";
 import Banner from "../../component/Banner/Banner";
 import Reviews from "../../component/Reviews/Reviews";
-import { useDoctorSearch } from "../../component/Hooks/useDoctorSearch";
 import { useNavigate } from "react-router";
 
 const UserHome = () => {
   const navigate = useNavigate();
 
-  // The public doctors API reports the approved-doctor total; there is no public patient count.
-  const { data: doctorStats } = useDoctorSearch({ pageSize: 1 });
-  const doctors = doctorStats?.total;
-
   return (
     <div className="app-content">
-      {/* HERO */}
+      {/* HERO & SPECIALTY DIRECTORY / RESULTS */}
       <Banner />
 
-      {/* STATS */}
-      <section className="mt-10">
-        <div className="mb-5">
-          <h2 className="app-section-title text-xl sm:text-2xl font-bold text-ink">
+      {/* YOUR CARE */}
+      <section className="mt-10 sm:mt-12 space-y-5">
+        <div>
+          <h2 className="app-section-title">
             Your care, in one place
           </h2>
-          <p className="text-sm text-muted mt-1 max-w-xl">
-            Find a doctor, manage upcoming visits, and keep track of your reports.
+          <p className="text-[15px] text-muted mt-1 max-w-2xl">
+            Find a specialist, confirm your serial, and keep your lab reports organized.
           </p>
         </div>
 
-        <dl className="app-stats">
-          <div className="app-stat">
-            <dt>Expert Doctors</dt>
-            <dd>
-              {doctors != null ? `${doctors}+` : "—"}
-              <span className="block text-xs font-normal text-muted mt-1">
-                Certified specialists available
-              </span>
-            </dd>
-          </div>
-          <div className="app-stat">
-            <dt>Support Staff</dt>
-            <dd>
-              50+
-              <span className="block text-xs font-normal text-muted mt-1">
-                24/7 care &amp; assistance
-              </span>
-            </dd>
-          </div>
-        </dl>
-      </section>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+          {/* LEFT */}
+          <div className="md:col-span-7 app-surface p-6 space-y-5">
+            <h3 className="app-section-title">How clinic visits work</h3>
 
-      {/* FEATURES */}
-      <section className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* LEFT */}
-        <div className="app-surface p-6">
-          <h3 className="app-section-title mb-4">Why Choose Us?</h3>
-
-          <ul className="space-y-3">
-            {[
-              "24/7 Emergency Support",
-              "Certified Doctors",
-              "Modern Equipment",
-              "Patient-Centered Care",
-            ].map((item, i) => (
-              <li key={i} className="flex gap-3 items-start">
-                <FaCircleCheck className="text-brand mt-0.5 shrink-0" aria-hidden="true" />
-                <span className="text-ink text-sm font-medium">{item}</span>
+            <ul className="space-y-4">
+              <li className="flex items-start gap-3.5">
+                <span className="app-icon-chip mt-0.5" aria-hidden="true">
+                  <HiOutlineCalendarDays className="w-[18px] h-[18px]" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold text-ink">Choose a doctor and day</p>
+                  <p className="text-sm text-muted mt-0.5">
+                    Check open clinic days across the next 7 days and select the visit type you need.
+                  </p>
+                </div>
               </li>
-            ))}
-          </ul>
-        </div>
 
-        {/* RIGHT CTA */}
-        <div className="app-surface p-6">
-          <h3 className="app-section-title mb-4">Quick Actions</h3>
+              <li className="flex items-start gap-3.5">
+                <span className="app-icon-chip mt-0.5" aria-hidden="true">
+                  <HiOutlineClock className="w-[18px] h-[18px]" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold text-ink">Get your serial and estimated time</p>
+                  <p className="text-sm text-muted mt-0.5">
+                    Your serial number and estimated consultation window are assigned immediately upon booking.
+                  </p>
+                </div>
+              </li>
 
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => navigate("/appointments")}
-              className="app-action w-full justify-between"
-            >
-              <span>View Appointment List</span>
-              <FaArrowRight aria-hidden="true" />
-            </button>
+              <li className="flex items-start gap-3.5">
+                <span className="app-icon-chip mt-0.5" aria-hidden="true">
+                  <HiOutlineDocumentText className="w-[18px] h-[18px]" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold text-ink">Share records and view lab reports</p>
+                  <p className="text-sm text-muted mt-0.5">
+                    Attach past prescriptions or test results to a visit and download completed hospital reports.
+                  </p>
+                </div>
+              </li>
+            </ul>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => navigate("/dashboard/myhistory")}
-              className="app-action app-action-secondary w-full justify-between"
-            >
-              <span>View Recent History</span>
-              <FaArrowRight aria-hidden="true" />
-            </button>
+          {/* RIGHT CTA */}
+          <div className="md:col-span-5 app-surface p-6 flex flex-col justify-between">
+            <div>
+              <h3 className="app-section-title">Quick actions</h3>
+              <p className="text-sm text-muted mt-1">
+                Jump straight to your bookings, medical history, or personal details.
+              </p>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => navigate("/dashboard/profile")}
-              className="app-action app-action-secondary w-full justify-between"
-            >
-              <span>Edit Your Profile</span>
-              <FaArrowRight aria-hidden="true" />
-            </button>
+            <div className="space-y-3 mt-5">
+              <button
+                type="button"
+                onClick={() => navigate("/appointments")}
+                className="app-action w-full justify-between"
+              >
+                <span>View appointments</span>
+                <FaArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard/myhistory")}
+                className="app-action app-action-secondary w-full justify-between"
+              >
+                <span>View visit history</span>
+                <FaArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard/profile")}
+                className="app-action app-action-secondary w-full justify-between"
+              >
+                <span>Edit profile</span>
+                <FaArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
       {/* REVIEWS */}
-      <div className="mt-10">
+      <div className="mt-10 sm:mt-12">
         <Reviews />
       </div>
     </div>

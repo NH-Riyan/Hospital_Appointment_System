@@ -331,3 +331,54 @@ describe("POST /api/admin/records", () => {
     expect((await create(ad.uid, { patientId: a.patient.id, category: "bad", title: "t" })).status).toBe(400);
   });
 });
+
+describe("POST /api/lab-orders/:id/cancel", () => {
+  it("owner cancels a pending order and gets status cancelled", async () => {
+    const a = await patientSetup();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    const res = await request(app).post(`/api/lab-orders/${o.body.id}/cancel`).set(auth(a.uid));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: o.body.id, status: "cancelled" });
+
+    const [row] = await db.select().from(labOrders).where(eq(labOrders.id, o.body.id));
+    expect(row.status).toBe("cancelled");
+  });
+
+  it("second cancel returns 409 invalid_transition", async () => {
+    const a = await patientSetup();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    expect((await request(app).post(`/api/lab-orders/${o.body.id}/cancel`).set(auth(a.uid))).status).toBe(200);
+    const second = await request(app).post(`/api/lab-orders/${o.body.id}/cancel`).set(auth(a.uid));
+    expect(second.status).toBe(409);
+    expect(second.body.error.code).toBe("invalid_transition");
+  });
+
+  it("cancelling a completed order returns 409 invalid_transition", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    expect((await report(ad.uid, o.body.id)).status).toBe(201);
+    const res = await request(app).post(`/api/lab-orders/${o.body.id}/cancel`).set(auth(a.uid));
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("invalid_transition");
+  });
+
+  it("another patient or invalid/unknown id returns 404", async () => {
+    const a = await patientSetup();
+    const b = await patientSetup();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    expect((await request(app).post(`/api/lab-orders/${o.body.id}/cancel`).set(auth(b.uid))).status).toBe(404);
+    expect((await request(app).post(`/api/lab-orders/${randomUUID()}/cancel`).set(auth(a.uid))).status).toBe(404);
+    expect((await request(app).post("/api/lab-orders/not-a-uuid/cancel").set(auth(a.uid))).status).toBe(404);
+  });
+
+  it("requires patient auth: 401 without token, 403 for admin/staff", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const s = await makeStaff();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    expect((await request(app).post(`/api/lab-orders/${o.body.id}/cancel`)).status).toBe(401);
+    expect((await request(app).post(`/api/lab-orders/${o.body.id}/cancel`).set(auth(ad.uid))).status).toBe(403);
+    expect((await request(app).post(`/api/lab-orders/${o.body.id}/cancel`).set(auth(s.uid))).status).toBe(403);
+  });
+});

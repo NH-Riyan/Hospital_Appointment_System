@@ -2,42 +2,33 @@ import React, { useState, useRef, useEffect } from "react";
 import banner from "../../assets/banner.jpg";
 import { useSearchParams } from "react-router";
 import { FiSearch } from "react-icons/fi";
+import { HiChevronRight } from "react-icons/hi2";
 import { IoClose } from "react-icons/io5";
 import { MdOutlineLocalHospital } from "react-icons/md";
 import { TbChevronDown } from "react-icons/tb";
 import { BsCheckCircleFill } from "react-icons/bs";
 import { useDepartments, useDoctorSearch } from "../Hooks/useDoctorSearch";
-import { addDays, apiErrorMessage, dhakaToday, formatDateLabel } from "../../utils/dhakaDate";
+import { apiErrorMessage } from "../../utils/dhakaDate";
 import DoctorCard from "../Card/DoctorCard";
 import { EmptyState } from "../UI";
 
 const SORT_OPTIONS = [
-  { value: "name_asc", label: "Name (A–Z)" },
-  { value: "fee_asc", label: "Lowest fee" },
-  { value: "experience_desc", label: "Most experienced" },
+  { value: "name_asc", label: "Relevance / Name (A–Z)" },
+  { value: "fee_asc", label: "Fee: low to high" },
+  { value: "fee_desc", label: "Fee: high to low" },
+  { value: "experience_desc", label: "Experience: most first" },
 ];
-
-// Integer >= 0 (and <= 1,000,000) as a string, or "" (dropped).
-const cleanInt = (v) => {
-  if (v == null || v === "") return "";
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 && n <= 1_000_000 ? String(Math.floor(n)) : "";
-};
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Sanitise every URL-read value so a hand-edited link can't make the server answer 400.
-const cleanParams = (params, today, lastBookable) => {
-  const rawDate = params.get("availableOn") || "";
+// Sanitise every URL-read value so a hand-edited or legacy link won't cause a 400.
+const cleanParams = (params) => {
   const rawDept = params.get("departmentId") || "";
   const rawSort = params.get("sort") || "";
   const rawPage = Number(params.get("page"));
   return {
     q: (params.get("q") || "").trim().slice(0, 100),
     departmentId: UUID_RE.test(rawDept) ? rawDept : "",
-    availableOn: /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawDate >= today && rawDate <= lastBookable ? rawDate : "",
-    maxFee: cleanInt(params.get("maxFee")),
-    minExperience: cleanInt(params.get("minExperience")),
     sort: SORT_OPTIONS.some((o) => o.value === rawSort) ? rawSort : "name_asc",
     page: Number.isFinite(rawPage) ? Math.min(10000, Math.max(1, Math.floor(rawPage))) : 1,
   };
@@ -46,32 +37,26 @@ const cleanParams = (params, today, lastBookable) => {
 const Banner = () => {
   // Search state lives in the URL so it can be shared, reloaded and survives back/forward.
   const [searchParams, setSearchParams] = useSearchParams();
-  const today = dhakaToday();
-  const tomorrow = addDays(today, 1);
-  const lastBookable = addDays(today, 6);
-  const { q: urlQuery, departmentId, availableOn, maxFee, minExperience, sort, page } = cleanParams(
-    searchParams,
-    today,
-    lastBookable,
-  );
+  const { q: urlQuery, departmentId, sort, page } = cleanParams(searchParams);
+
   // react-router's setSearchParams(fn) is not a queued updater: it closes over the searchParams of the
-  // render that created it. A debounce timer would therefore overwrite newer filters. Keep the latest
-  // params in a ref (also updated on every write) and always build the next value from it.
+  // render that created it. Keep the latest params in a ref so debounced updates don't clobber newer filters.
   const paramsRef = useRef(searchParams);
   paramsRef.current = searchParams;
 
   const [query, setQuery] = useState(urlQuery);
+  const [submitted, setSubmitted] = useState(false);
   const [specOpen, setSpecOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
   const specRef = useRef(null);
 
   const { data: departments = [], isError: deptError } = useDepartments();
+  const { data: doctorStats } = useDoctorSearch({ pageSize: 1 });
+  const verifiedDoctorCount = doctorStats?.total;
   const selectedDept = departments.find((d) => d.id === departmentId) || null;
   const selectedSpecialty = selectedDept?.name || null;
 
-  const hasSearch = Boolean(
-    urlQuery || departmentId || availableOn || maxFee || minExperience || sort !== "name_asc",
-  );
+  const hasSearch = Boolean(urlQuery || departmentId || submitted);
 
   const {
     isPending,
@@ -81,7 +66,7 @@ const Banner = () => {
     refetch,
     data,
   } = useDoctorSearch(
-    { q: urlQuery, departmentId, availableOn, maxFee, minExperience, sort, page, pageSize: 12 },
+    { q: urlQuery, departmentId, sort, page, pageSize: 12 },
     hasSearch,
   );
   const results = data?.items || [];
@@ -92,6 +77,10 @@ const Banner = () => {
   // Merge a patch into the URL params; any filter change goes back to page 1.
   const updateParams = (patch, { keepPage = false } = {}) => {
     const next = new URLSearchParams(paramsRef.current);
+    // Drop legacy filter params if present when updating a search.
+    next.delete("availableOn");
+    next.delete("maxFee");
+    next.delete("minExperience");
     Object.entries(patch).forEach(([k, v]) => {
       if (v === "" || v == null) next.delete(k);
       else next.set(k, String(v));
@@ -104,6 +93,7 @@ const Banner = () => {
 
   const handleSearch = (e) => {
     e.preventDefault();
+    setSubmitted(true);
     updateParams({ q: query.trim() });
   };
 
@@ -134,7 +124,6 @@ const Banner = () => {
   const filtered = departments.filter((d) =>
     d.name.toLowerCase().includes(filterQuery.toLowerCase()),
   );
-  const quickDepartments = departments.slice(0, 5);
 
   const chooseSpecialty = (dept) => {
     setSpecOpen(false);
@@ -147,11 +136,8 @@ const Banner = () => {
     updateParams({ departmentId: "" });
   };
 
-  const handleQuickTag = (dept) => {
-    updateParams({ departmentId: departmentId === dept.id ? "" : dept.id });
-  };
-
   const clearAll = () => {
+    setSubmitted(false);
     setQuery("");
     paramsRef.current = new URLSearchParams();
     setSearchParams({}, { replace: true });
@@ -159,51 +145,64 @@ const Banner = () => {
 
   return (
     <div className="w-full">
-      {/* ── Hero ── */}
-      <div className="relative rounded-xl border border-line bg-navy min-h-[360px] sm:min-h-[400px] flex flex-col justify-center">
+      {/* Hero */}
+      <section className="relative rounded-[14px] bg-navy min-h-[340px] sm:min-h-[380px] flex flex-col justify-center shadow-[0_8px_28px_rgb(16_42_46/0.14)]">
         <img
           src={banner}
-          alt="Hospital Banner"
-          className="absolute inset-0 w-full h-full rounded-xl object-cover"
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full rounded-[14px] object-cover opacity-25"
         />
-        <div className="absolute inset-0 rounded-xl bg-navy/75" aria-hidden="true" />
+        <div className="absolute inset-0 rounded-[14px] bg-navy/85" aria-hidden="true" />
 
-        <div className="relative z-10 flex flex-col justify-center px-5 py-8 sm:px-10 md:px-14 gap-5">
-          <div>
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-white leading-tight tracking-tight">
+        <div className="relative z-10 flex flex-col justify-center px-5 py-10 sm:px-10 md:px-14 gap-7">
+          <div className="max-w-2xl">
+            <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-bold text-white leading-[1.12] tracking-[-0.025em]">
               Find the Right Doctor,
               <br />
               Right Away
             </h1>
-            <p className="text-white/85 mt-2 text-sm sm:text-base max-w-xl">
-              Search from our verified specialists across all departments
+            <p className="text-white/85 mt-3 text-base sm:text-[17px] leading-relaxed">
+              Search verified specialists across all hospital departments and book your serial online.
             </p>
+            {verifiedDoctorCount != null && (
+              <p className="text-white/80 mt-2.5 text-sm font-medium tabular-nums">
+                {verifiedDoctorCount} verified doctor{verifiedDoctorCount === 1 ? "" : "s"}
+                {departments.length > 0
+                  ? ` across ${departments.length} department${departments.length === 1 ? "" : "s"}`
+                  : ""}
+              </p>
+            )}
           </div>
 
-          <div className="relative max-w-2xl" ref={specRef}>
-            <form
-              onSubmit={handleSearch}
-              className="flex flex-wrap sm:flex-nowrap items-center bg-white rounded-lg border border-line p-1.5 gap-2"
-            >
-              <button
-                type="button"
-                onClick={() => setSpecOpen((o) => !o)}
-                disabled={deptError}
-                title={deptError ? "Couldn't load departments" : undefined}
-                aria-expanded={specOpen}
-                aria-haspopup="listbox"
-                className={`flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
-                  selectedSpecialty
-                    ? "bg-brand text-white border-brand hover:bg-brand-strong"
-                    : "bg-brand-soft text-navy border-line hover:bg-slate-100"
-                }`}
+          <div className="max-w-3xl w-full">
+            <div className="relative" ref={specRef}>
+              <form
+                onSubmit={handleSearch}
+                className="flex flex-col sm:flex-row sm:items-center bg-white rounded-[14px] p-2 gap-2 shadow-[0_8px_24px_rgb(10_26_30/0.2)]"
               >
-                <MdOutlineLocalHospital className="text-base shrink-0" aria-hidden="true" />
-                {selectedSpecialty ? (
-                  <>
-                    <span className="max-w-[120px] truncate">
-                      {selectedSpecialty}
-                    </span>
+                <button
+                  type="button"
+                  onClick={() => setSpecOpen((o) => !o)}
+                  disabled={deptError}
+                  title={deptError ? "Couldn't load departments" : undefined}
+                  aria-expanded={specOpen}
+                  aria-haspopup="listbox"
+                  className={`min-h-[44px] flex items-center justify-between sm:justify-start gap-2.5 rounded-[10px] px-3.5 py-2.5 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                    selectedSpecialty
+                      ? "bg-brand text-white border-brand hover:bg-brand-strong"
+                      : "bg-[#eaf4f3] text-ink border-transparent hover:bg-[#dceeed]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <MdOutlineLocalHospital className="text-base shrink-0" aria-hidden="true" />
+                    {selectedSpecialty ? (
+                      <span className="max-w-[160px] truncate">{selectedSpecialty}</span>
+                    ) : (
+                      <span>{deptError ? "Departments unavailable" : "All specialties"}</span>
+                    )}
+                  </span>
+                  {selectedSpecialty ? (
                     <span
                       role="button"
                       tabIndex={0}
@@ -219,221 +218,163 @@ const Banner = () => {
                     >
                       <IoClose className="text-base" />
                     </span>
-                  </>
-                ) : (
-                  <>
-                    <span>{deptError ? "Couldn't load departments" : "Specialty"}</span>
+                  ) : (
                     <TbChevronDown
                       className={`text-base transition-transform duration-200 ${specOpen ? "rotate-180" : ""}`}
                       aria-hidden="true"
                     />
-                  </>
-                )}
-              </button>
-
-              <div className="hidden sm:block w-px h-7 bg-line shrink-0" aria-hidden="true" />
-
-              <input
-                type="text"
-                aria-label="Search by doctor name"
-                placeholder="Search by doctor name…"
-                maxLength={100}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="flex-1 bg-transparent outline-none text-sm text-ink placeholder:text-muted px-2 py-2 min-w-0"
-              />
-
-              {hasSearch && isPending && (
-                <span
-                  className="loading loading-spinner loading-sm text-brand shrink-0"
-                  role="status"
-                  aria-label="Searching"
-                />
-              )}
-
-              <button
-                type="submit"
-                className="app-action shrink-0 w-full sm:w-auto"
-              >
-                <FiSearch className="text-base" aria-hidden="true" />
-                Search
-              </button>
-            </form>
-
-            {specOpen && (
-              <div className="absolute top-[calc(100%+8px)] left-0 w-full sm:w-72 bg-white rounded-lg border border-line shadow-md z-50 overflow-hidden">
-                <div className="p-2.5 border-b border-line">
-                  <input
-                    type="text"
-                    aria-label="Filter specialties"
-                    placeholder="Filter specialties…"
-                    value={filterQuery}
-                    onChange={(e) => setFilterQuery(e.target.value)}
-                    autoFocus
-                    className="app-input min-h-[36px] py-1.5 text-sm"
-                  />
-                </div>
-                <ul role="listbox" className="max-h-56 overflow-y-auto py-1.5 px-1.5">
-                  {filtered.length === 0 && (
-                    <li className="text-center text-muted text-sm py-4">
-                      No specialty found
-                    </li>
                   )}
-                  {filtered.map((dept) => (
-                    <li
-                      key={dept.id}
-                      role="option"
-                      aria-selected={departmentId === dept.id}
-                      onClick={() => chooseSpecialty(dept)}
-                      className={`flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer text-sm font-medium transition-colors ${
-                        departmentId === dept.id
-                          ? "bg-brand-soft text-navy font-semibold"
-                          : "text-ink hover:bg-slate-50"
-                      }`}
-                    >
-                      <MdOutlineLocalHospital className="text-base shrink-0 text-muted" aria-hidden="true" />
-                      <span className="flex-1 truncate">{dept.name}</span>
-                      {departmentId === dept.id && (
-                        <BsCheckCircleFill className="text-brand text-sm shrink-0" aria-hidden="true" />
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {quickDepartments.map((dept) => {
-              const isActive = departmentId === dept.id;
-              return (
-                <button
-                  key={dept.id}
-                  type="button"
-                  onClick={() => handleQuickTag(dept)}
-                  aria-pressed={isActive}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer border transition-colors ${
-                    isActive
-                      ? "bg-brand border-brand text-white"
-                      : "bg-white/15 border-white/30 text-white hover:bg-white/25"
-                  }`}
-                >
-                  {dept.name}
                 </button>
-              );
-            })}
+
+                <div className="hidden sm:block w-px h-7 bg-line shrink-0" aria-hidden="true" />
+
+                <input
+                  type="text"
+                  aria-label="Search by doctor name"
+                  placeholder="Search by doctor name…"
+                  maxLength={100}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className="flex-1 min-h-[44px] bg-transparent outline-none text-[15px] text-ink placeholder:text-muted px-3 py-2 min-w-0"
+                />
+
+                {hasSearch && isPending && (
+                  <span
+                    className="loading loading-spinner loading-sm text-brand shrink-0 self-center"
+                    role="status"
+                    aria-label="Searching"
+                  />
+                )}
+
+                <button
+                  type="submit"
+                  className="app-action shrink-0 w-full sm:w-auto px-6"
+                >
+                  <FiSearch className="text-base" aria-hidden="true" />
+                  Search
+                </button>
+              </form>
+
+              {specOpen && (
+                <div className="absolute top-[calc(100%+8px)] left-0 w-full sm:w-80 bg-white rounded-[14px] border border-line shadow-[0_8px_24px_rgb(16_42_46/0.14)] z-50 overflow-hidden">
+                  <div className="p-2.5 border-b border-line">
+                    <input
+                      type="text"
+                      aria-label="Filter specialties"
+                      placeholder="Filter specialties…"
+                      value={filterQuery}
+                      onChange={(e) => setFilterQuery(e.target.value)}
+                      autoFocus
+                      className="app-input min-h-[40px] py-1.5 text-sm"
+                    />
+                  </div>
+                  <ul role="listbox" className="max-h-60 overflow-y-auto py-1.5 px-1.5 space-y-0.5">
+                    {filtered.length === 0 && (
+                      <li className="text-center text-muted text-sm py-4">
+                        No specialty found
+                      </li>
+                    )}
+                    {filtered.map((dept) => (
+                      <li
+                        key={dept.id}
+                        role="option"
+                        aria-selected={departmentId === dept.id}
+                        onClick={() => chooseSpecialty(dept)}
+                        className={`flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-[10px] cursor-pointer text-sm font-medium transition-colors ${
+                          departmentId === dept.id
+                            ? "bg-brand-soft text-brand-strong font-semibold"
+                            : "text-ink hover:bg-canvas"
+                        }`}
+                      >
+                        <MdOutlineLocalHospital className="text-base shrink-0 text-muted" aria-hidden="true" />
+                        <span className="flex-1 truncate">{dept.name}</span>
+                        {departmentId === dept.id && (
+                          <BsCheckCircleFill className="text-brand text-sm shrink-0" aria-hidden="true" />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* ── Filters ── */}
-      <div className="mt-6 app-surface p-4 flex flex-wrap items-end gap-x-5 gap-y-4">
-        <div className="app-field">
-          <span className="app-label">Available on</span>
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { label: "Today", value: today },
-              { label: "Tomorrow", value: tomorrow },
-            ].map((chip) => (
+      {/* Browse by specialty (shown before a search is active) */}
+      {!hasSearch && departments.length > 0 && (
+        <section className="mt-8 sm:mt-10 space-y-4" aria-labelledby="browse-specialty-heading">
+          <div>
+            <h2 id="browse-specialty-heading" className="app-section-title">
+              Browse by specialty
+            </h2>
+            <p className="text-[15px] text-muted mt-1">
+              Select a department to view verified specialists.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {departments.map((dept) => (
               <button
-                key={chip.label}
+                key={dept.id}
                 type="button"
-                onClick={() => updateParams({ availableOn: availableOn === chip.value ? "" : chip.value })}
-                aria-pressed={availableOn === chip.value}
-                className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer border transition-colors ${
-                  availableOn === chip.value
-                    ? "bg-brand border-brand text-white"
-                    : "bg-white border-line text-ink hover:bg-slate-50"
-                }`}
+                onClick={() => chooseSpecialty(dept)}
+                className="app-surface min-h-[68px] p-4 flex items-center justify-between gap-3 text-left transition-all hover:border-brand/50 hover:-translate-y-0.5 cursor-pointer"
               >
-                {chip.label}
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="app-icon-chip" aria-hidden="true">
+                    <MdOutlineLocalHospital className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="text-[15px] font-semibold text-ink truncate">
+                    {dept.name}
+                  </span>
+                </span>
+                <HiChevronRight className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
               </button>
             ))}
-            <input
-              type="date"
-              aria-label="Pick an available date"
-              min={today}
-              max={lastBookable}
-              value={availableOn}
-              onChange={(e) => {
-                const v = e.target.value;
-                updateParams({ availableOn: v >= today && v <= lastBookable ? v : "" });
-              }}
-              className="app-input min-h-[38px] py-1.5 text-xs w-auto"
-            />
-            {availableOn && (
-              <span className="text-xs text-muted">{formatDateLabel(availableOn)}</span>
-            )}
           </div>
-        </div>
+        </section>
+      )}
 
-        <div className="app-field w-full sm:w-32">
-          <label htmlFor="banner-max-fee" className="app-label">Max fee (৳)</label>
-          <input
-            id="banner-max-fee"
-            type="number"
-            min="0"
-            step="1"
-            inputMode="numeric"
-            placeholder="Any"
-            value={maxFee}
-            onChange={(e) => updateParams({ maxFee: cleanInt(e.target.value) })}
-            className="app-input min-h-[38px] py-1.5 text-sm"
-          />
-        </div>
-
-        <div className="app-field w-full sm:w-36">
-          <label htmlFor="banner-min-exp" className="app-label">Min experience (yrs)</label>
-          <input
-            id="banner-min-exp"
-            type="number"
-            min="0"
-            step="1"
-            inputMode="numeric"
-            placeholder="Any"
-            value={minExperience}
-            onChange={(e) => updateParams({ minExperience: cleanInt(e.target.value) })}
-            className="app-input min-h-[38px] py-1.5 text-sm"
-          />
-        </div>
-
-        <div className="app-field w-full sm:w-44">
-          <label htmlFor="banner-sort" className="app-label">Sort by</label>
-          <select
-            id="banner-sort"
-            value={sort}
-            onChange={(e) => updateParams({ sort: e.target.value })}
-            className="app-input min-h-[38px] py-1.5 text-sm"
-          >
-            {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* ── Search Results ── */}
+      {/* Search Results */}
       {hasSearch && (
-        <div className="mt-8">
-          {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h2 className="app-section-title">
+        <section className="mt-8 sm:mt-10" aria-label="Search results">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+            <h2 className="app-section-title tabular-nums">
               {isPending || isPlaceholderData
                 ? "Searching…"
                 : `${total} doctor${total !== 1 ? "s" : ""} found`}
             </h2>
-            <button
-              type="button"
-              onClick={clearAll}
-              className="app-action app-action-secondary app-action-sm"
-            >
-              <IoClose aria-hidden="true" /> Clear results
-            </button>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <label htmlFor="banner-sort" className="text-sm font-medium text-muted whitespace-nowrap">
+                  Sort by:
+                </label>
+                <select
+                  id="banner-sort"
+                  value={sort}
+                  onChange={(e) => updateParams({ sort: e.target.value })}
+                  className="app-select w-auto min-w-[200px] text-sm font-medium"
+                >
+                  {SORT_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={clearAll}
+                className="app-action app-action-secondary app-action-sm"
+              >
+                <IoClose aria-hidden="true" /> Clear results
+              </button>
+            </div>
           </div>
 
-          {/* Error */}
           {isError && (
             <div className="app-notice app-notice-danger flex flex-wrap items-center justify-between gap-3" role="alert">
               <span>{apiErrorMessage(error)}</span>
@@ -448,43 +389,35 @@ const Banner = () => {
             </div>
           )}
 
-          {/* Skeleton loaders — match DoctorCard shape */}
           {isPending && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[1, 2, 3, 4, 5, 6].map((i) => (
-                <div
-                  key={i}
-                  className="app-surface overflow-hidden animate-pulse"
-                >
-                  <div className="p-5 space-y-4">
-                    <div className="flex gap-4">
-                      <div className="w-[68px] h-[76px] rounded-md bg-slate-200 shrink-0" />
-                      <div className="flex-1 space-y-2 pt-1">
-                        <div className="h-4 bg-slate-200 rounded w-3/4" />
-                        <div className="h-4 bg-slate-100 rounded w-2/4" />
-                        <div className="h-3 bg-slate-100 rounded w-1/3" />
-                      </div>
+                <div key={i} className="app-surface p-5 sm:p-6 space-y-5">
+                  <div className="flex gap-4">
+                    <div className="w-[68px] h-[68px] rounded-[12px] bg-[#e9efed] shrink-0" />
+                    <div className="flex-1 space-y-2 pt-1">
+                      <div className="h-4 bg-[#e9efed] rounded w-3/4" />
+                      <div className="h-3.5 bg-[#e9efed] rounded w-1/2" />
+                      <div className="h-3 bg-[#e9efed] rounded w-2/3" />
                     </div>
-                    <div className="space-y-2">
-                      <div className="h-3 bg-slate-100 rounded w-2/3" />
-                      <div className="h-3 bg-slate-100 rounded w-1/2" />
-                    </div>
-                    <div className="h-px bg-line" />
-                    <div className="flex gap-2">
-                      <div className="flex-1 h-9 bg-slate-100 rounded-md" />
-                      <div className="flex-1 h-9 bg-slate-200 rounded-md" />
-                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="h-14 rounded-[12px] bg-[#e9efed]" />
+                    <div className="h-14 rounded-[12px] bg-[#e9efed]" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-line">
+                    <div className="h-11 bg-[#e9efed] rounded-[10px]" />
+                    <div className="h-11 bg-[#e9efed] rounded-[10px]" />
                   </div>
                 </div>
               ))}
             </div>
           )}
 
-          {/* No results */}
           {!isPending && !isError && results.length === 0 && (
             <EmptyState
               title="No doctors found"
-              description="Try a different name, department or filter"
+              description="Try a different name or specialty"
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
                   {total > 0 && page > 1 && (
@@ -508,19 +441,17 @@ const Banner = () => {
             />
           )}
 
-          {/* Doctor Cards Grid : mapped from results */}
           {!isPending && !isError && results.length > 0 && (
             <div
-              className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 transition-opacity ${isPlaceholderData ? "opacity-50 pointer-events-none" : ""}`}
+              className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 transition-opacity ${isPlaceholderData ? "opacity-50 pointer-events-none" : ""}`}
               aria-busy={isPlaceholderData}
             >
               {results.map((doctor) => (
-                <DoctorCard key={doctor.id} doctor={doctor} date={availableOn} />
+                <DoctorCard key={doctor.id} doctor={doctor} />
               ))}
             </div>
           )}
 
-          {/* Pagination */}
           {!isError && total > pageSize && (
             <div className="flex items-center justify-center gap-3 mt-8">
               <button
@@ -531,7 +462,7 @@ const Banner = () => {
               >
                 Previous
               </button>
-              <span className="text-sm text-muted">
+              <span className="text-sm font-medium text-muted tabular-nums">
                 Page {page} of {totalPages}
               </span>
               <button
@@ -544,7 +475,7 @@ const Banner = () => {
               </button>
             </div>
           )}
-        </div>
+        </section>
       )}
     </div>
   );

@@ -31,7 +31,7 @@ export type DoctorCardDto = {
   reportReviewFee: number | null;
 };
 
-const SORTS = ["name_asc", "fee_asc", "experience_desc"] as const;
+const SORTS = ["name_asc", "fee_asc", "fee_desc", "experience_desc"] as const;
 const intMin0 = z.coerce.number().int().min(0);
 
 export function searchQuerySchema(window: string[]) {
@@ -54,11 +54,12 @@ export type SearchQuery = z.infer<ReturnType<typeof searchQuerySchema>>;
 
 
 
-export const approvedDoctor = eq(doctors.status, "approved");
+export const approvedDoctor = and(eq(doctors.status, "approved"), eq(users.isActive, true));
 
 function orderBy(sort: SearchQuery["sort"]) {
   const tail = [asc(users.name), asc(doctors.id)];
   if (sort === "fee_asc") return [sql`${doctors.consultationFee} asc nulls last`, ...tail];
+  if (sort === "fee_desc") return [sql`${doctors.consultationFee} desc nulls last`, ...tail];
   if (sort === "experience_desc") return [sql`${doctors.experienceYears} desc nulls last`, ...tail];
   return tail;
 }

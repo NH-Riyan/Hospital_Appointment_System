@@ -31,6 +31,7 @@ describe("patient profile", () => {
       emergencyContactPhone: null,
       medicalHistory: null,
       allergies: null,
+      address: null,
     });
   });
 
@@ -41,6 +42,16 @@ describe("patient profile", () => {
     expect(res.body).toMatchObject({ bloodGroup: "O+", allergies: "Penicillin" });
     const again = await request(app).get("/api/patients/me").set(h);
     expect(again.body).toMatchObject({ bloodGroup: "O+", allergies: "Penicillin" });
+  });
+
+  it("PUT fullName updates users.name in the same transaction so GET /me shows the new name", async () => {
+    const { h } = await setup();
+    const res = await request(app).put("/api/patients/me").set(h).send({ fullName: "  Ayesha Rahman  " });
+    expect(res.status).toBe(200);
+    expect(res.body.fullName).toBe("Ayesha Rahman");
+    const me = await request(app).get("/api/me").set(h);
+    expect(me.status).toBe(200);
+    expect(me.body.name).toBe("Ayesha Rahman");
   });
 
   it("PUT updates every field and clears nullable ones", async () => {
@@ -55,6 +66,7 @@ describe("patient profile", () => {
       emergencyContactPhone: "01800000000",
       medicalHistory: "Asthma",
       allergies: "Dust",
+      address: "House 12, Road 5, Dhanmondi, Dhaka",
     };
     const res = await request(app).put("/api/patients/me").set(h).send(full);
     expect(res.status).toBe(200);
@@ -113,6 +125,7 @@ describe("patient profile", () => {
       { emergencyContactName: "x".repeat(121) },
       { medicalHistory: "x".repeat(2001) },
       { allergies: "x".repeat(2001) },
+      { address: "x".repeat(301) },
     ];
     for (const body of bad) {
       expect((await request(app).put("/api/patients/me").set(h).send(body)).status).toBe(400);

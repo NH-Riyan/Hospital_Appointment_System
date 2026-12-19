@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from "express";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { departments, doctorDocuments, doctors, users } from "../../db/schema";
@@ -13,6 +13,7 @@ const DOC_URL_TTL_SECONDS = 300;
 
 const listQuery = z.object({ status: z.enum(STATUSES).optional() });
 const rejectSchema = z.object({ reason: z.string().trim().min(5).max(500) }).strict();
+const rejectChangesSchema = z.object({ note: z.string().trim().min(1).max(500) }).strict();
 
 type Status = (typeof STATUSES)[number];
 
@@ -74,6 +75,70 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
     res.json(rows.map((r) => ({ ...r, submittedAt: r.submittedAt?.toISOString() ?? null })));
   });
 
+  router.get("/admin/doctors/change-requests", ...guard, async (_req, res) => {
+    const rows = await db
+      .select({
+        id: doctors.id,
+        name: users.name,
+        photoUrl: users.photoUrl,
+        departmentId: doctors.departmentId,
+        specialty: doctors.specialty,
+        degrees: doctors.degrees,
+        bmdcRegNo: doctors.bmdcRegNo,
+        experienceYears: doctors.experienceYears,
+        consultationFee: doctors.consultationFee,
+        reportReviewFee: doctors.reportReviewFee,
+        bio: doctors.bio,
+        pendingChanges: doctors.pendingChanges,
+        pendingChangesAt: doctors.pendingChangesAt,
+      })
+      .from(doctors)
+      .innerJoin(users, eq(users.id, doctors.userId))
+      .where(and(eq(doctors.status, "approved"), isNotNull(doctors.pendingChanges)))
+      .orderBy(asc(doctors.pendingChangesAt), asc(users.name));
+
+    const deptIds = new Set<string>();
+    for (const r of rows) {
+      if (r.pendingChanges?.departmentId) {
+        if (r.departmentId) deptIds.add(r.departmentId);
+        deptIds.add(r.pendingChanges.departmentId);
+      }
+    }
+    const deptMap = new Map<string, string>();
+    if (deptIds.size > 0) {
+      const depts = await db
+        .select({ id: departments.id, name: departments.name })
+        .from(departments)
+        .where(inArray(departments.id, [...deptIds]));
+      for (const d of depts) deptMap.set(d.id, d.name);
+    }
+
+    res.json(
+      rows.map((r) => {
+        const pc = r.pendingChanges ?? {};
+        const current: Record<string, unknown> = {};
+        const pending: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(pc)) {
+          if (v === undefined) continue;
+          current[k] = (r as Record<string, unknown>)[k] ?? null;
+          pending[k] = v;
+        }
+        if (pc.departmentId !== undefined) {
+          current.departmentName = r.departmentId ? (deptMap.get(r.departmentId) ?? null) : null;
+          pending.departmentName = deptMap.get(pc.departmentId) ?? null;
+        }
+        return {
+          id: r.id,
+          name: r.name,
+          photoUrl: r.photoUrl,
+          pendingChangesAt: r.pendingChangesAt?.toISOString() ?? null,
+          current,
+          pending,
+        };
+      }),
+    );
+  });
+
   router.get("/admin/doctors/:id", ...guard, async (req, res) => {
     res.json(await detail(idParam(req.params.id)));
   });
@@ -92,7 +157,16 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
   });
 
   router.post("/admin/doctors/:id/approve", ...guard, async (req, res) => {
-    res.json(await transition(idParam(req.params.id), "pending", { status: "approved", approvedAt: deps.now(), rejectionReason: null }));
+    const id = idParam(req.params.id);
+    const profile = await loadDoctorProfile(db, id);
+    if (!profile) throw notFound();
+    if (profile.status !== "pending") {
+      throw new HttpError(409, "invalid_transition", "Doctor is not pending");
+    }
+    if (profile.missing.length > 0) {
+      throw new HttpError(422, "incomplete_profile", "Profile is incomplete", profile.missing);
+    }
+    res.json(await transition(id, "pending", { status: "approved", approvedAt: deps.now(), rejectionReason: null }));
   });
 
   router.post("/admin/doctors/:id/reject", ...guard, async (req, res) => {
@@ -107,6 +181,61 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
 
   router.post("/admin/doctors/:id/reinstate", ...guard, async (req, res) => {
     res.json(await transition(idParam(req.params.id), "suspended", { status: "approved" }));
+  });
+
+  router.post("/admin/doctors/:id/changes/approve", ...guard, async (req, res) => {
+    const id = idParam(req.params.id);
+    const [doc] = await db.select().from(doctors).where(eq(doctors.id, id));
+    if (!doc) throw notFound();
+    const pc = doc.pendingChanges;
+    if (!pc || Object.keys(pc).length === 0) {
+      throw new HttpError(409, "no_pending_changes", "Doctor has no pending profile changes");
+    }
+
+    const apply: Partial<typeof doctors.$inferInsert> = {};
+    if (pc.departmentId !== undefined) apply.departmentId = pc.departmentId;
+    if (pc.specialty !== undefined) apply.specialty = pc.specialty;
+    if (pc.degrees !== undefined) apply.degrees = pc.degrees;
+    if (pc.bmdcRegNo !== undefined) apply.bmdcRegNo = pc.bmdcRegNo;
+    if (pc.experienceYears !== undefined) apply.experienceYears = pc.experienceYears;
+    if (pc.consultationFee !== undefined) apply.consultationFee = pc.consultationFee;
+    if (pc.reportReviewFee !== undefined) apply.reportReviewFee = pc.reportReviewFee;
+    if (pc.bio !== undefined) apply.bio = pc.bio;
+
+    const updated = await db
+      .update(doctors)
+      .set({
+        ...apply,
+        pendingChanges: null,
+        pendingChangesAt: null,
+        changesReviewNote: null,
+      })
+      .where(and(eq(doctors.id, id), isNotNull(doctors.pendingChanges)))
+      .returning({ id: doctors.id });
+    if (updated.length === 0) {
+      throw new HttpError(409, "no_pending_changes", "Doctor has no pending profile changes");
+    }
+    res.json(await detail(id));
+  });
+
+  router.post("/admin/doctors/:id/changes/reject", ...guard, async (req, res) => {
+    const id = idParam(req.params.id);
+    const { note } = parse(rejectChangesSchema, req.body);
+    const updated = await db
+      .update(doctors)
+      .set({
+        pendingChanges: null,
+        pendingChangesAt: null,
+        changesReviewNote: note,
+      })
+      .where(and(eq(doctors.id, id), isNotNull(doctors.pendingChanges)))
+      .returning({ id: doctors.id });
+    if (updated.length === 0) {
+      const [exists] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.id, id));
+      if (!exists) throw notFound();
+      throw new HttpError(409, "no_pending_changes", "Doctor has no pending profile changes");
+    }
+    res.json(await detail(id));
   });
 
   return router;

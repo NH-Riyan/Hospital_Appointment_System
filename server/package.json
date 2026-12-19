@@ -12,7 +12,8 @@
     "db:migrate": "drizzle-kit migrate",
     "make-admin": "tsx scripts/make-admin.ts",
     "seed:departments": "tsx scripts/seed-departments.ts",
-    "migrate:mongo": "tsx scripts/migrate-from-mongo.ts"
+    "seed:doctors": "tsx scripts/seed-doctors.ts",
+    "e2e:smoke": "tsx scripts/e2e-smoke.ts"
   },
   "keywords": [],
   "author": "",
@@ -38,7 +39,6 @@
     "@types/supertest": "^7.2.1",
     "drizzle-kit": "^0.31.11",
     "embedded-postgres": "17.12.0-beta.19",
-    "mongodb": "^7.10.1",
     "rollup": "npm:@rollup/wasm-node@^4.71.1",
     "supertest": "^7.3.2",
     "tsx": "^4.23.16",

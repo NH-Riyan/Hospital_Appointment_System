@@ -155,7 +155,7 @@ const DocAppointments = () => {
             <div className="app-stat">
               <dt>Completed</dt>
               <dd>
-                {stats.completed} / {stats.total}
+                {stats.completed} / {Math.max(0, (stats.total ?? 0) - (stats.cancelled ?? 0))}
               </dd>
             </div>
           </dl>

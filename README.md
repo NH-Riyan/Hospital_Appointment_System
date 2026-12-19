@@ -36,6 +36,7 @@ Then prepare the database:
 ```bash
 npm run db:migrate --prefix server
 npm run seed:departments --prefix server
+npm run seed:doctors --prefix server
 ```
 
 Promote your own account to admin after signing up once in the app:
@@ -54,21 +55,13 @@ npm run make-admin --prefix server -- you@example.com
 | `npm run build` | Builds the server and the client |
 | `npm start` | Starts the built server |
 
-## Migrating data from the old MongoDB app
-
-```bash
-npm run migrate:mongo --prefix server -- --dry-run
-```
-
-Needs the legacy Atlas credentials (`DB_User`, `DB_Pass`) and `DATABASE_URL` in `server/.env`. `--dry-run` reports what would be imported without writing. `--force` allows importing into a database that already has users.
-
 ## API overview
 
 All routes are under `/api`. Every route needs a Firebase ID token in `Authorization: Bearer <token>`, except health, departments, doctor browsing, the lab test catalog and reading site reviews. Errors look like `{ "error": { "code", "message", "details"? } }`.
 
 - Health: `GET /health`
-- Auth and users: `POST /auth/register`, `GET /me`
-- Patients: `GET|PUT /patients/me`
+- Auth and users: `POST /auth/register`, `GET /me`, `PATCH /me` (profile photo URL, https only)
+- Patients: `GET|PUT /patients/me` (includes `address`)
 - Departments: `GET /departments`, admin `POST /admin/departments`, `PATCH /admin/departments/:id`
 - Doctors (public): `GET /doctors`, `GET /doctors/:id`
 - Doctor self-service: `GET|PUT /doctor/me/profile`, `PUT /doctor/me/schedules`, `POST /doctor/me/documents`, `DELETE /doctor/me/documents/:id`, `POST /doctor/me/submit`

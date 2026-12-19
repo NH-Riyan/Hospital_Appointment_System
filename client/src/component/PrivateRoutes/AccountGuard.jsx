@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useContext } from "react";
+import { Navigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
 import useMe from "../Hooks/useMe";
 import FinishRegistration from "../../pages/Register/FinishRegistration";
@@ -27,11 +28,12 @@ export const Spinner = () => (
 // Returns null when the account is ready (render the real content).
 export const useAccountGate = () => {
   const { user, loading, logOut } = useContext(AuthContext);
-  const { isLoading, isError, notRegistered, disabled, refetch } = useMe();
+  const { isLoading, isError, notRegistered, disabled, emailNotVerified, refetch } = useMe();
 
   if (!user) return null;
   if (loading || isLoading) return <Spinner />;
   if (isError) return <RetryView onRetry={refetch} />;
+  if (emailNotVerified) return <Navigate to="/auth/verify-email" replace />;
   if (disabled) {
     return (
       <div className="min-h-screen bg-canvas flex items-center justify-center p-4">

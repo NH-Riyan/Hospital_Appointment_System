@@ -1,76 +1,136 @@
 import React, { useContext, useState } from "react";
+import { REQUIRE_EMAIL_VERIFICATION } from "../../utils/authFlags";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
-import { FaHospital } from "react-icons/fa";
 import { HiOutlineEye, HiEyeSlash } from "react-icons/hi2";
+import Logo from "../../component/Brand/Logo";
+
+const loginErrorMessage = (error) => {
+  switch (error?.code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "Invalid email or password.";
+    case "auth/too-many-requests":
+      return "Too many failed sign-in attempts. Please wait a moment and try again.";
+    case "auth/network-request-failed":
+      return "Network error. Check your connection and try again.";
+    default:
+      return "Could not sign in. Please try again.";
+  }
+};
+
+const resetErrorMessage = (error) => {
+  switch (error?.code) {
+    case "auth/invalid-email":
+      return "Please enter a valid email address.";
+    case "auth/too-many-requests":
+      return "Too many requests. Please wait a moment and try again.";
+    case "auth/network-request-failed":
+      return "Network error. Check your connection and try again.";
+    default:
+      return "Could not send password reset email. Please try again.";
+  }
+};
 
 const Login = () => {
   const {
     register,
     handleSubmit,
+    getValues,
     formState: { errors },
-    setError, // ✅ Added setError to manually trigger validation errors
-    clearErrors, // ✅ Added to clear errors when user starts typing again
+    clearErrors,
   } = useForm();
-  const { signIn } = useContext(AuthContext);
+  const { signIn, resetPassword } = useContext(AuthContext);
   const navigate = useNavigate();
   const location = useLocation();
   const [loading, setLoading] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [authError, setAuthError] = useState(""); // ✅ State for general auth errors
+  const [authError, setAuthError] = useState("");
+  const [resetNotice, setResetNotice] = useState(null);
+
+  const passwordField = register("password", { required: "Password is required" });
 
   const onSubmit = async (data) => {
     const { email, password } = data;
     setLoading(true);
-    setAuthError(""); // Clear previous errors
-    clearErrors("password"); // Clear field-specific errors
+    setAuthError("");
+    setResetNotice(null);
+    clearErrors("password");
 
     try {
-      await signIn(email, password);
-      
-      // Small delay for UX smoothness
-      setTimeout(() => {
-        navigate(location.state ? location.state : "/");
-      }, 1000);
+      const result = await signIn(email, password);
+      const safeRedirect =
+        typeof location.state === "string" &&
+        location.state.startsWith("/") &&
+        !location.state.startsWith("//")
+          ? location.state
+          : "/";
+      const destination = REQUIRE_EMAIL_VERIFICATION && !result?.user?.emailVerified
+        ? "/auth/verify-email"
+        : safeRedirect;
+
+      navigate(destination);
     } catch (error) {
-      console.error("Login error:", error.message);
       setLoading(false);
-      
-      // ✅ Set specific error for password field if it's a credential issue
-      if (error.code === 'auth/wrong-password' || error.code === 'auth/user-not-found') {
-        setError("password", {
-          type: "manual",
-          message: "Invalid email or password."
-        });
-      } else {
-        setAuthError(error.message);
-      }
+      setAuthError(loginErrorMessage(error));
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (loading || resetting) return;
+    setAuthError("");
+    setResetNotice(null);
+
+    const email = (getValues("email") || "").trim();
+    if (!email) {
+      setResetNotice({
+        tone: "danger",
+        text: "Please enter your email address first.",
+      });
+      return;
+    }
+
+    setResetting(true);
+    try {
+      await resetPassword(email);
+      setResetNotice({
+        tone: "success",
+        text: "Password reset email sent. Check your inbox.",
+      });
+    } catch (error) {
+      setResetNotice({
+        tone: "danger",
+        text: resetErrorMessage(error),
+      });
+    } finally {
+      setResetting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-canvas flex items-center justify-center p-4 py-8">
-      <div className="w-full max-w-md app-surface p-6 sm:p-8">
-        <div className="flex items-center gap-2.5 text-navy font-bold text-lg mb-6">
-          <span className="w-9 h-9 rounded-md bg-navy text-white grid place-items-center shrink-0">
-            <FaHospital aria-hidden="true" />
-          </span>
-          <span>MediCare</span>
+    <div className="min-h-screen bg-canvas flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[460px] app-surface p-6 sm:p-8">
+        <div className="mb-7">
+          <Link to="/" className="inline-flex items-center rounded-[10px]">
+            <Logo size={32} />
+          </Link>
         </div>
 
         <div className="mb-6">
-          <h1 className="app-heading">Sign In</h1>
-          <p className="text-sm text-muted mt-1">
-            Please enter your details to access your account.
+          <h1 className="app-heading">Sign in</h1>
+          <p className="text-[15px] text-muted mt-1.5">
+            Enter your email and password to access your account.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           {/* Email Field */}
           <div className="app-field">
             <label htmlFor="login-email" className="app-label">
-              Email Address
+              Email address
             </label>
             <input
               id="login-email"
@@ -95,10 +155,11 @@ const Login = () => {
                 id="login-password"
                 type={showPassword ? "text" : "password"}
                 aria-invalid={Boolean(errors.password || authError)}
-                className="app-input pr-10"
+                className="app-input pr-12"
                 placeholder="••••••••"
-                {...register("password", { required: "Password is required" })}
+                {...passwordField}
                 onChange={(e) => {
+                  passwordField.onChange(e);
                   if (errors.password) clearErrors("password");
                   if (authError) setAuthError("");
                 }}
@@ -107,38 +168,55 @@ const Login = () => {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-[8px] text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer"
               >
                 {showPassword ? <HiEyeSlash size={18} /> : <HiOutlineEye size={18} />}
               </button>
             </div>
 
-            {(errors.password || authError) && (
+            {errors.password && (
               <p className="app-error-text" role="alert">
-                Please check your credentials and try again.
+                {errors.password.message}
               </p>
             )}
           </div>
 
-          {/* Remember & Forgot */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm pt-1">
-            <label className="flex items-center gap-2 cursor-pointer text-ink">
-              <input
-                type="checkbox"
-                className="w-4 h-4 rounded border-line accent-brand"
-              />
-              <span>Remember me</span>
-            </label>
-            <a href="#" className="app-link text-sm">
-              Forgot password?
-            </a>
+          {/* Forgot Password */}
+          <div className="flex justify-end text-sm pt-0.5">
+            <button
+              type="button"
+              onClick={handleForgotPassword}
+              disabled={loading || resetting}
+              className="app-link inline-flex items-center min-h-[44px] text-sm cursor-pointer bg-transparent border-0 px-1"
+            >
+              {resetting ? "Sending reset email…" : "Forgot password?"}
+            </button>
           </div>
+
+          {authError && (
+            <div className="app-notice app-notice-danger" role="alert">
+              {authError}
+            </div>
+          )}
+
+          {resetNotice && (
+            <div
+              className={`app-notice ${
+                resetNotice.tone === "success"
+                  ? "app-notice-success"
+                  : "app-notice-danger"
+              }`}
+              role={resetNotice.tone === "success" ? "status" : "alert"}
+            >
+              {resetNotice.text}
+            </div>
+          )}
 
           {/* Login Button */}
           <button
             type="submit"
-            disabled={loading}
-            className="app-action w-full mt-2"
+            disabled={loading || resetting}
+            className="app-action w-full"
           >
             {loading ? (
               <>
@@ -146,7 +224,7 @@ const Login = () => {
                 <span>Signing in…</span>
               </>
             ) : (
-              "Sign In to Account"
+              "Sign in"
             )}
           </button>
         </form>
