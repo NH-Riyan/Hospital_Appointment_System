@@ -299,6 +299,8 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "prescription_added",
   "lab_report_ready",
   "lab_order_cancelled",
+  "visit_reminder",
+  "follow_up_due",
 ]);
 
 /** In-app messages to a user about something that happened to their bookings or orders. */
@@ -315,21 +317,32 @@ export const notifications = pgTable(
     /** Client path to open, e.g. /appointment-details/<id> */
     link: text("link"),
     readAt: timestamp("read_at", { withTimezone: true }),
+    /** Set on reminders so each one is sent once, e.g. "visit:<appointment id>". */
+    refKey: text("ref_key"),
     createdAt: createdAt(),
   },
-  (t) => [index("notifications_user_created_idx").on(t.userId, t.createdAt)],
+  (t) => [
+    index("notifications_user_created_idx").on(t.userId, t.createdAt),
+    uniqueIndex("notifications_user_ref_key_unique").on(t.userId, t.refKey).where(sql`${t.refKey} IS NOT NULL`),
+  ],
 );
 
-export const labOrders = pgTable("lab_orders", {
-  id: id(),
-  patientId: uuid("patient_id")
-    .notNull()
-    .references(() => patients.id),
-  tests: jsonb("tests").$type<{ name: string; price: number }[]>().notNull(),
-  status: labStatusEnum("status").notNull().default("pending"),
-  completedAt: timestamp("completed_at", { withTimezone: true }),
-  createdAt: createdAt(),
-});
+export const labOrders = pgTable(
+  "lab_orders",
+  {
+    id: id(),
+    patientId: uuid("patient_id")
+      .notNull()
+      .references(() => patients.id),
+    // The visit whose prescription the tests were ordered from, if any.
+    appointmentId: uuid("appointment_id").references(() => appointments.id, { onDelete: "set null" }),
+    tests: jsonb("tests").$type<{ name: string; price: number }[]>().notNull(),
+    status: labStatusEnum("status").notNull().default("pending"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("lab_orders_appointment_idx").on(t.appointmentId)],
+);
 
 export const medicalRecords = pgTable("medical_records", {
   id: id(),

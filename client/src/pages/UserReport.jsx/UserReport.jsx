@@ -227,6 +227,14 @@ const UserReport = () => {
                             {new Date(order.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ID {order.id.slice(0, 8)}
                           </p>
                         </button>
+                        {order.appointmentId && (
+                          <Link
+                            to={`/appointment-details/${order.appointmentId}`}
+                            className="block mt-1 text-sm font-semibold text-brand-strong hover:text-brand"
+                          >
+                            From your visit
+                          </Link>
+                        )}
                       </td>
                       <td className="align-top">
                         <ul className="space-y-1.5 text-[15px] text-ink">
@@ -261,18 +269,28 @@ const UserReport = () => {
                   className="p-5 space-y-3.5 cursor-pointer"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedOrder(order)}
-                      className="text-left cursor-pointer"
-                    >
-                      <p className="text-[15px] font-semibold text-ink hover:text-brand transition-colors">
-                        {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
-                      </p>
-                      <p className="text-[13px] text-muted mt-0.5 tabular-nums">
-                        {new Date(order.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ID {order.id.slice(0, 8)}
-                      </p>
-                    </button>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrder(order)}
+                        className="text-left cursor-pointer"
+                      >
+                        <p className="text-[15px] font-semibold text-ink hover:text-brand transition-colors">
+                          {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
+                        </p>
+                        <p className="text-[13px] text-muted mt-0.5 tabular-nums">
+                          {new Date(order.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ID {order.id.slice(0, 8)}
+                        </p>
+                      </button>
+                      {order.appointmentId && (
+                        <Link
+                          to={`/appointment-details/${order.appointmentId}`}
+                          className="block mt-1 text-sm font-semibold text-brand-strong hover:text-brand"
+                        >
+                          From your visit
+                        </Link>
+                      )}
+                    </div>
                     <StatusBadge tone={TONE[order.status]}>{STATUS_LABEL[order.status] || order.status}</StatusBadge>
                   </div>
 

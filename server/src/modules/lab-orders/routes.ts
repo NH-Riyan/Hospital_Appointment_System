@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { labOrders, medicalRecords, patients } from "../../db/schema";
+import { appointments, labOrders, medicalRecords, patients, prescriptions } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { parse } from "../../lib/validate";
@@ -14,14 +14,19 @@ const MAX_TESTS = 10;
 const createSchema = z.object({
   testCodes: z.array(z.string().min(1).max(64)).min(1).max(MAX_TESTS),
   patientId: z.string().uuid().optional(),
+  // Ordering the tests from a visit's prescription: links the order to that visit.
+  appointmentId: z.string().uuid().optional(),
 });
 
 type OrderRow = typeof labOrders.$inferSelect;
 
-export function orderDto(o: Pick<OrderRow, "id" | "patientId" | "tests" | "status" | "createdAt">) {
+export function orderDto(
+  o: Pick<OrderRow, "id" | "patientId" | "tests" | "status" | "createdAt"> & Partial<Pick<OrderRow, "appointmentId">>,
+) {
   return {
     id: o.id,
     patientId: o.patientId,
+    appointmentId: o.appointmentId ?? null,
     tests: o.tests,
     total: o.tests.reduce((sum, t) => sum + t.price, 0),
     status: o.status,
@@ -51,6 +56,20 @@ export function labOrdersRouter(deps: AppDeps): Router {
     });
 
     let patientId = body.patientId;
+    if (body.appointmentId !== undefined) {
+      const [visit] = await db
+        .select({ patientId: appointments.patientId, status: appointments.status, hasRx: prescriptions.appointmentId })
+        .from(appointments)
+        .innerJoin(patients, eq(patients.id, appointments.patientId))
+        .leftJoin(prescriptions, eq(prescriptions.appointmentId, appointments.id))
+        .where(and(eq(appointments.id, body.appointmentId), eq(patients.accountUserId, user.id)));
+      if (!visit) throw new HttpError(404, "not_found", "Appointment not found");
+      if (!visit.hasRx) throw new HttpError(409, "no_prescription", "This visit has no prescription to order tests from");
+      if (patientId !== undefined && patientId !== visit.patientId) {
+        throw new HttpError(400, "patient_mismatch", "The tests are for the patient of that visit");
+      }
+      patientId = visit.patientId;
+    }
     if (patientId === undefined) {
       const [self] = await db
         .select({ id: patients.id })
@@ -66,7 +85,22 @@ export function labOrdersRouter(deps: AppDeps): Router {
       if (!owned) throw new HttpError(403, "forbidden", "That patient profile is not yours");
     }
 
-    const [row] = await db.insert(labOrders).values({ patientId, tests }).returning();
+    const appointmentId = body.appointmentId ?? null;
+    const row = await db.transaction(async (tx) => {
+      if (appointmentId) {
+        // One live order per visit: lock the visit so two quick clicks can't both order.
+        await tx.execute(sql`select 1 from ${appointments} where ${appointments.id} = ${appointmentId} for update`);
+        const [live] = await tx
+          .select({ id: labOrders.id })
+          .from(labOrders)
+          .where(and(eq(labOrders.appointmentId, appointmentId), ne(labOrders.status, "cancelled")));
+        if (live) {
+          throw new HttpError(409, "already_ordered", "Tests from this visit are already ordered", { orderId: live.id });
+        }
+      }
+      const [inserted] = await tx.insert(labOrders).values({ patientId, appointmentId, tests }).returning();
+      return inserted;
+    });
     res.status(201).json(orderDto(row));
   });
 

@@ -5,6 +5,7 @@ import useMe from "../Hooks/useMe";
 import {
   FaBars,
   FaCalendarCheck,
+  FaChartBar,
   FaChevronDown,
   FaClipboardList,
   FaFileMedical,
@@ -54,6 +55,7 @@ const Navbar = () => {
             ? [
                 ["/", "Today", FaHospital],
                 ["/appointments", "Appointments", FaCalendarCheck],
+                ["/practice", "My practice", FaChartBar],
               ]
             : [
                 ["/", "Home", FaHospital],

@@ -5,6 +5,7 @@ import { authenticate } from "../../auth/middleware";
 import { notifications } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
+import { ensureReminders } from "./reminders";
 
 /** How many of the newest notifications the bell shows. */
 export const NOTIFICATIONS_SHOWN = 30;
@@ -15,6 +16,14 @@ export function notificationsRouter(deps: AppDeps): Router {
 
   router.get("/notifications", authenticate(deps), async (req, res) => {
     const userId = req.user!.id;
+    if (req.user!.role === "patient") {
+      // Reminders are a convenience: a failure here must not hide the user's other notifications.
+      try {
+        await ensureReminders(db, userId, deps.now());
+      } catch (err) {
+        console.warn(`reminders: ${err instanceof Error ? err.message : "failed"}`);
+      }
+    }
     const rows = await db
       .select()
       .from(notifications)

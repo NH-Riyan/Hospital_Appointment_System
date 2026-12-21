@@ -19,6 +19,7 @@ import { siteReviewsRouter } from "./modules/site-reviews/routes";
 import { notificationsRouter } from "./modules/notifications/routes";
 import { errorHandler, notFoundHandler } from "./lib/errors";
 import type { JsonChat } from "./lib/ai";
+import { doctorStatsRouter } from "./modules/doctor-self/stats";
 
 export type RateLimits = {
   api?: number;
@@ -81,6 +82,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(departmentsRouter(deps));
   api.use(doctorsRouter(deps));
   api.use(doctorSelfRouter(deps));
+  api.use(doctorStatsRouter(deps));
   api.use(adminRouter(deps));
   api.use(recordsRouter(deps));
   api.use(appointmentsRouter(deps));

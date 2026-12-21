@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { HiOutlineClipboardDocumentList } from "react-icons/hi2";
 import PrescriptionEditor from "./PrescriptionEditor";
 import PrescriptionView from "./PrescriptionView";
+import OrderPrescribedTests from "./OrderPrescribedTests";
 import usePreviousVisits from "./usePreviousVisits";
 import { dhakaToday } from "../../utils/dhakaDate";
 import { formatTimestamp12 } from "../../utils/appointmentDisplay";
@@ -66,18 +67,24 @@ const PrescriptionSection = ({ appointment, role }) => {
     }
   } else if (prescription) {
     const followUp = prescription.followUpDate;
-    const canBookFollowUp = role === "patient" && followUp && followUp >= dhakaToday() && appointment.doctor?.id;
+    const isPatient = role === "patient";
+    const canBookFollowUp = isPatient && followUp && followUp >= dhakaToday() && appointment.doctor?.id;
     body = (
       <PrescriptionView
         appointment={appointment}
         actions={
-          canBookFollowUp ? (
-            <Link
-              to={`/makeappointment/${appointment.doctor.id}?date=${followUp}`}
-              className="app-action app-action-sm"
-            >
-              Book follow-up
-            </Link>
+          isPatient ? (
+            <>
+              {canBookFollowUp && (
+                <Link
+                  to={`/makeappointment/${appointment.doctor.id}?date=${followUp}`}
+                  className="app-action app-action-sm"
+                >
+                  Book follow-up
+                </Link>
+              )}
+              <OrderPrescribedTests appointment={appointment} />
+            </>
           ) : null
         }
       />

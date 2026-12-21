@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { addDays, apiErrorMessage } from "../../utils/dhakaDate";
 import { formatLongDate } from "../../utils/appointmentDisplay";
@@ -55,6 +55,11 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
   const terms = allergyTerms(health?.allergies);
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
+  const { data: labTests = [] } = useQuery({
+    queryKey: ["labTests"],
+    queryFn: async () => (await axiosSecure.get("/lab-tests")).data,
+    staleTime: 5 * 60_000,
+  });
   const [form, setForm] = useState(() => fromPrescription(appointment.prescription));
   const [testDraft, setTestDraft] = useState("");
   const [formError, setFormError] = useState("");
@@ -330,6 +335,7 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
         <div className="flex gap-2">
           <input
             id="rx-test"
+            list="rx-test-options"
             className="app-input"
             maxLength={120}
             value={testDraft}
@@ -343,6 +349,11 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
             }}
             placeholder="e.g. CBC"
           />
+          <datalist id="rx-test-options">
+            {labTests.map((t) => (
+              <option key={t.code} value={t.name} />
+            ))}
+          </datalist>
           <button
             type="button"
             onClick={addTest}
@@ -352,6 +363,9 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
             Add
           </button>
         </div>
+        <p className="app-help">
+          Pick from the list so patients can order the test online. You can also type any other test.
+        </p>
         {form.tests.length > 0 && (
           <ul className="flex flex-wrap gap-2 pt-1">
             {form.tests.map((t) => (

@@ -28,6 +28,7 @@ import AppointmentsOverview from "../pages/admin/AppointmentsOverview";
 import AuditLog from "../pages/admin/AuditLog";
 import UserReport from "../pages/UserReport.jsx/UserReport.jsx";
 import RecordsLibrary from "../pages/Records/RecordsLibrary";
+import Practice from "../pages/Practice/Practice";
 import NotFound from "../pages/NotFound";
 
 export const router = createBrowserRouter([
@@ -46,6 +47,16 @@ export const router = createBrowserRouter([
           <PrivateRoutes>
             <RoleRoute roles={["doctor", "patient"]}>
               <Appointment></Appointment>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/practice",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["doctor"]}>
+              <Practice></Practice>
             </RoleRoute>
           </PrivateRoutes>
         ),
