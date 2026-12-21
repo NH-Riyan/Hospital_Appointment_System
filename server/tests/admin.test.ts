@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { appointments, users } from "../src/db/schema";
+import { appointments, doctorSchedules, users } from "../src/db/schema";
+import { weekdayOf } from "../src/lib/time";
 import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps } from "./helpers";
 
 const deps = testDeps();
@@ -66,7 +67,7 @@ describe("GET /api/admin/stats", () => {
     expect(res.body).toEqual({
       doctors: { total: 3, approved: 2, pending: 1 },
       patients: { total: 3 },
-      today: { date: TODAY, appointments: 3, completed: 1, cancelled: 1, noShow: 1 },
+      today: { date: TODAY, doctorsAvailable: 0, appointments: 3, completed: 1, cancelled: 1, noShow: 1 },
     });
   });
 
@@ -76,8 +77,22 @@ describe("GET /api/admin/stats", () => {
     expect(res.body).toEqual({
       doctors: { total: 0, approved: 0, pending: 0 },
       patients: { total: 0 },
-      today: { date: TODAY, appointments: 0, completed: 0, cancelled: 0, noShow: 0 },
+      today: { date: TODAY, doctorsAvailable: 0, appointments: 0, completed: 0, cancelled: 0, noShow: 0 },
     });
+  });
+});
+
+describe("GET /api/admin/stats doctorsAvailable", () => {
+  it("counts approved doctors scheduled on today's weekday only", async () => {
+    const a = await admin();
+    const wd = weekdayOf(TODAY);
+    const on = await makeDoctor(db, { status: "approved" });
+    const off = await makeDoctor(db, { status: "approved" });
+    const pending = await makeDoctor(db, { status: "pending" });
+    const row = (doctorId: string, weekday: number) => ({ doctorId, weekday, startTime: "17:00", endTime: "20:00", maxPatients: 20 });
+    await db.insert(doctorSchedules).values([row(on.doctor.id, wd), row(off.doctor.id, (wd + 1) % 7), row(pending.doctor.id, wd)]);
+    const res = await request(app).get("/api/admin/stats").set(auth(a.uid));
+    expect(res.body.today.doctorsAvailable).toBe(1);
   });
 });
 

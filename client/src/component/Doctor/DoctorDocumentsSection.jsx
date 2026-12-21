@@ -14,7 +14,7 @@ const MIME_LABEL = {
   "image/png": "PNG",
 };
 
-const DoctorDocumentsSection = ({ documents = [] }) => {
+const DoctorDocumentsSection = ({ documents = [], id = "section-certificates" }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const fileRef = useRef(null);
@@ -92,8 +92,8 @@ const DoctorDocumentsSection = ({ documents = [] }) => {
       text: `"${doc.label}" will be permanently removed.`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: "#dc2626",
-      cancelButtonColor: "#6b7280",
+      confirmButtonColor: "#a33d3d",
+      cancelButtonColor: "#52686d",
       confirmButtonText: "Yes, delete it",
       cancelButtonText: "Keep it",
     });
@@ -105,13 +105,13 @@ const DoctorDocumentsSection = ({ documents = [] }) => {
   const atLimit = documents.length >= MAX_DOCUMENTS;
 
   return (
-    <section className="app-surface p-5 sm:p-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section id={id} className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="app-section-title">
-            Certificates &amp; documents
-          </h3>
-          <p className="text-xs text-muted mt-0.5">
+          <h2 className="app-section-title">
+            Certificates
+          </h2>
+          <p className="text-sm text-muted mt-0.5">
             Upload your medical degree, BMDC certificate, or supporting credentials (PDF, JPEG, PNG; max 10 MB; up to {MAX_DOCUMENTS} files).
           </p>
         </div>

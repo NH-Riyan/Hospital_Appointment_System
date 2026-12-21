@@ -2,6 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
+import {
+  HiOutlineCheckCircle,
+  HiOutlineExclamationCircle,
+} from "react-icons/hi2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import useMe from "../Hooks/useMe";
 import { ErrorState, LoadingState, PageHeader, StatusBadge } from "../UI";
@@ -12,18 +16,22 @@ import DegreeSelect, { parseDegrees } from "../Doctor/DegreeSelect";
 import {
   BMDC_RE,
   formatMissingField as baseFormatMissingField,
+  getChecklistState,
 } from "../Doctor/doctorProfileUtils";
 import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
+import { doctorDisplayName } from "../../utils/doctorName";
 
 const formatMissingField = (key) =>
-  key === "departmentId" ? "Specialty" : baseFormatMissingField(key);
+  key === "departmentId" || key === "specialty"
+    ? "Specialty / department"
+    : baseFormatMissingField(key);
 
 const STATUS_BANNER = {
   draft: {
     noticeClass: "app-notice app-notice-warning",
     tone: "warning",
     label: "Draft",
-    message: "Draft — complete your profile and submit for review",
+    message: "Draft — complete every checklist item below and submit for review.",
   },
   pending: {
     noticeClass: "app-notice app-notice-warning",
@@ -47,8 +55,27 @@ const STATUS_BANNER = {
     noticeClass: "app-notice app-notice-danger",
     tone: "danger",
     label: "Suspended",
-    message: "Suspended — your profile is currently suspended. Contact an administrator for assistance.",
+    message: "Suspended — your profile is hidden from search and patients cannot book with you. Contact an administrator for assistance.",
   },
+};
+
+const SECTION_NAV = [
+  { id: "section-status", label: "Status & checklist" },
+  { id: "section-professional", label: "Professional details" },
+  { id: "section-fees", label: "Fees" },
+  { id: "section-schedule", label: "Weekly schedule" },
+  { id: "section-certificates", label: "Certificates" },
+  { id: "section-photo", label: "Photo" },
+];
+
+const ERROR_FIELD_IDS = {
+  departmentId: "doc-department",
+  degrees: "doc-degrees",
+  bmdcRegNo: "doc-bmdc",
+  experienceYears: "doc-experience",
+  consultationFee: "doc-consultation-fee",
+  reportReviewFee: "doc-review-fee",
+  bio: "doc-bio",
 };
 
 const toFormState = (p) => {
@@ -240,6 +267,18 @@ function buildPendingDiffItems(profile, departments) {
   return items;
 }
 
+function jumpToField(sectionId, focusId) {
+  const target = (focusId && document.getElementById(focusId)) || document.getElementById(sectionId);
+  if (!target) return;
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el && typeof el.focus === "function") {
+      setTimeout(() => el.focus({ preventScroll: true }), 180);
+    }
+  }
+}
+
 const Field = ({ id, label, hint, error, children }) => (
   <div className="app-field">
     <label htmlFor={id} className="app-label">
@@ -267,6 +306,7 @@ const DocProfile = () => {
   const [withdrawError, setWithdrawError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [submitMissing, setSubmitMissing] = useState([]);
+  const [activeSection, setActiveSection] = useState("section-status");
   const submitMissingRef = useRef(submitMissing);
   submitMissingRef.current = submitMissing;
 
@@ -310,6 +350,27 @@ const DocProfile = () => {
       setSubmitError("");
     }
   }, [serverMissing]);
+
+  const isReady = Boolean(profile && form);
+  useEffect(() => {
+    if (!isReady || typeof IntersectionObserver === "undefined") return undefined;
+    const sections = SECTION_NAV.map((s) => document.getElementById(s.id)).filter(Boolean);
+    if (sections.length === 0) return undefined;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          setActiveSection(visible[0].target.id);
+        }
+      },
+      { rootMargin: "-20% 0px -65% 0px", threshold: 0 },
+    );
+    for (const sec of sections) observer.observe(sec);
+    return () => observer.disconnect();
+  }, [isReady]);
 
   const saveProfileMutation = useMutation({
     mutationFn: async (payload) =>
@@ -433,6 +494,15 @@ const DocProfile = () => {
     const { errors, payload } = validateAndBuildProfilePayload(form, effectiveProfile);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
+      const firstKey = Object.keys(errors)[0];
+      const focusId = ERROR_FIELD_IDS[firstKey];
+      if (focusId) {
+        const sectionId =
+          firstKey === "consultationFee" || firstKey === "reportReviewFee"
+            ? "section-fees"
+            : "section-professional";
+        jumpToField(sectionId, focusId);
+      }
       return;
     }
 
@@ -443,7 +513,10 @@ const DocProfile = () => {
   const banner = STATUS_BANNER[profile.status] || STATUS_BANNER.draft;
   const canSubmitForReview =
     profile.status === "draft" || profile.status === "rejected";
-  const missingList = profile.missing || [];
+  const checklist = getChecklistState(profile.missing);
+  const missingCount = checklist.filter((item) => item.isMissing).length;
+  const completedCount = checklist.length - missingCount;
+  const dedupedSubmitMissing = [...new Set(submitMissing.map(formatMissingField))];
   const hasPendingChanges = Boolean(
     profile.pendingChanges && Object.keys(profile.pendingChanges).length > 0,
   );
@@ -452,352 +525,451 @@ const DocProfile = () => {
     : [];
   const isApproved = profile.status === "approved";
 
+  const saveLabel = isApproved
+    ? saveProfileMutation.isPending
+      ? "Submitting changes…"
+      : "Submit changes for review"
+    : saveProfileMutation.isPending
+      ? "Saving profile…"
+      : "Save profile";
+
   return (
     <div className="app-content space-y-6">
-      <PageHeader title="Doctor profile" />
+      <PageHeader
+        title="Doctor profile"
+        description="Manage your verification details, fees, weekly clinic hours, and certificates."
+      />
 
-      <ProfilePhotoEditor />
-
-      <div className="app-surface p-5 sm:p-6 space-y-6">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="app-section-title text-lg sm:text-xl">
-                {me?.name || "Doctor profile"}
-              </h2>
-              <StatusBadge tone={banner.tone}>{banner.label}</StatusBadge>
-            </div>
-            {me?.email && (
-              <p className="text-sm text-muted mt-0.5 break-all">{me.email}</p>
-            )}
-            {(profile.departmentName || profile.specialty) && (
-              <p className="text-xs font-medium text-brand mt-1">
-                {profile.departmentName || profile.specialty}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Status Banner */}
-        <div role="status" className={banner.noticeClass}>
-          <p className="font-semibold text-sm">{banner.message}</p>
-          {profile.status === "rejected" && profile.rejectionReason && (
-            <p className="text-sm mt-1">
-              <span className="font-semibold">Reason:</span>{" "}
-              {profile.rejectionReason}
-            </p>
-          )}
-        </div>
-
-        {/* Pending Profile Changes / Last Review Note */}
-        {hasPendingChanges && (
-          <div role="status" className="app-notice app-notice-warning space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <p className="font-semibold text-sm">
-                Your changes are waiting for admin approval. Patients still see your current profile.
-              </p>
-              <button
-                type="button"
-                disabled={withdrawChangesMutation.isPending}
-                onClick={() => {
-                  setWithdrawError("");
-                  withdrawChangesMutation.mutate();
-                }}
-                className="app-action app-action-secondary app-action-sm shrink-0"
-              >
-                {withdrawChangesMutation.isPending ? "Withdrawing…" : "Withdraw changes"}
-              </button>
-            </div>
-            {pendingDiffItems.length > 0 && (
-              <ul className="space-y-1 text-xs border-t border-[#f3dfbd] pt-2">
-                {pendingDiffItems.map((item) => (
-                  <li key={item.key} className="break-words">
-                    <span className="font-semibold">{item.label}:</span>{" "}
-                    <span className="text-muted">{item.current}</span>{" "}
-                    <span aria-hidden="true">→</span>{" "}
-                    <span className="font-semibold">{item.next}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {withdrawError && (
-              <p role="alert" className="app-error-text">
-                {withdrawError}
-              </p>
-            )}
-          </div>
-        )}
-
-        {!hasPendingChanges && profile.changesReviewNote && (
-          <div role="status" className="app-notice app-notice-danger">
-            <p className="text-sm font-semibold">
-              Your last changes were not approved: {profile.changesReviewNote}
-            </p>
-          </div>
-        )}
-
-        {/* Profile Form */}
-        <form onSubmit={handleSaveProfile} className="space-y-5" noValidate>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="app-section-title">Professional details</h3>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <Field
-              id="doc-department"
-              label="Specialty"
-              error={fieldErrors.departmentId}
-              hint={
-                deptsError
-                  ? "Could not load specialties."
-                  : !deptsLoading && departments.length === 0
-                    ? "No specialties are available yet."
-                    : undefined
-              }
-            >
-              <select
-                id="doc-department"
-                className="app-input"
-                value={form.departmentId}
-                aria-invalid={fieldErrors.departmentId ? "true" : undefined}
-                disabled={saveProfileMutation.isPending || deptsLoading}
-                onChange={(e) => updateField("departmentId", e.target.value)}
-              >
-                <option value="">
-                  {deptsLoading ? "Loading specialties…" : "Select specialty"}
-                </option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-              {deptsError && (
-                <button
-                  type="button"
-                  onClick={() => refetchDepts()}
-                  className="app-link text-xs mt-1 justify-self-start"
+      <div className="lg:grid lg:grid-cols-[210px_minmax(0,1fr)] lg:gap-6 lg:items-start space-y-6 lg:space-y-0">
+        {/* Sticky desktop section index */}
+        <aside className="hidden lg:block lg:sticky lg:top-24" aria-label="Section index">
+          <nav className="app-surface p-2.5 space-y-1" aria-label="Profile sections">
+            {SECTION_NAV.map((item) => {
+              const isActive = activeSection === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  onClick={() => setActiveSection(item.id)}
+                  className={`app-section-nav-link ${isActive ? "is-active" : ""}`}
                 >
-                  Retry loading specialties
-                </button>
-              )}
-            </Field>
+                  <span>{item.label}</span>
+                  {item.id === "section-status" && canSubmitForReview && missingCount > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-warn-soft text-warn text-xs font-semibold tabular-nums">
+                      {missingCount}
+                    </span>
+                  )}
+                </a>
+              );
+            })}
+          </nav>
+        </aside>
 
-            <Field
-              id="doc-degrees"
-              label="Degrees"
-              hint="Select one or more degrees or add a custom qualification"
-              error={fieldErrors.degrees}
-            >
-              <DegreeSelect
-                id="doc-degrees"
-                value={form.degrees}
-                invalid={Boolean(fieldErrors.degrees)}
-                disabled={saveProfileMutation.isPending}
-                onChange={(next) => updateField("degrees", next)}
-              />
-            </Field>
-
-            <Field
-              id="doc-bmdc"
-              label="BMDC registration number"
-              hint="3–20 letters, digits, or hyphens"
-              error={fieldErrors.bmdcRegNo}
-            >
-              <input
-                id="doc-bmdc"
-                type="text"
-                maxLength={20}
-                className="app-input"
-                placeholder="e.g. A-12345"
-                value={form.bmdcRegNo}
-                aria-invalid={fieldErrors.bmdcRegNo ? "true" : undefined}
-                disabled={saveProfileMutation.isPending}
-                onChange={(e) => updateField("bmdcRegNo", e.target.value)}
-              />
-            </Field>
-
-            <Field
-              id="doc-experience"
-              label="Years of experience"
-              hint="Whole number from 0 to 70"
-              error={fieldErrors.experienceYears}
-            >
-              <input
-                id="doc-experience"
-                type="number"
-                min={0}
-                max={70}
-                step={1}
-                className="app-input"
-                placeholder="e.g. 8"
-                value={form.experienceYears}
-                aria-invalid={fieldErrors.experienceYears ? "true" : undefined}
-                disabled={saveProfileMutation.isPending}
-                onChange={(e) => updateField("experienceYears", e.target.value)}
-              />
-            </Field>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field
-                id="doc-consultation-fee"
-                label="Consultation fee (BDT)"
-                hint="Whole Taka (1–100,000)"
-                error={fieldErrors.consultationFee}
-              >
-                <input
-                  id="doc-consultation-fee"
-                  type="number"
-                  min={1}
-                  max={100000}
-                  step={1}
-                  className="app-input"
-                  placeholder="e.g. 1000"
-                  value={form.consultationFee}
-                  aria-invalid={fieldErrors.consultationFee ? "true" : undefined}
-                  disabled={saveProfileMutation.isPending}
-                  onChange={(e) => updateField("consultationFee", e.target.value)}
-                />
-              </Field>
-
-              <Field
-                id="doc-review-fee"
-                label="Report review fee (BDT)"
-                hint="Cannot exceed consultation fee"
-                error={fieldErrors.reportReviewFee}
-              >
-                <input
-                  id="doc-review-fee"
-                  type="number"
-                  min={1}
-                  max={100000}
-                  step={1}
-                  className="app-input"
-                  placeholder="e.g. 500"
-                  value={form.reportReviewFee}
-                  aria-invalid={fieldErrors.reportReviewFee ? "true" : undefined}
-                  disabled={saveProfileMutation.isPending}
-                  onChange={(e) => updateField("reportReviewFee", e.target.value)}
-                />
-              </Field>
-            </div>
-          </div>
-
-          <Field
-            id="doc-bio"
-            label="Bio"
-            hint="Optional short introduction (max 2000 characters)"
-            error={fieldErrors.bio}
+        {/* Main 6-section stack */}
+        <div className="space-y-6 min-w-0">
+          {/* 1. Status and submission checklist */}
+          <section
+            id="section-status"
+            className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24"
           >
-            <textarea
-              id="doc-bio"
-              rows={4}
-              maxLength={2000}
-              className="app-input"
-              placeholder="Write a short summary of your clinical background and focus areas…"
-              value={form.bio}
-              aria-invalid={fieldErrors.bio ? "true" : undefined}
-              disabled={saveProfileMutation.isPending}
-              onChange={(e) => updateField("bio", e.target.value)}
-            />
-          </Field>
-
-          {saveError && (
-            <div role="alert" className="app-notice app-notice-danger">
-              {saveError}
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="app-section-title">
+                    {doctorDisplayName(me?.name)}
+                  </h2>
+                  <StatusBadge tone={banner.tone}>{banner.label}</StatusBadge>
+                </div>
+                <p className="text-sm text-muted mt-0.5">
+                  Account status and requirements for patient listing.
+                </p>
+                {me?.email && (
+                  <p className="text-xs text-muted mt-1 break-all">{me.email}</p>
+                )}
+              </div>
             </div>
-          )}
-          {savedMsg && (
-            <div role="status" className="app-notice app-notice-success">
-              {savedMsg}
+
+            <div role="status" className={banner.noticeClass}>
+              <p className="font-semibold text-sm">{banner.message}</p>
+              {profile.status === "rejected" && profile.rejectionReason && (
+                <p className="text-sm mt-1.5">
+                  <span className="font-semibold">Reason:</span>{" "}
+                  {profile.rejectionReason}
+                </p>
+              )}
             </div>
-          )}
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saveProfileMutation.isPending}
-              className="app-action"
-            >
-              {isApproved
-                ? saveProfileMutation.isPending
-                  ? "Submitting changes…"
-                  : "Submit changes for review"
-                : saveProfileMutation.isPending
-                  ? "Saving profile…"
-                  : "Save profile"}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* Weekly Schedule Editor */}
-      <DoctorScheduleEditor schedules={profile.schedules} />
-
-      {/* Certificates & Documents */}
-      <DoctorDocumentsSection documents={profile.documents} />
-
-      {/* Submit for review */}
-      {canSubmitForReview && (
-        <section className="app-surface p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="app-section-title">Submit for review</h3>
-              <p className="text-sm text-muted mt-0.5">
-                {missingList.length === 0
-                  ? "All required details, schedule, and documents are saved. You are ready to submit for verification."
-                  : "Save your professional details, at least one weekly schedule, and at least one certificate before submitting."}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={submitReviewMutation.isPending}
-              onClick={() => {
-                setSubmitError("");
-                setSubmitMissing([]);
-                submitReviewMutation.mutate();
-              }}
-              className="app-action"
-            >
-              {submitReviewMutation.isPending
-                ? "Submitting…"
-                : "Submit for review"}
-            </button>
-          </div>
-
-          {submitError && (
-            <div role="alert" className="app-notice app-notice-danger space-y-2">
-              <p className="font-semibold">{submitError}</p>
-              {submitMissing.length > 0 && (
-                <div>
-                  <p className="text-xs font-semibold mb-1">
-                    Missing required items:
+            {/* Pending Profile Changes / Last Review Note */}
+            {hasPendingChanges && (
+              <div role="status" className="app-notice app-notice-warning space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <p className="font-semibold text-sm">
+                    Your changes are waiting for admin approval. Patients still see your current profile.
                   </p>
-                  <ul className="list-disc list-inside space-y-0.5">
-                    {submitMissing.map((item) => (
-                      <li key={item}>{formatMissingField(item)}</li>
+                  <button
+                    type="button"
+                    disabled={withdrawChangesMutation.isPending}
+                    onClick={() => {
+                      setWithdrawError("");
+                      withdrawChangesMutation.mutate();
+                    }}
+                    className="app-action app-action-secondary app-action-sm shrink-0"
+                  >
+                    {withdrawChangesMutation.isPending ? "Withdrawing…" : "Withdraw changes"}
+                  </button>
+                </div>
+                {pendingDiffItems.length > 0 && (
+                  <ul className="space-y-1 text-xs border-t border-[#f3dfbd] pt-2">
+                    {pendingDiffItems.map((item) => (
+                      <li key={item.key} className="break-words">
+                        <span className="font-semibold">{item.label}:</span>{" "}
+                        <span className="text-muted">{item.current}</span>{" "}
+                        <span aria-hidden="true">→</span>{" "}
+                        <span className="font-semibold">{item.next}</span>
+                      </li>
                     ))}
                   </ul>
+                )}
+                {withdrawError && (
+                  <p role="alert" className="app-error-text">
+                    {withdrawError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {!hasPendingChanges && profile.changesReviewNote && (
+              <div role="status" className="app-notice app-notice-danger">
+                <p className="text-sm font-semibold">
+                  Your last changes were not approved: {profile.changesReviewNote}
+                </p>
+              </div>
+            )}
+
+            {/* Submission checklist for draft / rejected */}
+            {canSubmitForReview && (
+              <div className="space-y-4 pt-1 border-t border-line">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
+                  <div>
+                    <h3 className="text-base font-semibold text-ink">
+                      Submission checklist
+                    </h3>
+                    <p className="text-sm text-muted mt-0.5 tabular-nums">
+                      {completedCount} of {checklist.length} completed
+                      {missingCount > 0
+                        ? " — select any missing item to jump to its field."
+                        : " — ready to submit for verification."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitReviewMutation.isPending}
+                    onClick={() => {
+                      setSubmitError("");
+                      setSubmitMissing([]);
+                      submitReviewMutation.mutate();
+                    }}
+                    className="app-action"
+                  >
+                    {submitReviewMutation.isPending
+                      ? "Submitting…"
+                      : "Submit for review"}
+                  </button>
+                </div>
+
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="list">
+                  {checklist.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => jumpToField(item.sectionId, item.focusId)}
+                        className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          item.isMissing
+                            ? "bg-warn-soft/70 border-[#f0d7ac] text-ink hover:bg-warn-soft"
+                            : "bg-canvas/60 border-line text-ink hover:bg-canvas"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          {item.isMissing ? (
+                            <HiOutlineExclamationCircle
+                              className="w-5 h-5 text-warn shrink-0"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <HiOutlineCheckCircle
+                              className="w-5 h-5 text-[#1f6f4a] shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="text-sm font-medium truncate">
+                            {item.label}
+                          </span>
+                        </span>
+                        <span
+                          className={`text-xs font-semibold shrink-0 ${
+                            item.isMissing ? "text-warn" : "text-[#1f6f4a]"
+                          }`}
+                        >
+                          {item.isMissing ? "Missing" : "Done"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                {submitError && (
+                  <div role="alert" className="app-notice app-notice-danger space-y-2">
+                    <p className="font-semibold">{submitError}</p>
+                    {dedupedSubmitMissing.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold mb-1">
+                          Missing required items:
+                        </p>
+                        <ul className="list-disc list-inside space-y-0.5">
+                          {dedupedSubmitMissing.map((label) => (
+                            <li key={label}>{label}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 2. Professional details + 3. Fees (shared profile form) */}
+          <form onSubmit={handleSaveProfile} className="space-y-6" noValidate>
+            {/* 2. Professional details */}
+            <section
+              id="section-professional"
+              className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24"
+            >
+              <div>
+                <h2 className="app-section-title">Professional details</h2>
+                <p className="text-sm text-muted mt-0.5">
+                  Your specialty, qualifications, BMDC registration, and clinical bio shown to patients.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <Field
+                  id="doc-department"
+                  label="Specialty"
+                  error={fieldErrors.departmentId}
+                  hint={
+                    deptsError
+                      ? "Could not load specialties."
+                      : !deptsLoading && departments.length === 0
+                        ? "No specialties are available yet."
+                        : undefined
+                  }
+                >
+                  <select
+                    id="doc-department"
+                    className="app-input"
+                    value={form.departmentId}
+                    aria-invalid={fieldErrors.departmentId ? "true" : undefined}
+                    disabled={saveProfileMutation.isPending || deptsLoading}
+                    onChange={(e) => updateField("departmentId", e.target.value)}
+                  >
+                    <option value="">
+                      {deptsLoading ? "Loading specialties…" : "Select specialty"}
+                    </option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  {deptsError && (
+                    <button
+                      type="button"
+                      onClick={() => refetchDepts()}
+                      className="app-link text-xs mt-1 justify-self-start"
+                    >
+                      Retry loading specialties
+                    </button>
+                  )}
+                </Field>
+
+                <Field
+                  id="doc-degrees"
+                  label="Degrees"
+                  hint="Select one or more degrees or add a custom qualification"
+                  error={fieldErrors.degrees}
+                >
+                  <DegreeSelect
+                    id="doc-degrees"
+                    value={form.degrees}
+                    invalid={Boolean(fieldErrors.degrees)}
+                    disabled={saveProfileMutation.isPending}
+                    onChange={(next) => updateField("degrees", next)}
+                  />
+                </Field>
+
+                <Field
+                  id="doc-bmdc"
+                  label="BMDC registration number"
+                  hint="3–20 letters, digits, or hyphens"
+                  error={fieldErrors.bmdcRegNo}
+                >
+                  <input
+                    id="doc-bmdc"
+                    type="text"
+                    maxLength={20}
+                    className="app-input"
+                    placeholder="e.g. A-12345"
+                    value={form.bmdcRegNo}
+                    aria-invalid={fieldErrors.bmdcRegNo ? "true" : undefined}
+                    disabled={saveProfileMutation.isPending}
+                    onChange={(e) => updateField("bmdcRegNo", e.target.value)}
+                  />
+                </Field>
+
+                <Field
+                  id="doc-experience"
+                  label="Years of experience"
+                  hint="Whole number from 0 to 70"
+                  error={fieldErrors.experienceYears}
+                >
+                  <input
+                    id="doc-experience"
+                    type="number"
+                    min={0}
+                    max={70}
+                    step={1}
+                    className="app-input tabular-nums"
+                    placeholder="e.g. 8"
+                    value={form.experienceYears}
+                    aria-invalid={fieldErrors.experienceYears ? "true" : undefined}
+                    disabled={saveProfileMutation.isPending}
+                    onChange={(e) => updateField("experienceYears", e.target.value)}
+                  />
+                </Field>
+              </div>
+
+              <Field
+                id="doc-bio"
+                label="Bio"
+                hint="Optional short introduction (max 2000 characters)"
+                error={fieldErrors.bio}
+              >
+                <textarea
+                  id="doc-bio"
+                  rows={4}
+                  maxLength={2000}
+                  className="app-input"
+                  placeholder="Write a short summary of your clinical background and focus areas…"
+                  value={form.bio}
+                  aria-invalid={fieldErrors.bio ? "true" : undefined}
+                  disabled={saveProfileMutation.isPending}
+                  onChange={(e) => updateField("bio", e.target.value)}
+                />
+              </Field>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={saveProfileMutation.isPending}
+                  className="app-action"
+                >
+                  {saveLabel}
+                </button>
+              </div>
+            </section>
+
+            {/* 3. Fees */}
+            <section
+              id="section-fees"
+              className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24"
+            >
+              <div>
+                <h2 className="app-section-title">Fees</h2>
+                <p className="text-sm text-muted mt-0.5">
+                  Set your consultation and follow-up report review fees in Bangladeshi Taka.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <Field
+                  id="doc-consultation-fee"
+                  label="Consultation fee (BDT)"
+                  hint="Whole Taka (1–100,000)"
+                  error={fieldErrors.consultationFee}
+                >
+                  <input
+                    id="doc-consultation-fee"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    step={1}
+                    className="app-input tabular-nums"
+                    placeholder="e.g. 1000"
+                    value={form.consultationFee}
+                    aria-invalid={fieldErrors.consultationFee ? "true" : undefined}
+                    disabled={saveProfileMutation.isPending}
+                    onChange={(e) => updateField("consultationFee", e.target.value)}
+                  />
+                </Field>
+
+                <Field
+                  id="doc-review-fee"
+                  label="Report review fee (BDT)"
+                  hint="Cannot exceed consultation fee"
+                  error={fieldErrors.reportReviewFee}
+                >
+                  <input
+                    id="doc-review-fee"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    step={1}
+                    className="app-input tabular-nums"
+                    placeholder="e.g. 500"
+                    value={form.reportReviewFee}
+                    aria-invalid={fieldErrors.reportReviewFee ? "true" : undefined}
+                    disabled={saveProfileMutation.isPending}
+                    onChange={(e) => updateField("reportReviewFee", e.target.value)}
+                  />
+                </Field>
+              </div>
+
+              {saveError && (
+                <div role="alert" className="app-notice app-notice-danger">
+                  {saveError}
                 </div>
               )}
-            </div>
-          )}
+              {savedMsg && (
+                <div role="status" className="app-notice app-notice-success">
+                  {savedMsg}
+                </div>
+              )}
 
-          {!submitError && missingList.length > 0 && (
-            <div className="app-notice app-notice-warning space-y-1.5">
-              <p className="font-semibold text-xs">
-                Still needed before approval:
-              </p>
-              <ul className="list-disc list-inside space-y-0.5">
-                {missingList.map((item) => (
-                  <li key={item}>{formatMissingField(item)}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-      )}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={saveProfileMutation.isPending}
+                  className="app-action"
+                >
+                  {saveLabel}
+                </button>
+              </div>
+            </section>
+          </form>
+
+          {/* 4. Weekly Schedule Editor */}
+          <DoctorScheduleEditor id="section-schedule" schedules={profile.schedules} />
+
+          {/* 5. Certificates & Documents */}
+          <DoctorDocumentsSection id="section-certificates" documents={profile.documents} />
+
+          {/* 6. Photo */}
+          <div id="section-photo" className="scroll-mt-24">
+            <ProfilePhotoEditor />
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

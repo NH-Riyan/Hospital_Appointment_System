@@ -10,9 +10,11 @@ import {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export function validateRecordForm({ category, title, testDate, file }) {
-  if (!CATEGORIES.some(([value]) => value === category)) {
-    return "Select a valid category.";
+export function validateRecordForm({ category, title, testDate, file, requireCategory = true }) {
+  if (requireCategory || category) {
+    if (!CATEGORIES.some(([value]) => value === category)) {
+      return "Select a valid category.";
+    }
   }
   const trimmedTitle = String(title || "").trim();
   if (!trimmedTitle) {
@@ -39,7 +41,7 @@ export function validateRecordForm({ category, title, testDate, file }) {
 export function buildRecordFormData({ category, title, testDate, file, patientId }) {
   const form = new FormData();
   if (patientId) form.append("patientId", patientId);
-  form.append("category", category);
+  if (category) form.append("category", category);
   form.append("title", title.trim());
   if (testDate) form.append("testDate", testDate);
   form.append("file", file);
@@ -49,6 +51,7 @@ export function buildRecordFormData({ category, title, testDate, file, patientId
 const RecordUploadFields = ({
   category,
   onCategoryChange,
+  categorySlot = null,
   title,
   onTitleChange,
   testDate,
@@ -67,26 +70,30 @@ const RecordUploadFields = ({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <div className="app-field">
-        <label htmlFor={categoryId} className="app-label">
-          Category
-        </label>
-        <select
-          id={categoryId}
-          className="app-input"
-          value={category}
-          disabled={disabled}
-          onChange={(e) => onCategoryChange(e.target.value)}
-        >
-          {CATEGORIES.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
+      {categorySlot ? (
+        <div className="sm:col-span-2">{categorySlot}</div>
+      ) : (
+        <div className="app-field">
+          <label htmlFor={categoryId} className="app-label">
+            Category
+          </label>
+          <select
+            id={categoryId}
+            className="app-input app-select"
+            value={category}
+            disabled={disabled}
+            onChange={(e) => onCategoryChange(e.target.value)}
+          >
+            {CATEGORIES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
-      <div className="app-field">
+      <div className={`app-field ${categorySlot ? "sm:col-span-2" : ""}`}>
         <label htmlFor={titleId} className="app-label">
           Title
         </label>

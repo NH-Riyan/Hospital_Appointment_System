@@ -2,11 +2,12 @@ import { Router, type RequestHandler } from "express";
 import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
-import { appointments, doctors, patients, users } from "../../db/schema";
+import { appointments, doctorSchedules, doctors, patients, users } from "../../db/schema";
+import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
-import { dhakaToday, isDateString } from "../../lib/time";
+import { dhakaToday, isDateString, weekdayOf } from "../../lib/time";
 import { parse } from "../../lib/validate";
 import { loadAppointments } from "../appointments/load";
 
@@ -67,7 +68,13 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
       })
       .from(appointments)
       .where(eq(appointments.date, today));
-    res.json({ doctors: d, patients: p, today: { date: today, ...a } });
+    // Approved doctors whose weekly schedule includes today's weekday.
+    const [avail] = await db
+      .select({ count: sql<number>`count(distinct ${doctors.id})::int` })
+      .from(doctors)
+      .innerJoin(doctorSchedules, eq(doctorSchedules.doctorId, doctors.id))
+      .where(and(eq(doctors.status, "approved"), eq(doctorSchedules.weekday, weekdayOf(today))));
+    res.json({ doctors: d, patients: p, today: { date: today, doctorsAvailable: avail.count, ...a } });
   });
 
   router.get("/admin/users", ...guard, async (req, res) => {
@@ -90,7 +97,15 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
     const updated = await db.update(users).set({ isActive }).where(eq(users.id, id)).returning({ id: users.id });
     if (updated.length === 0) throw new HttpError(404, "not_found", "User not found");
     const [row] = await userQuery().where(eq(users.id, id));
-    res.json(userDto(row));
+    const dto = userDto(row);
+    await recordAudit(db, req, {
+      action: isActive ? "user.activate" : "user.deactivate",
+      targetType: "user",
+      targetId: id,
+      summary: `${isActive ? "Activated" : "Deactivated"} ${row.name} (${row.email})`,
+      metadata: { role: row.role, isActive },
+    });
+    res.json(dto);
   });
 
   router.get("/admin/appointments", ...guard, async (req, res) => {

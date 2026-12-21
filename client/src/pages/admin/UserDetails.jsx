@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
-import { FaSearch, FaTimes } from "react-icons/fa";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import useMe from "../../component/Hooks/useMe";
+import SearchField from "../../component/Admin/SearchField";
 import {
   EmptyState,
   ErrorState,
@@ -19,6 +19,21 @@ const ROLE_TONE = {
   doctor: "success",
   patient: "neutral",
   staff: "neutral",
+};
+
+const ROLE_LABEL = {
+  admin: "Admin",
+  doctor: "Doctor",
+  patient: "Patient",
+  staff: "Staff",
+};
+
+const DOCTOR_STATUS_LABEL = {
+  draft: "Draft",
+  pending: "Pending",
+  approved: "Approved",
+  rejected: "Rejected",
+  suspended: "Suspended",
 };
 
 const UserDetails = () => {
@@ -52,8 +67,7 @@ const UserDetails = () => {
     };
   }, []);
 
-  const handleSearchChange = (e) => {
-    const value = e.target.value;
+  const handleSearchChange = (value) => {
     setInputValue(value);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
@@ -126,8 +140,8 @@ const UserDetails = () => {
         : `Disable access for ${userRow.name} (${userRow.email})? They will be blocked from using the platform.`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: nextActive ? "#147d78" : "#dc2626",
-      cancelButtonColor: "#6b7280",
+      confirmButtonColor: nextActive ? "#147d78" : "#a33d3d",
+      cancelButtonColor: "#52686d",
       confirmButtonText: nextActive ? "Yes, activate" : "Yes, deactivate",
       cancelButtonText: "Cancel",
     });
@@ -142,41 +156,28 @@ const UserDetails = () => {
         <PageHeader
           title="User accounts"
           description="Search users by name, email, or patient code (P-000123) and manage account status."
+          action={
+            <Link
+              to="/admin/direct-upload"
+              className="app-action app-action-secondary"
+            >
+              Direct upload
+            </Link>
+          }
         />
 
         {/* Search */}
         <div className="app-surface p-4 sm:p-5">
-          <div className="flex flex-wrap gap-3 items-end">
-            <div className="app-field flex-1 min-w-[200px]">
-              <label htmlFor={searchId} className="app-label">
-                Search users
-              </label>
-              <div className="relative">
-                <FaSearch
-                  className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  id={searchId}
-                  type="text"
-                  placeholder="Type at least 2 characters (name, email, or P-000123)…"
-                  maxLength={100}
-                  value={inputValue}
-                  onChange={handleSearchChange}
-                  className="app-input !pl-9"
-                />
-              </div>
-            </div>
-            {inputValue && (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                className="app-action app-action-secondary"
-              >
-                <FaTimes className="w-3.5 h-3.5" aria-hidden="true" /> Clear
-              </button>
-            )}
-          </div>
+          <SearchField
+            id={searchId}
+            label="Search users"
+            value={inputValue}
+            maxLength={100}
+            onChange={handleSearchChange}
+            onClear={handleClearSearch}
+            placeholder="Type at least 2 characters (name, email, or P-000123)…"
+            className="max-w-xl"
+          />
         </div>
 
         {/* Results */}
@@ -205,87 +206,166 @@ const UserDetails = () => {
           <EmptyState
             title="No matching users"
             description={`No accounts matched "${committedQ}".`}
+            action={
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                className="app-action app-action-secondary"
+              >
+                Clear search
+              </button>
+            }
           />
         ) : (
-          <div className="app-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Role</th>
-                  <th>Details</th>
-                  <th>Status</th>
-                  <th className="text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((u) => {
-                  const isSelf = me?.id && u.id === me.id;
-                  const busy = toggleMutation.isPending && actingId === u.id;
+          <>
+            <div className="hidden md:block app-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Details</th>
+                    <th>Status</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => {
+                    const isSelf = me?.id && u.id === me.id;
+                    const busy = toggleMutation.isPending && actingId === u.id;
 
-                  return (
-                    <tr key={u.id}>
-                      <td>
-                        <p className="font-semibold text-ink text-sm">
+                    return (
+                      <tr key={u.id}>
+                        <td>
+                          <p className="font-semibold text-ink text-sm">
+                            {u.name}
+                            {isSelf && (
+                              <span className="ml-2 text-xs font-semibold text-brand-strong">
+                                (You)
+                              </span>
+                            )}
+                          </p>
+                        </td>
+                        <td>
+                          <span className="text-sm text-ink break-all">
+                            {u.email}
+                          </span>
+                        </td>
+                        <td>
+                          <StatusBadge tone={ROLE_TONE[u.role] || "neutral"}>
+                            {ROLE_LABEL[u.role] || u.role}
+                          </StatusBadge>
+                        </td>
+                        <td>
+                          {u.patientCode ? (
+                            <span className="font-mono text-xs text-muted tabular-nums">
+                              {u.patientCode}
+                            </span>
+                          ) : u.doctorStatus ? (
+                            <span className="text-xs text-muted">
+                              Doctor:{" "}
+                              {DOCTOR_STATUS_LABEL[u.doctorStatus] ||
+                                u.doctorStatus}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-muted">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <StatusBadge tone={u.isActive ? "success" : "danger"}>
+                            {u.isActive ? "Active" : "Deactivated"}
+                          </StatusBadge>
+                        </td>
+                        <td className="text-right">
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              disabled={toggleMutation.isPending}
+                              onClick={() => handleToggle(u)}
+                              className={`app-action app-action-sm whitespace-nowrap ${
+                                u.isActive ? "app-action-danger" : ""
+                              }`}
+                            >
+                              {busy
+                                ? "Updating…"
+                                : u.isActive
+                                  ? "Deactivate"
+                                  : "Activate"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="md:hidden app-surface divide-y divide-line" role="list">
+              {users.map((u) => {
+                const isSelf = me?.id && u.id === me.id;
+                const busy = toggleMutation.isPending && actingId === u.id;
+
+                return (
+                  <li key={u.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink text-sm truncate">
                           {u.name}
                           {isSelf && (
-                            <span className="ml-2 text-xs font-medium text-brand">
+                            <span className="ml-1.5 text-xs font-semibold text-brand-strong">
                               (You)
                             </span>
                           )}
                         </p>
-                      </td>
-                      <td>
-                        <span className="text-sm text-ink">{u.email}</span>
-                      </td>
-                      <td>
+                        <p className="text-xs text-muted break-all">{u.email}</p>
+                      </div>
+                      <StatusBadge tone={u.isActive ? "success" : "danger"}>
+                        {u.isActive ? "Active" : "Deactivated"}
+                      </StatusBadge>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                         <StatusBadge tone={ROLE_TONE[u.role] || "neutral"}>
-                          {u.role}
+                          {ROLE_LABEL[u.role] || u.role}
                         </StatusBadge>
-                      </td>
-                      <td>
                         {u.patientCode ? (
-                          <span className="font-mono text-xs text-muted">
+                          <span className="font-mono tabular-nums">
                             {u.patientCode}
                           </span>
                         ) : u.doctorStatus ? (
-                          <span className="text-xs text-muted capitalize">
-                            Doctor: {u.doctorStatus}
+                          <span>
+                            Doctor:{" "}
+                            {DOCTOR_STATUS_LABEL[u.doctorStatus] ||
+                              u.doctorStatus}
                           </span>
-                        ) : (
-                          <span className="text-xs text-muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        <StatusBadge tone={u.isActive ? "success" : "danger"}>
-                          {u.isActive ? "Active" : "Deactivated"}
-                        </StatusBadge>
-                      </td>
-                      <td className="text-right">
-                        {!isSelf && (
-                          <button
-                            type="button"
-                            disabled={toggleMutation.isPending}
-                            onClick={() => handleToggle(u)}
-                            className={`app-action app-action-sm whitespace-nowrap ${
-                              u.isActive ? "app-action-danger" : ""
-                            }`}
-                          >
-                            {busy
-                              ? "Updating…"
-                              : u.isActive
-                                ? "Deactivate"
-                                : "Activate"}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        ) : null}
+                      </div>
+
+                      {!isSelf && (
+                        <button
+                          type="button"
+                          disabled={toggleMutation.isPending}
+                          onClick={() => handleToggle(u)}
+                          className={`app-action app-action-sm ${
+                            u.isActive ? "app-action-danger" : ""
+                          }`}
+                        >
+                          {busy
+                            ? "Updating…"
+                            : u.isActive
+                              ? "Deactivate"
+                              : "Activate"}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </div>
     </div>

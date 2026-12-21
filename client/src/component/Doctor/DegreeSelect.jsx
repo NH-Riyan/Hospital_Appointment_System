@@ -179,9 +179,9 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
   return (
     <div ref={containerRef} className="relative" onBlur={handleBlur}>
       <div
-        className={`app-input relative flex items-center justify-between gap-2 min-h-[42px] h-auto py-1.5 px-3 focus-within:border-[#147d78] focus-within:shadow-[0_0_0_3px_rgb(20_125_120/18%)] ${
+        className={`app-input relative flex items-center justify-between gap-2 min-h-[44px] h-auto py-1.5 px-3 focus-within:border-[#147d78] focus-within:shadow-[0_0_0_3px_rgb(20_125_120/16%)] ${
           invalid ? "border-[#a33d3d]" : ""
-        } ${disabled ? "bg-[#eef2f3] text-[#7a8c93] cursor-not-allowed" : "cursor-pointer"}`}
+        } ${disabled ? "bg-[#eef2f1] text-[#6b7f84] cursor-not-allowed" : "cursor-pointer"}`}
       >
         <button
           ref={triggerRef}
@@ -195,17 +195,17 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
           aria-label={selected.length > 0 ? `Degrees: ${selected.join(", ")}` : "Select degrees"}
           onClick={() => !disabled && setOpen((prev) => !prev)}
           onKeyDown={handleTriggerKeyDown}
-          className="absolute inset-0 w-full h-full rounded-[6px] bg-transparent border-0 cursor-pointer disabled:cursor-not-allowed"
+          className="absolute inset-0 w-full h-full rounded-[10px] bg-transparent border-0 cursor-pointer disabled:cursor-not-allowed"
         />
 
         <div className="relative z-10 flex flex-wrap items-center gap-1.5 flex-1 min-w-0 pointer-events-none">
           {selected.length === 0 ? (
-            <span className="text-[#6f828a]">Select degrees</span>
+            <span className="text-[#6e8388]">Select degrees</span>
           ) : (
             selected.map((deg) => (
               <span
                 key={deg}
-                className="pointer-events-auto inline-flex items-center gap-1 rounded bg-brand-soft text-navy border border-line px-2 py-0.5 text-xs font-semibold"
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-[8px] bg-brand-soft text-ink border border-[rgb(20_125_120/0.2)] px-2.5 py-0.5 text-xs font-semibold"
               >
                 <span>{deg}</span>
                 <button
@@ -216,7 +216,7 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
                     e.stopPropagation();
                     removeDegree(deg);
                   }}
-                  className="inline-flex items-center justify-center rounded text-muted hover:text-danger hover:bg-surface p-0.5 cursor-pointer disabled:cursor-not-allowed"
+                  className="inline-flex items-center justify-center rounded-[6px] text-muted hover:text-danger hover:bg-surface p-1 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <HiOutlineXMark className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -238,13 +238,13 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
           id={popoverId}
           role="dialog"
           aria-label="Select degrees"
-          className="absolute left-0 right-0 z-30 mt-1.5 rounded-lg border border-line bg-surface shadow-md p-3 space-y-2.5"
+          className="absolute left-0 right-0 z-30 mt-1.5 rounded-[14px] border border-line bg-surface shadow-[0_4px_16px_rgb(16_42_46/0.1)] p-3 space-y-2.5"
         >
           <div>
             <input
               ref={filterRef}
               type="text"
-              className="app-input min-h-[36px] py-1.5 text-sm"
+              className="app-input min-h-[44px] py-2 text-sm"
               placeholder="Filter degrees…"
               aria-label="Filter degrees"
               value={filterText}
@@ -255,7 +255,7 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
           <div
             role="group"
             aria-label="Available degrees"
-            className="max-h-52 overflow-y-auto divide-y divide-line/50 border border-line rounded-md bg-canvas/40"
+            className="max-h-52 overflow-y-auto divide-y divide-line/50 border border-line rounded-[10px] bg-canvas/40"
           >
             {filteredOptions.length === 0 ? (
               <p className="px-3 py-3 text-xs text-muted">No matching degrees.</p>
@@ -265,13 +265,13 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
                 return (
                   <label
                     key={opt}
-                    className="flex items-center gap-2.5 px-3 py-2 text-sm text-ink hover:bg-surface cursor-pointer"
+                    className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 text-sm text-ink hover:bg-surface cursor-pointer"
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleOption(opt)}
-                      className="h-4 w-4 rounded cursor-pointer accent-[#147d78]"
+                      className="app-checkbox"
                     />
                     <span className="font-medium">{opt}</span>
                   </label>
@@ -281,7 +281,7 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
           </div>
 
           <div className="border-t border-line pt-2.5 space-y-1.5">
-            <label htmlFor={`${popoverId}-custom`} className="block text-xs font-semibold text-muted">
+            <label htmlFor={`${popoverId}-custom`} className="block text-xs font-medium text-muted">
               Add other degree
             </label>
             <div className="flex items-center gap-2">
@@ -289,7 +289,7 @@ const DegreeSelect = ({ id, value = "", onChange, disabled = false, invalid = fa
                 id={`${popoverId}-custom`}
                 type="text"
                 maxLength={MAX_CUSTOM_LENGTH}
-                className="app-input min-h-[36px] py-1.5 text-sm"
+                className="app-input min-h-[44px] py-2 text-sm"
                 placeholder="e.g. FACS (max 40 chars)"
                 value={customText}
                 onChange={(e) => {

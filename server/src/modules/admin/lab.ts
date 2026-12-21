@@ -3,32 +3,40 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { labOrders, medicalRecords, patients } from "../../db/schema";
+import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { dhakaToday, isDateString } from "../../lib/time";
 import { uploadSingle } from "../../lib/upload";
 import { parse } from "../../lib/validate";
 import { CATEGORIES, selectRecordDtos, toRecordDto } from "../records/dto";
+import { deriveLabReportCategory, deriveLabReportTitle, LAB_REPORT_MAX_TITLE_LENGTH } from "../lab-orders/catalog";
 import { orderDto } from "../lab-orders/routes";
 
 const STATUSES = ["pending", "completed", "cancelled"] as const;
-const blankToUndefined = (v: unknown) => (v === "" ? undefined : v);
+const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
 export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
   const { db, storage } = deps;
   const router = Router();
 
+  const testDateField = z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .refine(isDateString, "testDate must be YYYY-MM-DD")
+      .refine((d) => d <= dhakaToday(deps.now()), "testDate cannot be in the future")
+      .optional(),
+  );
   const recordFields = z.object({
     category: z.enum(CATEGORIES),
-    title: z.string().trim().min(1).max(120),
-    testDate: z.preprocess(
-      blankToUndefined,
-      z
-        .string()
-        .refine(isDateString, "testDate must be YYYY-MM-DD")
-        .refine((d) => d <= dhakaToday(deps.now()), "testDate cannot be in the future")
-        .optional(),
-    ),
+    title: z.string().trim().min(1).max(LAB_REPORT_MAX_TITLE_LENGTH),
+    testDate: testDateField,
+  });
+  const labReportFields = z.object({
+    category: z.preprocess(blankToUndefined, z.enum(CATEGORIES).optional()),
+    title: z.preprocess(blankToUndefined, z.string().trim().min(1).max(LAB_REPORT_MAX_TITLE_LENGTH).optional()),
+    testDate: testDateField,
   });
   const createRecordSchema = recordFields.extend({ patientId: z.string().uuid() });
   const listQuery = z.object({ status: z.enum(STATUSES).optional() });
@@ -103,10 +111,24 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     const notFound = new HttpError(404, "not_found", "Lab order not found");
     const id = String(req.params.id);
     if (!isUuid(id)) throw notFound;
-    const body = parse(recordFields, req.body ?? {});
-    const [order] = await db.select({ patientId: labOrders.patientId }).from(labOrders).where(eq(labOrders.id, id));
+    const body = parse(labReportFields, req.body ?? {});
+    const [order] = await db
+      .select({
+        patientId: labOrders.patientId,
+        tests: labOrders.tests,
+        patientName: patients.fullName,
+        patientCode: patients.patientCode,
+      })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .where(eq(labOrders.id, id));
     if (!order) throw notFound;
     const userId = req.user!.id;
+    const resolved: RecordInput = {
+      category: body.category ?? deriveLabReportCategory(order.tests),
+      title: body.title ?? deriveLabReportTitle(order.tests),
+      testDate: body.testDate,
+    };
 
     const recordId = await withUploadedFile(order.patientId, req.file!, (f) =>
       db.transaction(async (tx) => {
@@ -119,11 +141,18 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
         if (done.length === 0) throw new HttpError(409, "order_not_pending", "Lab order is not pending");
         const [rec] = await tx
           .insert(medicalRecords)
-          .values({ ...recordValues(order.patientId, body, f, userId), labOrderId: id })
+          .values({ ...recordValues(order.patientId, resolved, f, userId), labOrderId: id })
           .returning({ id: medicalRecords.id });
         return rec.id;
       }),
     );
+    await recordAudit(db, req, {
+      action: "lab_order.report",
+      targetType: "lab_order",
+      targetId: id,
+      summary: `Submitted lab report for ${order.patientName} (${order.patientCode})`,
+      metadata: { recordId, category: resolved.category, title: resolved.title },
+    });
     res.status(201).json(await recordDto(recordId));
   });
 
@@ -139,7 +168,10 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
 
   router.post("/admin/records", ...guard, uploadSingle("file"), async (req, res) => {
     const body = parse(createRecordSchema, req.body ?? {});
-    const [p] = await db.select({ id: patients.id }).from(patients).where(eq(patients.id, body.patientId));
+    const [p] = await db
+      .select({ id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode })
+      .from(patients)
+      .where(eq(patients.id, body.patientId));
     if (!p) throw new HttpError(404, "patient_not_found", "Patient not found");
     const userId = req.user!.id;
     const recordId = await withUploadedFile(p.id, req.file!, async (f) => {
@@ -148,6 +180,13 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
         .values(recordValues(p.id, body, f, userId))
         .returning({ id: medicalRecords.id });
       return rec.id;
+    });
+    await recordAudit(db, req, {
+      action: "record.upload",
+      targetType: "record",
+      targetId: recordId,
+      summary: `Uploaded record "${body.title}" for ${p.fullName} (${p.patientCode})`,
+      metadata: { patientId: p.id, category: body.category, title: body.title },
     });
     res.status(201).json(await recordDto(recordId));
   });

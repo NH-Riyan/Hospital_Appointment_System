@@ -1,19 +1,23 @@
 /* eslint-disable react/prop-types */
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
-import { apiErrorMessage } from "../../utils/dhakaDate";
+import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 
 const canCompleteAppointment = (apt) =>
-  Boolean(apt && apt.status !== "completed" && apt.status !== "cancelled");
+  Boolean(apt && ["booked", "checked_in", "in_progress"].includes(apt.status));
 
-const DoctorAppointmentActions = ({ appointment, role }) => {
+const DoctorAppointmentActions = ({ appointment, role, doctorStatus }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
+  const [actionError, setActionError] = useState("");
+  const today = dhakaToday();
 
   const complete = useMutation({
     mutationFn: async () =>
       (await axiosSecure.post(`/doctor/appointments/${appointment.id}/complete`)).data,
+    onMutate: () => setActionError(""),
     onSuccess: async () => {
       queryClient.invalidateQueries({ queryKey: ["appointment", appointment.id] });
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
@@ -27,18 +31,22 @@ const DoctorAppointmentActions = ({ appointment, role }) => {
     onError: (err) => {
       queryClient.invalidateQueries({ queryKey: ["appointment", appointment.id] });
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+      const msg = apiErrorMessage(err, "Failed to complete the appointment.");
+      setActionError(msg);
       Swal.fire({
         title: "Could not complete",
-        text: apiErrorMessage(err, "Failed to complete the appointment."),
+        text: msg,
         icon: "error",
         confirmButtonColor: "#147d78",
       });
     },
   });
 
-  if (role !== "doctor" || !canCompleteAppointment(appointment)) {
+  if (role !== "doctor" || doctorStatus === "suspended" || !canCompleteAppointment(appointment)) {
     return null;
   }
+
+  const isFuture = appointment.date > today;
 
   const handleComplete = async () => {
     const result = await Swal.fire({
@@ -47,7 +55,7 @@ const DoctorAppointmentActions = ({ appointment, role }) => {
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#147d78",
-      cancelButtonColor: "#6b7280",
+      cancelButtonColor: "#52686d",
       confirmButtonText: "Yes, mark completed",
       cancelButtonText: "Cancel",
     });
@@ -56,13 +64,28 @@ const DoctorAppointmentActions = ({ appointment, role }) => {
     }
   };
 
+  if (isFuture) {
+    return (
+      <div data-slot="doctor-actions" className="w-full sm:w-auto">
+        <p className="app-notice text-sm">
+          Scheduled for a future date — completion becomes available on the visit date.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div data-slot="doctor-actions">
+    <div data-slot="doctor-actions" className="space-y-3 w-full sm:w-auto">
+      {actionError && (
+        <p role="alert" className="app-notice app-notice-danger font-medium">
+          {actionError}
+        </p>
+      )}
       <button
         type="button"
         onClick={handleComplete}
         disabled={complete.isPending}
-        className="app-action"
+        className="app-action w-full sm:w-auto"
       >
         {complete.isPending ? "Completing…" : "Mark completed"}
       </button>

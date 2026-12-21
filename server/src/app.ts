@@ -25,6 +25,7 @@ export type AppDeps = {
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
+  app.set("trust proxy", config.TRUST_PROXY);
   app.use(cors({ origin: config.CLIENT_ORIGIN }));
   app.use(express.json());
 

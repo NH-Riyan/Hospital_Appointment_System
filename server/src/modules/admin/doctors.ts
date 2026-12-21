@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { departments, doctorDocuments, doctors, users } from "../../db/schema";
+import { auditDoctorName, recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { parse } from "../../lib/validate";
@@ -13,6 +14,7 @@ const DOC_URL_TTL_SECONDS = 300;
 
 const listQuery = z.object({ status: z.enum(STATUSES).optional() });
 const rejectSchema = z.object({ reason: z.string().trim().min(5).max(500) }).strict();
+const suspendSchema = z.object({ reason: z.string().trim().min(1).max(500).optional() }).strict();
 const rejectChangesSchema = z.object({ note: z.string().trim().min(1).max(500) }).strict();
 
 type Status = (typeof STATUSES)[number];
@@ -166,21 +168,54 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
     if (profile.missing.length > 0) {
       throw new HttpError(422, "incomplete_profile", "Profile is incomplete", profile.missing);
     }
-    res.json(await transition(id, "pending", { status: "approved", approvedAt: deps.now(), rejectionReason: null }));
+    const updated = await transition(id, "pending", { status: "approved", approvedAt: deps.now(), rejectionReason: null });
+    await recordAudit(db, req, {
+      action: "doctor.approve",
+      targetType: "doctor",
+      targetId: id,
+      summary: `Approved ${auditDoctorName(updated.name)}`,
+    });
+    res.json(updated);
   });
 
   router.post("/admin/doctors/:id/reject", ...guard, async (req, res) => {
     const id = idParam(req.params.id);
     const { reason } = parse(rejectSchema, req.body);
-    res.json(await transition(id, "pending", { status: "rejected", rejectionReason: reason }));
+    const updated = await transition(id, "pending", { status: "rejected", rejectionReason: reason });
+    await recordAudit(db, req, {
+      action: "doctor.reject",
+      targetType: "doctor",
+      targetId: id,
+      summary: `Rejected ${auditDoctorName(updated.name)}`,
+      metadata: { reason },
+    });
+    res.json(updated);
   });
 
   router.post("/admin/doctors/:id/suspend", ...guard, async (req, res) => {
-    res.json(await transition(idParam(req.params.id), "approved", { status: "suspended" }));
+    const id = idParam(req.params.id);
+    const { reason } = parse(suspendSchema, req.body ?? {});
+    const updated = await transition(id, "approved", { status: "suspended" });
+    await recordAudit(db, req, {
+      action: "doctor.suspend",
+      targetType: "doctor",
+      targetId: id,
+      summary: `Suspended ${auditDoctorName(updated.name)}`,
+      metadata: reason ? { reason } : null,
+    });
+    res.json(updated);
   });
 
   router.post("/admin/doctors/:id/reinstate", ...guard, async (req, res) => {
-    res.json(await transition(idParam(req.params.id), "suspended", { status: "approved" }));
+    const id = idParam(req.params.id);
+    const updated = await transition(id, "suspended", { status: "approved" });
+    await recordAudit(db, req, {
+      action: "doctor.reinstate",
+      targetType: "doctor",
+      targetId: id,
+      summary: `Reinstated ${auditDoctorName(updated.name)}`,
+    });
+    res.json(updated);
   });
 
   router.post("/admin/doctors/:id/changes/approve", ...guard, async (req, res) => {
@@ -215,7 +250,15 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
     if (updated.length === 0) {
       throw new HttpError(409, "no_pending_changes", "Doctor has no pending profile changes");
     }
-    res.json(await detail(id));
+    const updatedDetail = await detail(id);
+    await recordAudit(db, req, {
+      action: "doctor.changes_approve",
+      targetType: "doctor",
+      targetId: id,
+      summary: `Approved profile changes for ${auditDoctorName(updatedDetail.name)}`,
+      metadata: { fields: Object.keys(pc), changes: pc },
+    });
+    res.json(updatedDetail);
   });
 
   router.post("/admin/doctors/:id/changes/reject", ...guard, async (req, res) => {
@@ -235,7 +278,15 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
       if (!exists) throw notFound();
       throw new HttpError(409, "no_pending_changes", "Doctor has no pending profile changes");
     }
-    res.json(await detail(id));
+    const updatedDetail = await detail(id);
+    await recordAudit(db, req, {
+      action: "doctor.changes_reject",
+      targetType: "doctor",
+      targetId: id,
+      summary: `Rejected profile changes for ${auditDoctorName(updatedDetail.name)}`,
+      metadata: { note },
+    });
+    res.json(updatedDetail);
   });
 
   return router;

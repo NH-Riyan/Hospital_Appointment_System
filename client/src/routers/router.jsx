@@ -24,6 +24,8 @@ import ReportSubmit from "../pages/admin/ReportSubmit";
 import ReportHistory from "../pages/admin/ReportHistory";
 import Departments from "../pages/admin/Departments";
 import DirectReportUpload from "../pages/admin/DirectReportUpload";
+import AppointmentsOverview from "../pages/admin/AppointmentsOverview";
+import AuditLog from "../pages/admin/AuditLog";
 import UserReport from "../pages/UserReport.jsx/UserReport.jsx";
 import RecordsLibrary from "../pages/Records/RecordsLibrary";
 import NotFound from "../pages/NotFound";
@@ -82,7 +84,7 @@ export const router = createBrowserRouter([
         path: "/appointment-details/:id",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["doctor", "patient"]}>
+            <RoleRoute roles={["doctor", "patient", "admin"]}>
               <AppointmentDetails></AppointmentDetails>
             </RoleRoute>
           </PrivateRoutes>
@@ -159,6 +161,26 @@ export const router = createBrowserRouter([
           <PrivateRoutes>
             <RoleRoute roles={["admin"]}>
               <ReportHistory></ReportHistory>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/appointments",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <AppointmentsOverview></AppointmentsOverview>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/audit-log",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <AuditLog></AuditLog>
             </RoleRoute>
           </PrivateRoutes>
         ),

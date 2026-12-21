@@ -1,8 +1,14 @@
 import { useId, useState } from "react";
+import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FaEdit, FaPlus } from "react-icons/fa";
+import { HiOutlinePencilSquare, HiOutlinePlus } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { EmptyState, ErrorState, LoadingState, PageHeader } from "../../component/UI";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+} from "../../component/UI";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 
 function validateDepartmentName(raw) {
@@ -111,12 +117,21 @@ const Departments = () => {
         <PageHeader
           title="Departments"
           description="Create and rename hospital departments used across doctor profiles and search."
+          action={
+            <Link to="/docList" className="app-action app-action-secondary">
+              Doctor directory
+            </Link>
+          }
         />
 
         {/* Create Form */}
         <section className="app-surface p-5 sm:p-6 space-y-4">
           <h2 className="app-section-title">Add new department</h2>
-          <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-3" noValidate>
+          <form
+            onSubmit={handleCreate}
+            className="flex flex-wrap items-end gap-3"
+            noValidate
+          >
             <div className="app-field flex-1 min-w-[200px]">
               <label htmlFor={newNameId} className="app-label">
                 Department name
@@ -141,7 +156,7 @@ const Departments = () => {
               disabled={createMutation.isPending}
               className="app-action"
             >
-              <FaPlus className="w-3.5 h-3.5" aria-hidden="true" />
+              <HiOutlinePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
               {createMutation.isPending ? "Adding…" : "Add department"}
             </button>
           </form>
@@ -170,100 +185,188 @@ const Departments = () => {
             description="Create the first department using the form above."
           />
         ) : (
-          <div className="app-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Slug</th>
-                  <th className="text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {departments.map((dept) => {
-                  const isEditing = editingId === dept.id;
-                  const editInputId = `dept-edit-input-${dept.id}`;
-                  return (
-                    <tr key={dept.id}>
-                      <td>
-                        {isEditing ? (
-                          <form
-                            id={`dept-edit-${dept.id}`}
-                            onSubmit={(e) => handleUpdate(e, dept.id)}
-                            className="app-field"
-                            noValidate
-                          >
-                            <label htmlFor={editInputId} className="sr-only">
-                              Edit department name
-                            </label>
-                            <input
-                              id={editInputId}
-                              type="text"
-                              maxLength={80}
-                              value={editName}
-                              disabled={updateMutation.isPending}
-                              aria-invalid={Boolean(editError)}
-                              onChange={(e) => {
-                                setEditName(e.target.value);
-                                setEditError("");
-                              }}
-                              className="app-input max-w-sm"
-                              autoFocus
-                            />
-                            {editError && (
-                              <p role="alert" className="app-error-text">
-                                {editError}
-                              </p>
-                            )}
-                          </form>
-                        ) : (
-                          <span className="font-semibold text-ink text-sm">
-                            {dept.name}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <span className="font-mono text-xs text-muted">
-                          {dept.slug}
-                        </span>
-                      </td>
-                      <td className="text-right">
-                        {isEditing ? (
-                          <div className="inline-flex gap-2">
-                            <button
-                              type="submit"
-                              form={`dept-edit-${dept.id}`}
-                              disabled={updateMutation.isPending}
-                              className="app-action app-action-sm"
+          <>
+            <div className="hidden md:block app-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Slug</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {departments.map((dept) => {
+                    const isEditing = editingId === dept.id;
+                    const editInputId = `dept-edit-input-${dept.id}`;
+                    return (
+                      <tr key={dept.id}>
+                        <td>
+                          {isEditing ? (
+                            <form
+                              id={`dept-edit-${dept.id}`}
+                              onSubmit={(e) => handleUpdate(e, dept.id)}
+                              className="app-field"
+                              noValidate
                             >
-                              {updateMutation.isPending ? "Saving…" : "Save"}
-                            </button>
+                              <label htmlFor={editInputId} className="sr-only">
+                                Edit department name
+                              </label>
+                              <input
+                                id={editInputId}
+                                type="text"
+                                maxLength={80}
+                                value={editName}
+                                disabled={updateMutation.isPending}
+                                aria-invalid={Boolean(editError)}
+                                onChange={(e) => {
+                                  setEditName(e.target.value);
+                                  setEditError("");
+                                }}
+                                className="app-input max-w-sm"
+                                autoFocus
+                              />
+                              {editError && (
+                                <p role="alert" className="app-error-text">
+                                  {editError}
+                                </p>
+                              )}
+                            </form>
+                          ) : (
+                            <span className="font-semibold text-ink text-sm">
+                              {dept.name}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span className="font-mono text-xs text-muted">
+                            {dept.slug}
+                          </span>
+                        </td>
+                        <td className="text-right">
+                          {isEditing ? (
+                            <div className="inline-flex gap-2">
+                              <button
+                                type="submit"
+                                form={`dept-edit-${dept.id}`}
+                                disabled={updateMutation.isPending}
+                                className="app-action app-action-sm"
+                              >
+                                {updateMutation.isPending ? "Saving…" : "Save"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={updateMutation.isPending}
+                                onClick={cancelEdit}
+                                className="app-action app-action-secondary app-action-sm"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              disabled={updateMutation.isPending}
-                              onClick={cancelEdit}
+                              onClick={() => startEdit(dept)}
                               className="app-action app-action-secondary app-action-sm"
                             >
-                              Cancel
+                              <HiOutlinePencilSquare
+                                className="w-4 h-4 shrink-0"
+                                aria-hidden="true"
+                              />
+                              Rename
                             </button>
-                          </div>
-                        ) : (
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="md:hidden app-surface divide-y divide-line" role="list">
+              {departments.map((dept) => {
+                const isEditing = editingId === dept.id;
+                const editInputId = `dept-mobile-edit-${dept.id}`;
+
+                return (
+                  <li key={dept.id} className="p-4 space-y-3">
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => handleUpdate(e, dept.id)}
+                        className="space-y-3"
+                        noValidate
+                      >
+                        <div className="app-field">
+                          <label htmlFor={editInputId} className="app-label">
+                            Department name
+                          </label>
+                          <input
+                            id={editInputId}
+                            type="text"
+                            maxLength={80}
+                            value={editName}
+                            disabled={updateMutation.isPending}
+                            aria-invalid={Boolean(editError)}
+                            onChange={(e) => {
+                              setEditName(e.target.value);
+                              setEditError("");
+                            }}
+                            className="app-input"
+                            autoFocus
+                          />
+                          {editError && (
+                            <p role="alert" className="app-error-text">
+                              {editError}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="submit"
+                            disabled={updateMutation.isPending}
+                            className="app-action app-action-sm"
+                          >
+                            {updateMutation.isPending ? "Saving…" : "Save"}
+                          </button>
                           <button
                             type="button"
-                            onClick={() => startEdit(dept)}
+                            disabled={updateMutation.isPending}
+                            onClick={cancelEdit}
                             className="app-action app-action-secondary app-action-sm"
                           >
-                            <FaEdit className="w-3.5 h-3.5" aria-hidden="true" />{" "}
-                            Rename
+                            Cancel
                           </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink text-sm truncate">
+                            {dept.name}
+                          </p>
+                          <p className="font-mono text-xs text-muted truncate">
+                            {dept.slug}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => startEdit(dept)}
+                          className="app-action app-action-secondary app-action-sm shrink-0"
+                        >
+                          <HiOutlinePencilSquare
+                            className="w-4 h-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          Rename
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </div>
     </div>

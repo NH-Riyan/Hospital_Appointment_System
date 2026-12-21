@@ -263,6 +263,7 @@ describe("POST /api/appointments/:id/cancel", () => {
     expect(r.body.cancelledAt).toBe(deps.now().toISOString());
     const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
     expect(row.cancelledAt).not.toBeNull();
+    expect(row.cancelledByUserId).toBe(p.user.id);
   });
 
   it("today's booking -> 409 cannot_cancel; cancelling twice -> 409", async () => {

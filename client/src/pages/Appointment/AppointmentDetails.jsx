@@ -21,7 +21,7 @@ import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
 import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE, canCancelAppointment } from "../../utils/appointments";
-import { doctorDisplayName } from "../../utils/doctorName";
+import { doctorDisplayName, getInitials } from "../../utils/doctorName";
 import { categoryLabel, formatSize } from "../../utils/records";
 import { formatRange12, formatTime12 } from "../../utils/time12";
 import { relativeDay } from "../../utils/relativeDay";
@@ -34,6 +34,9 @@ import {
 const AppointmentDetails = () => {
   const { me } = useMe();
   const role = me?.role;
+  const backTo = role === "admin" ? "/admin/appointments" : "/appointments";
+  const backLabel =
+    role === "admin" ? "Appointments overview" : role === "doctor" ? "Appointments" : "My appointments";
   const { id } = useParams();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
@@ -88,11 +91,11 @@ const AppointmentDetails = () => {
       <div className="bg-canvas min-h-screen">
         <div className="app-content space-y-4">
           <Link
-            to="/appointments"
+            to={backTo}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-strong hover:text-brand"
           >
             <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
-            {role === "doctor" ? "Appointments" : "My appointments"}
+            {backLabel}
           </Link>
           <ErrorState
             title={notFound ? "Appointment not found" : "Failed to load appointment details"}
@@ -120,6 +123,7 @@ const AppointmentDetails = () => {
   } = appointment;
 
   const isPatient = role === "patient";
+  const isDoctor = role === "doctor";
   const showCancel = isPatient && canCancelAppointment(appointment);
 
   const doctorName = doctorDisplayName(doctor?.name);
@@ -129,16 +133,213 @@ const AppointmentDetails = () => {
   const sessionRange12 = session ? formatRange12(session.startTime, session.endTime) : "";
   const guidance = STATUS_GUIDANCE[status] || "";
 
+  if (isDoctor) {
+    const patientName = patient?.fullName || "Patient";
+    const patientInitials = getInitials(patientName, "P");
+    const patientMeta = [
+      patient?.patientCode || null,
+      patient?.age != null ? `${patient.age} yrs` : null,
+      patient?.gender || null,
+    ].filter(Boolean);
+    const isSuspended = me?.doctorStatus === "suspended";
+
+    return (
+      <div className="bg-canvas min-h-screen">
+        <div className="app-content space-y-6">
+          <div>
+            <Link
+              to="/appointments"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-strong hover:text-brand min-h-[44px] py-2"
+            >
+              <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
+              Daily queue
+            </Link>
+          </div>
+
+          {isSuspended && (
+            <div role="status" className="app-notice app-notice-danger">
+              <p className="font-semibold">Account suspended</p>
+              <p className="text-sm mt-0.5">
+                Your profile is suspended. Booking and completion actions are disabled.
+              </p>
+            </div>
+          )}
+
+          {/* 1. Patient first */}
+          <section className="app-surface p-5 sm:p-6 space-y-5" aria-labelledby="doctor-patient-heading">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <div
+                  aria-hidden="true"
+                  className="w-14 h-14 rounded-[12px] bg-brand-soft border border-[rgb(20_125_120/0.2)] text-brand-strong flex items-center justify-center font-display text-lg font-bold shrink-0 select-none"
+                >
+                  {patientInitials}
+                </div>
+                <div className="min-w-0">
+                  <h1
+                    id="doctor-patient-heading"
+                    className="app-heading truncate"
+                  >
+                    {patientName}
+                  </h1>
+                  {patientMeta.length > 0 && (
+                    <p className="text-sm text-muted font-mono tabular-nums mt-1">
+                      {patientMeta.join(" · ")}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {relLabel && (
+                  <span className="inline-flex items-center min-h-[28px] px-2.5 py-1 rounded-[8px] bg-brand-soft text-brand-strong text-[13px] font-semibold">
+                    {relLabel}
+                  </span>
+                )}
+                <StatusBadge tone={STATUS_TONE[status]}>
+                  {STATUS_LABEL[status] || status}
+                </StatusBadge>
+              </div>
+            </div>
+
+            {/* 2. Ticket (serial, date, time) */}
+            <div className="app-panel-soft p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-4 gap-4 items-center">
+              <div>
+                <p className="text-xs font-medium text-muted">Serial</p>
+                <p
+                  className={`font-display text-3xl font-bold tabular-nums leading-tight mt-0.5 ${
+                    status === "cancelled" ? "text-muted line-through" : "text-brand-strong"
+                  }`}
+                >
+                  #{serialNo}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs font-medium text-muted">Date</p>
+                <p className="text-sm font-semibold text-ink mt-1">{longDate}</p>
+              </div>
+
+              <div>
+                <p className="text-xs font-medium text-muted">Time</p>
+                <p className="text-sm font-semibold text-ink tabular-nums mt-1">
+                  {estTime12 ? `~${estTime12}` : "Queue-based"}
+                </p>
+                {sessionRange12 && (
+                  <p className="text-xs text-muted tabular-nums mt-0.5">
+                    Session {sessionRange12}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <p className="text-xs font-medium text-muted">Visit type &amp; fee</p>
+                <p className="text-sm font-semibold text-ink mt-1">
+                  {visitTypeLabel(type)}
+                </p>
+                <p className="text-xs font-semibold text-muted tabular-nums mt-0.5">
+                  {formatTaka(fee)}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Notes + 4. Attached records */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 space-y-6">
+              <section className="app-surface p-5 sm:p-6 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="app-icon-chip" aria-hidden="true">
+                    <HiOutlineUser className="w-[18px] h-[18px]" />
+                  </span>
+                  <h2 className="app-section-title">Patient notes</h2>
+                </div>
+                {notes ? (
+                  <p className="rounded-[10px] border border-line bg-canvas/60 px-4 py-3 text-sm text-ink leading-relaxed whitespace-pre-wrap">
+                    {notes}
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted">No notes added by the patient.</p>
+                )}
+              </section>
+
+              <section className="app-surface p-5 sm:p-6 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="app-icon-chip" aria-hidden="true">
+                    <HiOutlineDocumentText className="w-[18px] h-[18px]" />
+                  </span>
+                  <h2 className="app-section-title">Attached records</h2>
+                </div>
+
+                {records.length === 0 ? (
+                  <p className="text-sm text-muted">No records were attached to this appointment.</p>
+                ) : (
+                  <ul className="divide-y divide-line border border-line rounded-[12px]">
+                    {records.map((r) => (
+                      <li
+                        key={r.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold text-ink break-words">{r.title}</p>
+                          <p className="text-[13px] text-muted mt-0.5 tabular-nums">
+                            {[
+                              categoryLabel(r.category),
+                              r.testDate || null,
+                              r.facility || null,
+                              r.sizeBytes ? formatSize(r.sizeBytes) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        <OpenRecordButton
+                          recordId={r.id}
+                          className="app-action app-action-secondary app-action-sm w-full sm:w-auto shrink-0"
+                        >
+                          Open
+                        </OpenRecordButton>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+
+            <section className="lg:col-span-5 app-surface p-5 sm:p-6 space-y-5">
+              <div className="flex items-center gap-2.5">
+                <span className="app-icon-chip" aria-hidden="true">
+                  <HiOutlineClock className="w-[18px] h-[18px]" />
+                </span>
+                <h2 className="app-section-title">Status timeline</h2>
+              </div>
+              <StatusTimeline appointment={appointment} />
+            </section>
+          </div>
+
+          {/* 5. Doctor actions */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-1">
+            <DoctorAppointmentActions
+              appointment={appointment}
+              role={role}
+              doctorStatus={me?.doctorStatus}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
         <div>
           <Link
-            to="/appointments"
+            to={backTo}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-strong hover:text-brand min-h-[44px] py-2"
           >
             <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
-            {role === "doctor" ? "Appointments" : "My appointments"}
+            {backLabel}
           </Link>
         </div>
 

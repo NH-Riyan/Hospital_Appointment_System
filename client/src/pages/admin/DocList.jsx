@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import { HiOutlineXMark } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import { formatOrderDateSummary } from "../../component/Admin/adminTime";
 import {
   EmptyState,
   ErrorState,
@@ -17,6 +19,8 @@ import {
   formatDateLabel,
   formatTaka,
 } from "../../utils/dhakaDate";
+import { doctorDisplayName, getInitials } from "../../utils/doctorName";
+import { formatRange12 } from "../../utils/time12";
 
 const STATUS_TABS = [
   ["pending", "Pending"],
@@ -25,6 +29,8 @@ const STATUS_TABS = [
   ["suspended", "Suspended"],
   ["draft", "Draft"],
 ];
+
+const VALID_TABS = new Set([...STATUS_TABS.map(([v]) => v), "changes"]);
 
 const STATUS_TONE = {
   draft: "neutral",
@@ -98,8 +104,8 @@ function formatChangeRows(req) {
       before = before != null ? `${before} years` : "Not set";
       after = `${after} years`;
     } else if (key === "bio") {
-      before = before ? before : "Empty";
-      after = after ? after : "Empty";
+      before = before || "Empty";
+      after = after || "Empty";
     } else {
       before = before || "Not set";
       after = after || "Not set";
@@ -109,21 +115,89 @@ function formatChangeRows(req) {
   return rows;
 }
 
-const formatRequestedDate = (iso) => {
-  if (!iso) return "";
+function DoctorAvatarTile({ name, photoUrl, size = "md" }) {
+  const [failed, setFailed] = useState(false);
+  const sizeClass = size === "lg" ? "w-14 h-14 text-base" : "w-11 h-11 text-sm";
+
+  useEffect(() => {
+    setFailed(false);
+  }, [photoUrl]);
+
+  if (photoUrl && !failed) {
+    return (
+      <img
+        src={photoUrl}
+        alt={name}
+        onError={() => setFailed(true)}
+        className={`${sizeClass} rounded-[10px] object-cover object-top border border-line bg-canvas shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`${sizeClass} rounded-[10px] bg-brand-soft border border-[rgb(20_125_120/0.2)] text-brand-strong flex items-center justify-center font-display font-bold shrink-0 select-none`}
+    >
+      {getInitials(name, "D")}
+    </div>
+  );
+}
+
+const formatSubmittedLabel = (iso) => {
+  if (!iso) return "Not submitted";
   const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return "";
+  if (Number.isNaN(dt.getTime())) return "Not submitted";
   return formatDateLabel(dhakaToday(dt));
 };
 
 const DocList = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState("pending");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const statusFilter = VALID_TABS.has(tabParam) ? tabParam : "pending";
+
   const [selectedId, setSelectedId] = useState(null);
   const [openingDocId, setOpeningDocId] = useState(null);
   const [actingKey, setActingKey] = useState("");
   const [actingChangeKey, setActingChangeKey] = useState("");
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setSelectedId(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selectedId]);
+
+  const setTab = (nextTab) => {
+    setSearchParams(nextTab === "pending" ? {} : { tab: nextTab }, {
+      replace: true,
+    });
+  };
+
+  const { data: allDoctors = [] } = useQuery({
+    queryKey: ["adminDoctors", "all"],
+    queryFn: async () => (await axiosSecure.get("/admin/doctors")).data,
+  });
+
+  const statusCounts = useMemo(() => {
+    const counts = {
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+      suspended: 0,
+      draft: 0,
+    };
+    for (const d of allDoctors) {
+      if (d?.status && counts[d.status] !== undefined) {
+        counts[d.status] += 1;
+      }
+    }
+    return counts;
+  }, [allDoctors]);
 
   const {
     data: doctors = [],
@@ -177,9 +251,9 @@ const DocList = () => {
       return (await axiosSecure.post(`/admin/doctors/${id}/${action}`)).data;
     },
     onMutate: ({ id, action }) => setActingKey(`${id}:${action}`),
-    onSuccess: async (_updated, { action }) => {
+    onSuccess: async (updated, { action }) => {
       queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
-      queryClient.invalidateQueries({ queryKey: ["adminDoctor", _updated.id] });
+      queryClient.invalidateQueries({ queryKey: ["adminDoctor", updated.id] });
       queryClient.invalidateQueries({ queryKey: ["adminStats"] });
       const pastTense = {
         approve: "approved",
@@ -260,7 +334,7 @@ const DocList = () => {
     if (action === "reject") {
       const result = await Swal.fire({
         title: "Reject profile changes?",
-        text: `Provide a reason for rejecting ${req.name || "this doctor"}'s changes.`,
+        text: `Provide a reason for rejecting ${doctorDisplayName(req.name)}'s changes.`,
         input: "textarea",
         inputPlaceholder: "Explain what needs to be corrected…",
         inputAttributes: {
@@ -268,18 +342,14 @@ const DocList = () => {
           "aria-label": "Rejection note",
         },
         showCancelButton: true,
-        confirmButtonColor: "#dc2626",
-        cancelButtonColor: "#6b7280",
+        confirmButtonColor: "#a33d3d",
+        cancelButtonColor: "#52686d",
         confirmButtonText: "Reject changes",
         cancelButtonText: "Cancel",
         inputValidator: (value) => {
           const trimmed = String(value || "").trim();
-          if (!trimmed) {
-            return "Reason is required.";
-          }
-          if (trimmed.length > 500) {
-            return "Reason must be 500 characters or fewer.";
-          }
+          if (!trimmed) return "Reason is required.";
+          if (trimmed.length > 500) return "Reason must be 500 characters or fewer.";
           return undefined;
         },
       });
@@ -295,11 +365,11 @@ const DocList = () => {
 
     const result = await Swal.fire({
       title: "Approve profile changes?",
-      text: `Apply the requested changes to ${req.name || "this doctor"}'s live profile?`,
+      text: `Apply the requested changes to ${doctorDisplayName(req.name)}'s live profile?`,
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#147d78",
-      cancelButtonColor: "#6b7280",
+      cancelButtonColor: "#52686d",
       confirmButtonText: "Yes, approve",
       cancelButtonText: "Cancel",
     });
@@ -311,11 +381,12 @@ const DocList = () => {
 
   const handleConfirmAction = async (doc, action) => {
     if (actionMutation.isPending) return;
+    const displayName = doctorDisplayName(doc.name);
 
     if (action === "reject") {
       const result = await Swal.fire({
         title: "Reject doctor profile?",
-        text: `Provide a reason for rejecting ${doc.name || "this doctor"}.`,
+        text: `Provide a reason for rejecting ${displayName}.`,
         input: "textarea",
         inputPlaceholder: "Explain what needs to be updated (5–500 characters)…",
         inputAttributes: {
@@ -323,8 +394,8 @@ const DocList = () => {
           "aria-label": "Rejection reason",
         },
         showCancelButton: true,
-        confirmButtonColor: "#dc2626",
-        cancelButtonColor: "#6b7280",
+        confirmButtonColor: "#a33d3d",
+        cancelButtonColor: "#52686d",
         confirmButtonText: "Reject profile",
         cancelButtonText: "Cancel",
         inputValidator: (value) => {
@@ -351,19 +422,19 @@ const DocList = () => {
     const copy = {
       approve: {
         title: "Approve doctor?",
-        text: `Approve ${doc.name || "this doctor"} so patients can book appointments?`,
+        text: `Approve ${displayName} so patients can book appointments?`,
         confirmText: "Yes, approve",
         color: "#147d78",
       },
       suspend: {
         title: "Suspend doctor?",
-        text: `Suspend ${doc.name || "this doctor"}? Their profile will be hidden from booking.`,
+        text: `Suspend ${displayName}? Their profile will be hidden from patient search and booking.`,
         confirmText: "Yes, suspend",
-        color: "#dc2626",
+        color: "#a33d3d",
       },
       reinstate: {
         title: "Reinstate doctor?",
-        text: `Reinstate ${doc.name || "this doctor"} back to approved status?`,
+        text: `Reinstate ${displayName} back to approved status?`,
         confirmText: "Yes, reinstate",
         color: "#147d78",
       },
@@ -372,10 +443,10 @@ const DocList = () => {
     const result = await Swal.fire({
       title: copy.title,
       text: copy.text,
-      icon: "question",
+      icon: action === "suspend" ? "warning" : "question",
       showCancelButton: true,
       confirmButtonColor: copy.color,
-      cancelButtonColor: "#6b7280",
+      cancelButtonColor: "#52686d",
       confirmButtonText: copy.confirmText,
       cancelButtonText: "Cancel",
     });
@@ -430,10 +501,7 @@ const DocList = () => {
             <button
               type="button"
               disabled={actionMutation.isPending}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleConfirmAction(doc, "approve");
-              }}
+              onClick={() => handleConfirmAction(doc, "approve")}
               className={`app-action ${sizeCls}`}
             >
               {busyApprove ? "Approving…" : "Approve"}
@@ -441,10 +509,7 @@ const DocList = () => {
             <button
               type="button"
               disabled={actionMutation.isPending}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleConfirmAction(doc, "reject");
-              }}
+              onClick={() => handleConfirmAction(doc, "reject")}
               className={`app-action app-action-danger ${sizeCls}`}
             >
               {busyReject ? "Rejecting…" : "Reject"}
@@ -455,10 +520,7 @@ const DocList = () => {
           <button
             type="button"
             disabled={actionMutation.isPending}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleConfirmAction(doc, "suspend");
-            }}
+            onClick={() => handleConfirmAction(doc, "suspend")}
             className={`app-action app-action-danger ${sizeCls}`}
           >
             {busySuspend ? "Suspending…" : "Suspend"}
@@ -468,10 +530,7 @@ const DocList = () => {
           <button
             type="button"
             disabled={actionMutation.isPending}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleConfirmAction(doc, "reinstate");
-            }}
+            onClick={() => handleConfirmAction(doc, "reinstate")}
             className={`app-action ${sizeCls}`}
           >
             {busyReinstate ? "Reinstating…" : "Reinstate"}
@@ -486,11 +545,19 @@ const DocList = () => {
       <div className="app-content space-y-6">
         <PageHeader
           title="Doctor verification & directory"
-          description="Inspect submitted credentials, schedules, and manage doctor status."
+          description="Review submitted credentials, manage approvals, and process profile change requests."
+          action={
+            <Link
+              to="/admin/departments"
+              className="app-action app-action-secondary"
+            >
+              Departments
+            </Link>
+          }
         />
 
-        {/* Status Tabs */}
-        <div className="app-tabs" role="tablist" aria-label="Doctor status filter">
+        {/* Status Tabs with counts */}
+        <div className="app-tabs max-w-full" role="tablist" aria-label="Doctor status filter">
           {STATUS_TABS.map(([value, label]) => {
             const active = statusFilter === value;
             return (
@@ -499,10 +566,10 @@ const DocList = () => {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setStatusFilter(value)}
-                className="app-tab"
+                onClick={() => setTab(value)}
+                className="app-tab tabular-nums"
               >
-                {label}
+                {label} ({statusCounts[value] ?? 0})
               </button>
             );
           })}
@@ -510,14 +577,14 @@ const DocList = () => {
             type="button"
             role="tab"
             aria-selected={statusFilter === "changes"}
-            onClick={() => setStatusFilter("changes")}
-            className="app-tab"
+            onClick={() => setTab("changes")}
+            className="app-tab tabular-nums"
           >
             Profile changes ({changeRequests.length})
           </button>
         </div>
 
-        {/* List */}
+        {/* Content */}
         {statusFilter === "changes" ? (
           changesLoading ? (
             <LoadingState label="Loading profile change requests" />
@@ -545,40 +612,35 @@ const DocList = () => {
                 const busyReject =
                   changeActionMutation.isPending &&
                   actingChangeKey === `${req.id}:reject`;
-                const requestedDate = formatRequestedDate(req.pendingChangesAt);
+                const requested = formatOrderDateSummary(req.pendingChangesAt);
 
                 return (
                   <article key={req.id} className="app-surface p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        {req.photoUrl ? (
-                          <img
-                            src={req.photoUrl}
-                            alt={req.name}
-                            className="w-12 h-12 rounded-full object-cover border border-line shrink-0"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-full bg-brand-soft text-brand border border-line flex items-center justify-center font-bold text-base shrink-0">
-                            {req.name?.charAt(0) || "D"}
-                          </div>
-                        )}
+                        <DoctorAvatarTile name={req.name} photoUrl={req.photoUrl} />
                         <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedId(req.id)}
-                            className="text-left font-semibold text-ink hover:text-brand transition-colors"
-                          >
-                            {req.name}
-                          </button>
-                          {requestedDate && (
-                            <p className="text-xs text-muted">
-                              requested {requestedDate}
+                          <h2 className="text-[16px] font-semibold text-ink truncate">
+                            {doctorDisplayName(req.name)}
+                          </h2>
+                          {req.pendingChangesAt && (
+                            <p className="text-[13px] text-muted tabular-nums">
+                              Requested {requested.relative ? `${requested.relative} · ` : ""}
+                              {requested.absolute}
+                              {requested.time ? `, ${requested.time}` : ""}
                             </p>
                           )}
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(req.id)}
+                          className="app-action app-action-secondary app-action-sm"
+                        >
+                          Review
+                        </button>
                         <button
                           type="button"
                           disabled={changeActionMutation.isPending}
@@ -646,124 +708,58 @@ const DocList = () => {
             description="Select another status tab to review other doctor accounts."
           />
         ) : (
-          <>
-            <div className="hidden md:block app-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Doctor</th>
-                    <th>Department</th>
-                    <th>Specialty</th>
-                    <th>BMDC Number</th>
-                    <th>Status</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {doctors.map((doc) => (
-                    <tr key={doc.id}>
-                      <td>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(doc.id)}
-                          className="text-left font-semibold text-ink hover:text-brand transition-colors"
-                        >
-                          {doc.name}
-                        </button>
-                        <p className="text-xs text-muted">{doc.email}</p>
-                      </td>
-                      <td>
-                        <span className="text-sm text-ink">
-                          {doc.departmentName || "Not set"}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="text-sm text-ink">
-                          {doc.specialty || "Not set"}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="text-xs font-mono text-muted">
-                          {doc.bmdcRegNo || "Not provided"}
-                        </span>
-                      </td>
-                      <td>
+          <ul className="app-surface divide-y divide-line" role="list">
+            {doctors.map((doc) => {
+              const submitted = formatSubmittedLabel(doc.submittedAt);
+              const specialtyText = [doc.specialty, doc.departmentName]
+                .filter(Boolean)
+                .join(" · ");
+
+              return (
+                <li
+                  key={doc.id}
+                  className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                    <DoctorAvatarTile name={doc.name} photoUrl={doc.photoUrl} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-[16px] font-semibold text-ink truncate">
+                          {doctorDisplayName(doc.name)}
+                        </h2>
                         <StatusBadge tone={STATUS_TONE[doc.status]}>
                           {STATUS_LABEL[doc.status] || doc.status}
                         </StatusBadge>
-                      </td>
-                      <td>
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedId(doc.id)}
-                            className="app-action app-action-secondary app-action-sm"
-                          >
-                            View details
-                          </button>
-                          {renderActions(doc, true)}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="md:hidden app-surface divide-y divide-line">
-              {doctors.map((doc) => (
-                <div key={doc.id} className="p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(doc.id)}
-                        className="text-left font-semibold text-ink hover:text-brand transition-colors"
-                      >
-                        {doc.name}
-                      </button>
-                      <p className="text-xs text-muted break-all">{doc.email}</p>
+                      </div>
+                      <p className="text-[14px] text-ink">
+                        {specialtyText || "Specialty not set"}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted tabular-nums">
+                        <span className="font-mono">
+                          BMDC: {doc.bmdcRegNo || "Not provided"}
+                        </span>
+                        <span>Submitted: {submitted}</span>
+                        {doc.email && (
+                          <span className="break-all">{doc.email}</span>
+                        )}
+                      </div>
                     </div>
-                    <StatusBadge tone={STATUS_TONE[doc.status]}>
-                      {STATUS_LABEL[doc.status] || doc.status}
-                    </StatusBadge>
                   </div>
 
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                    <div>
-                      <dt className="text-muted font-semibold">Department</dt>
-                      <dd className="text-ink font-medium">
-                        {doc.departmentName || "Not set"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted font-semibold">Specialty</dt>
-                      <dd className="text-ink font-medium">
-                        {doc.specialty || "Not set"}
-                      </dd>
-                    </div>
-                    <div className="col-span-2">
-                      <dt className="text-muted font-semibold">BMDC Number</dt>
-                      <dd className="text-ink font-mono">
-                        {doc.bmdcRegNo || "Not provided"}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  <div className="pt-2 border-t border-line flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => setSelectedId(doc.id)}
                       className="app-action app-action-secondary app-action-sm"
                     >
-                      View details
+                      Review
                     </button>
                     {renderActions(doc, true)}
                   </div>
-                </div>
-              ))}
-            </div>
-          </>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
 
@@ -775,20 +771,20 @@ const DocList = () => {
           aria-modal="true"
           aria-label="Doctor profile details"
         >
-          <div className="modal-box max-w-3xl bg-surface border border-line rounded-xl p-6 space-y-5 max-h-[90vh] overflow-y-auto shadow-md">
+          <div className="modal-box max-w-3xl bg-surface border border-line rounded-[14px] p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto shadow-[0_8px_24px_rgb(16_42_46/0.14)]">
             <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
-              <div>
-                <h3 className="text-xl font-bold text-ink">
-                  {detail?.name || "Doctor details"}
+              <div className="min-w-0">
+                <h3 className="app-section-title truncate">
+                  {detail ? doctorDisplayName(detail.name) : "Doctor details"}
                 </h3>
                 {detail?.email && (
-                  <p className="text-sm text-muted">{detail.email}</p>
+                  <p className="text-sm text-muted break-all">{detail.email}</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
-                className="p-1.5 rounded-md text-muted hover:text-ink hover:bg-slate-100 transition-colors"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-[10px] text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer shrink-0"
                 aria-label="Close modal"
               >
                 <HiOutlineXMark className="w-5 h-5" aria-hidden="true" />
@@ -810,23 +806,17 @@ const DocList = () => {
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    {detail.photoUrl ? (
-                      <img
-                        src={detail.photoUrl}
-                        alt={detail.name}
-                        className="w-14 h-14 rounded-full object-cover border border-line"
-                      />
-                    ) : (
-                      <div className="w-14 h-14 rounded-full bg-brand-soft text-brand border border-line flex items-center justify-center font-bold text-lg">
-                        {detail.name?.charAt(0) || "D"}
-                      </div>
-                    )}
+                    <DoctorAvatarTile
+                      name={detail.name}
+                      photoUrl={detail.photoUrl}
+                      size="lg"
+                    />
                     <div>
                       <StatusBadge tone={STATUS_TONE[detail.status]}>
                         {STATUS_LABEL[detail.status] || detail.status}
                       </StatusBadge>
                       {detail.phone && (
-                        <p className="text-xs text-muted mt-1">
+                        <p className="text-[13px] text-muted mt-1 tabular-nums">
                           Phone: {detail.phone}
                         </p>
                       )}
@@ -842,25 +832,25 @@ const DocList = () => {
                   </div>
                 )}
 
-                <dl className="grid sm:grid-cols-2 gap-3 rounded-lg bg-canvas border border-line p-4 text-sm">
+                <dl className="grid sm:grid-cols-2 gap-3 rounded-[12px] bg-canvas border border-line p-4 text-sm">
                   <div>
-                    <dt className="text-xs font-semibold text-muted">
+                    <dt className="text-[13px] font-medium text-muted">
                       Department
                     </dt>
-                    <dd className="font-medium text-ink">
+                    <dd className="font-semibold text-ink">
                       {detail.departmentName || "—"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-semibold text-muted">
+                    <dt className="text-[13px] font-medium text-muted">
                       Specialty
                     </dt>
-                    <dd className="font-medium text-ink">
+                    <dd className="font-semibold text-ink">
                       {detail.specialty || "—"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-semibold text-muted">
+                    <dt className="text-[13px] font-medium text-muted">
                       Degrees
                     </dt>
                     <dd className="font-medium text-ink">
@@ -868,7 +858,7 @@ const DocList = () => {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-semibold text-muted">
+                    <dt className="text-[13px] font-medium text-muted">
                       BMDC Reg. No.
                     </dt>
                     <dd className="font-mono text-ink">
@@ -876,27 +866,27 @@ const DocList = () => {
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-semibold text-muted">
+                    <dt className="text-[13px] font-medium text-muted">
                       Experience
                     </dt>
-                    <dd className="font-medium text-ink">
+                    <dd className="font-medium text-ink tabular-nums">
                       {detail.experienceYears != null
                         ? `${detail.experienceYears} years`
                         : "—"}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-semibold text-muted">
+                    <dt className="text-[13px] font-medium text-muted">
                       Fees (Consultation / Review)
                     </dt>
-                    <dd className="font-medium text-ink">
+                    <dd className="font-semibold text-ink tabular-nums">
                       {formatTaka(detail.consultationFee)} /{" "}
                       {formatTaka(detail.reportReviewFee)}
                     </dd>
                   </div>
                   {detail.bio && (
                     <div className="sm:col-span-2">
-                      <dt className="text-xs font-semibold text-muted">
+                      <dt className="text-[13px] font-medium text-muted">
                         Bio
                       </dt>
                       <dd className="text-ink mt-0.5 whitespace-pre-wrap">
@@ -907,8 +897,8 @@ const DocList = () => {
                 </dl>
 
                 {/* Schedules */}
-                <div>
-                  <h4 className="text-sm font-bold text-ink mb-2">
+                <div className="space-y-2">
+                  <h4 className="text-[15px] font-semibold text-ink">
                     Weekly schedules
                   </h4>
                   {detail.schedules?.length ? (
@@ -918,21 +908,25 @@ const DocList = () => {
                           <tr>
                             <th>Day</th>
                             <th>Hours</th>
-                            <th>Max patients</th>
-                            <th>Avg minutes</th>
+                            <th className="text-right">Max patients</th>
+                            <th className="text-right">Avg minutes</th>
                           </tr>
                         </thead>
                         <tbody>
                           {detail.schedules.map((s) => (
                             <tr key={s.weekday}>
-                              <td className="font-medium text-ink">
+                              <td className="font-semibold text-ink">
                                 {WEEKDAYS[s.weekday] ?? s.weekday}
                               </td>
-                              <td className="text-ink">
-                                {s.startTime} – {s.endTime}
+                              <td className="text-ink whitespace-nowrap">
+                                {formatRange12(s.startTime, s.endTime) || `${s.startTime} – ${s.endTime}`}
                               </td>
-                              <td className="text-ink">{s.maxPatients}</td>
-                              <td className="text-ink">{s.avgMinutes} min</td>
+                              <td className="text-ink text-right tabular-nums">
+                                {s.maxPatients}
+                              </td>
+                              <td className="text-ink text-right tabular-nums">
+                                {s.avgMinutes} min
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -946,12 +940,12 @@ const DocList = () => {
                 </div>
 
                 {/* Documents */}
-                <div>
-                  <h4 className="text-sm font-bold text-ink mb-2">
+                <div className="space-y-2">
+                  <h4 className="text-[15px] font-semibold text-ink">
                     Submitted documents
                   </h4>
                   {detail.documents?.length ? (
-                    <ul className="divide-y divide-line rounded-lg border border-line">
+                    <ul className="divide-y divide-line rounded-[12px] border border-line bg-white">
                       {detail.documents.map((docItem) => {
                         const busy = openingDocId === docItem.id;
                         return (
@@ -963,7 +957,7 @@ const DocList = () => {
                               <p className="text-sm font-semibold text-ink break-words">
                                 {docItem.label}
                               </p>
-                              <span className="text-xs text-muted">
+                              <span className="text-[13px] text-muted">
                                 {MIME_LABEL[docItem.mimeType] || docItem.mimeType}
                               </span>
                             </div>
@@ -1001,7 +995,7 @@ const DocList = () => {
             </div>
           </div>
           <div
-            className="modal-backdrop bg-black/40"
+            className="modal-backdrop bg-ink/40"
             onClick={() => setSelectedId(null)}
           />
         </div>

@@ -4,7 +4,6 @@ import { AuthContext } from "../../Context/AuthContext";
 import useMe from "../Hooks/useMe";
 import {
   FaBars,
-  FaBuilding,
   FaCalendarCheck,
   FaChevronDown,
   FaClipboardList,
@@ -12,9 +11,9 @@ import {
   FaFlask,
   FaHistory,
   FaHospital,
+  FaShieldAlt,
   FaSignOutAlt,
   FaTimes,
-  FaUpload,
   FaUser,
   FaUserMd,
   FaUsers,
@@ -45,12 +44,10 @@ const Navbar = () => {
         : role === "admin"
           ? [
               ["/", "Overview", <FaHospital {...iconProps} />],
+              ["/admin/appointments", "Appointments", <FaCalendarCheck {...iconProps} />],
               ["/docList", "Doctors", <FaUserMd {...iconProps} />],
-              ["/reports", "Reports", <FaFileMedical {...iconProps} />],
-              ["/admin/report-history", "Report history", <FaHistory {...iconProps} />],
-              ["/admin/direct-upload", "Direct upload", <FaUpload {...iconProps} />],
+              ["/reports", "Lab orders", <FaClipboardList {...iconProps} />],
               ["/admin/users", "Users", <FaUsers {...iconProps} />],
-              ["/admin/departments", "Departments", <FaBuilding {...iconProps} />],
             ]
           : role === "doctor"
             ? [
@@ -64,14 +61,19 @@ const Navbar = () => {
                 ["/user-reports", "Lab orders", <FaClipboardList {...iconProps} />],
               ];
 
-  // Secondary patient pages: in the account menu on desktop, listed in the mobile panel.
+  // Secondary admin & patient pages: in the account menu on desktop, listed in the mobile panel.
   const accountLinks =
-    role === "patient"
+    role === "admin"
       ? [
-          ["/dashboard/records", "My records", <FaFileMedical {...iconProps} />],
-          ["/dashboard/myhistory", "Visit history", <FaHistory {...iconProps} />],
+          // Report history and Direct upload live on Lab orders; Departments on Doctors.
+          ["/admin/audit-log", "Audit log", <FaShieldAlt {...iconProps} />],
         ]
-      : [];
+      : role === "patient"
+        ? [
+            ["/dashboard/records", "My records", <FaFileMedical {...iconProps} />],
+            ["/dashboard/myhistory", "Visit history", <FaHistory {...iconProps} />],
+          ]
+        : [];
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -217,7 +219,7 @@ const Navbar = () => {
                       Profile
                     </Link>
                   )}
-                  {accountLinks.map(([to, label]) => (
+                  {accountLinks.map(([to, label, icon]) => (
                     <Link
                       key={to}
                       role="menuitem"
@@ -225,11 +227,9 @@ const Navbar = () => {
                       onClick={() => setDropdownOpen(false)}
                       className="flex items-center gap-2.5 w-full min-h-[44px] px-3 py-2 rounded-[10px] text-sm font-medium text-ink hover:bg-canvas transition-colors"
                     >
-                      {to.endsWith("records") ? (
-                        <FaFileMedical size={14} className="text-muted" aria-hidden="true" />
-                      ) : (
-                        <FaHistory size={14} className="text-muted" aria-hidden="true" />
-                      )}
+                      <span className="text-muted inline-flex items-center shrink-0">
+                        {icon}
+                      </span>
                       {label}
                     </Link>
                   ))}

@@ -1,13 +1,35 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FaSearch, FaFlask, FaCheckCircle, FaTimes, FaReceipt } from "react-icons/fa";
+import {
+  HiOutlineBeaker,
+  HiOutlineCheck,
+  HiOutlineClipboardDocumentList,
+  HiOutlineXMark,
+} from "react-icons/hi2";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import { ErrorState, LoadingState, PageHeader } from "../../component/UI";
-import { apiErrorMessage } from "../../utils/dhakaDate";
+import SearchField from "../../component/Admin/SearchField";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  StatusBadge,
+} from "../../component/UI";
+import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
+import { categoryLabel } from "../../utils/records";
 
 const MAX_TESTS = 10;
+
+const CATEGORY_TONE = {
+  blood_test: "warning",
+  xray: "neutral",
+  mri: "neutral",
+  ct_scan: "neutral",
+  prescription: "neutral",
+  other: "neutral",
+};
 
 // Patient lab-test booking page (lives in the admin folder for historical reasons).
 const Test = () => {
@@ -17,14 +39,25 @@ const Test = () => {
   const [selected, setSelected] = useState([]);
   const [message, setMessage] = useState("");
 
-  const { data: catalog = [], isLoading, isError, refetch } = useQuery({
+  const {
+    data: catalog = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["labTests"],
     queryFn: async () => (await axiosSecure.get("/lab-tests")).data,
     staleTime: 5 * 60 * 1000,
   });
 
   const order = useMutation({
-    mutationFn: async () => (await axiosSecure.post("/lab-orders", { testCodes: selected.map((t) => t.code) })).data,
+    mutationFn: async () =>
+      (
+        await axiosSecure.post("/lab-orders", {
+          testCodes: selected.map((t) => t.code),
+        })
+      ).data,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["labOrders"] });
       setSelected([]);
@@ -37,23 +70,42 @@ const Test = () => {
         confirmButtonColor: "#147d78",
       });
     },
-    onError: (err) => setMessage(apiErrorMessage(err, "Failed to place the order. Please try again.")),
+    onError: (err) =>
+      setMessage(
+        apiErrorMessage(err, "Failed to place the order. Please try again."),
+      ),
   });
 
-  const filtered = catalog.filter((t) => t.name.toLowerCase().includes(searchTerm.toLowerCase()));
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return catalog;
+    return catalog.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        categoryLabel(t.category).toLowerCase().includes(q),
+    );
+  }, [catalog, searchTerm]);
+
   const isSelected = (t) => selected.some((s) => s.code === t.code);
   const total = selected.reduce((sum, t) => sum + t.price, 0);
 
   const toggle = (test) => {
     setMessage("");
-    if (isSelected(test)) setSelected(selected.filter((s) => s.code !== test.code));
-    else if (selected.length >= MAX_TESTS) setMessage(`You can order at most ${MAX_TESTS} tests at a time.`);
-    else setSelected([...selected, test]);
+    if (isSelected(test)) {
+      setSelected(selected.filter((s) => s.code !== test.code));
+    } else if (selected.length >= MAX_TESTS) {
+      setMessage(`You can order at most ${MAX_TESTS} tests at a time.`);
+    } else {
+      setSelected([...selected, test]);
+    }
   };
 
   const submit = (e) => {
     e.preventDefault();
-    if (selected.length === 0) return setMessage("Please select at least one test.");
+    if (selected.length === 0) {
+      setMessage("Please select at least one test.");
+      return;
+    }
     if (order.isPending) return;
     order.mutate();
   };
@@ -63,37 +115,59 @@ const Test = () => {
       <div className="app-content">
         <PageHeader
           title="Order lab tests"
-          description="Tests are ordered on your account. Pick the diagnostic tests you need."
-          action={<Link to="/user-reports" className="app-action app-action-secondary">View my lab orders</Link>}
+          description="Select diagnostic tests from the hospital catalog and place an order on your account."
+          action={
+            <Link to="/user-reports" className="app-action app-action-secondary">
+              My lab orders
+            </Link>
+          }
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5">
-            <form onSubmit={submit} className="app-surface p-5 sm:p-6 lg:sticky lg:top-6 space-y-5">
+          {/* Left: Order summary */}
+          <aside className="lg:col-span-5 lg:sticky lg:top-24">
+            <form
+              onSubmit={submit}
+              className="app-surface p-5 sm:p-6 space-y-5"
+            >
               <div>
                 <h2 className="app-section-title flex items-center gap-2">
-                  <FaReceipt className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
+                  <HiOutlineClipboardDocumentList
+                    className="w-5 h-5 text-brand shrink-0"
+                    aria-hidden="true"
+                  />
                   Your order
                 </h2>
-                <p className="text-sm text-muted mt-1">Tests are ordered on your account. Pick the tests you need.</p>
+                <p className="text-sm text-muted mt-0.5">
+                  Select up to {MAX_TESTS} tests from the catalog.
+                </p>
               </div>
 
               {selected.length === 0 ? (
-                <p className="text-sm text-muted py-2">No tests selected yet.</p>
+                <p className="text-sm text-muted py-2">
+                  No tests selected yet.
+                </p>
               ) : (
-                <ul className="divide-y divide-line border border-line rounded-lg max-h-56 overflow-y-auto bg-white">
+                <ul className="divide-y divide-line border border-line rounded-[10px] max-h-60 overflow-y-auto bg-white">
                   {selected.map((test) => (
-                    <li key={test.code} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
-                      <span className="font-medium text-ink min-w-0 break-words">{test.name}</span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-semibold text-ink tabular-nums">৳ {test.price}</span>
+                    <li
+                      key={test.code}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
+                    >
+                      <span className="font-medium text-ink min-w-0 break-words">
+                        {test.name}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-semibold text-ink tabular-nums">
+                          {formatTaka(test.price)}
+                        </span>
                         <button
                           type="button"
                           aria-label={`Remove ${test.name}`}
                           onClick={() => toggle(test)}
-                          className="p-1.5 rounded text-muted hover:text-danger hover:bg-danger-soft transition-colors"
+                          className="min-w-[44px] min-h-[44px] -my-2 -mr-2 inline-flex items-center justify-center rounded-[8px] text-muted hover:text-danger hover:bg-danger-soft transition-colors cursor-pointer"
                         >
-                          <FaTimes className="w-3 h-3" aria-hidden="true" />
+                          <HiOutlineXMark className="w-4 h-4" aria-hidden="true" />
                         </button>
                       </div>
                     </li>
@@ -103,97 +177,213 @@ const Test = () => {
 
               <dl className="app-stats">
                 <div className="app-stat">
-                  <dt>Items selected</dt>
+                  <dt>Tests selected</dt>
                   <dd>{selected.length}</dd>
                 </div>
                 <div className="app-stat">
                   <dt>Total estimate</dt>
-                  <dd className="text-brand">৳ {total}</dd>
+                  <dd className="text-brand-strong">{formatTaka(total)}</dd>
                 </div>
               </dl>
 
-              {message && <p role="alert" className="app-notice app-notice-danger">{message}</p>}
+              {message && (
+                <p role="alert" className="app-notice app-notice-danger">
+                  {message}
+                </p>
+              )}
 
               <button
                 type="submit"
                 disabled={order.isPending || selected.length === 0}
                 className="app-action w-full"
               >
-                {order.isPending ? "Placing order…" : <>Place order <FaCheckCircle className="w-4 h-4" aria-hidden="true" /></>}
+                {order.isPending ? "Placing order…" : "Place order"}
               </button>
-              <Link to="/user-reports" className="app-link block text-center text-sm">
-                View my lab orders
-              </Link>
             </form>
-          </div>
+          </aside>
 
+          {/* Right: Lab test catalog */}
           <div className="lg:col-span-7">
             {isLoading ? (
-              <LoadingState label="Loading tests" />
+              <LoadingState label="Loading lab tests" />
             ) : isError ? (
-              <ErrorState title="Failed to load the test list" onRetry={refetch} />
+              <ErrorState
+                title="Failed to load the test catalog"
+                description={apiErrorMessage(
+                  error,
+                  "Check your connection and try again.",
+                )}
+                onRetry={refetch}
+              />
             ) : (
               <section className="app-surface p-5 sm:p-6 space-y-5">
                 <div className="space-y-4">
-                  <h2 className="app-section-title flex items-center gap-2">
-                    <FaFlask className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-                    Diagnostic tests
-                  </h2>
-                  <div className="app-field">
-                    <label htmlFor="lab-test-search" className="app-label">Search tests</label>
-                    <div className="relative">
-                      <FaSearch className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
-                      <input
-                        id="lab-test-search"
-                        type="text"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder="Search for a test (e.g., CBC, Lipid)..."
-                        className="app-input"
-                        style={{ paddingLeft: "2.5rem" }}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="app-section-title flex items-center gap-2">
+                      <HiOutlineBeaker
+                        className="w-5 h-5 text-brand shrink-0"
+                        aria-hidden="true"
                       />
-                    </div>
+                      Diagnostic test catalog
+                    </h2>
+                    <span className="text-[13px] text-muted tabular-nums">
+                      {filtered.length} of {catalog.length} tests
+                    </span>
                   </div>
+
+                  <SearchField
+                    id="lab-test-search"
+                    label="Search tests"
+                    value={searchTerm}
+                    onChange={setSearchTerm}
+                    onClear={() => setSearchTerm("")}
+                    placeholder="Search by test name or category (e.g. CBC, X-ray)…"
+                  />
                 </div>
 
-                {filtered.length > 0 ? (
-                  <div className="divide-y divide-line border border-line rounded-lg max-h-[540px] overflow-y-auto bg-white">
-                    {filtered.map((test) => {
-                      const on = isSelected(test);
-                      return (
+                {filtered.length === 0 ? (
+                  <EmptyState
+                    title={
+                      catalog.length === 0
+                        ? "No tests available"
+                        : "No matching tests"
+                    }
+                    description={
+                      catalog.length === 0
+                        ? "No diagnostic tests are available right now."
+                        : `No tests matched "${searchTerm}".`
+                    }
+                    action={
+                      searchTerm ? (
                         <button
                           type="button"
-                          key={test.code}
-                          aria-pressed={on}
-                          onClick={() => toggle(test)}
-                          className={`w-full text-left flex items-center justify-between gap-4 px-4 py-3.5 cursor-pointer transition-colors ${
-                            on ? "bg-brand-soft text-navy" : "bg-white hover:bg-slate-50 text-ink"
-                          }`}
+                          onClick={() => setSearchTerm("")}
+                          className="app-action app-action-secondary"
                         >
-                          <span className="flex items-center gap-3 min-w-0">
-                            <span
-                              aria-hidden="true"
-                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                                on ? "border-brand bg-brand text-white" : "border-line bg-white"
+                          Clear search
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <>
+                    <div className="hidden md:block app-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Test</th>
+                            <th>Category</th>
+                            <th className="text-right">Price</th>
+                            <th className="text-right">Select</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filtered.map((test) => {
+                            const on = isSelected(test);
+                            return (
+                              <tr
+                                key={test.code}
+                                className={on ? "bg-brand-soft/60" : undefined}
+                              >
+                                <td className="font-semibold text-ink text-sm">
+                                  {test.name}
+                                </td>
+                                <td>
+                                  <StatusBadge
+                                    tone={
+                                      CATEGORY_TONE[test.category] || "neutral"
+                                    }
+                                  >
+                                    {categoryLabel(test.category)}
+                                  </StatusBadge>
+                                </td>
+                                <td className="text-right font-semibold text-ink whitespace-nowrap tabular-nums">
+                                  {formatTaka(test.price)}
+                                </td>
+                                <td className="text-right">
+                                  <button
+                                    type="button"
+                                    aria-pressed={on}
+                                    onClick={() => toggle(test)}
+                                    className={`app-action app-action-sm whitespace-nowrap ${
+                                      on ? "" : "app-action-secondary"
+                                    }`}
+                                  >
+                                    {on ? (
+                                      <>
+                                        <HiOutlineCheck
+                                          className="w-4 h-4 shrink-0"
+                                          aria-hidden="true"
+                                        />
+                                        Selected
+                                      </>
+                                    ) : (
+                                      "Add"
+                                    )}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <ul
+                      className="md:hidden divide-y divide-line border border-line rounded-[12px] overflow-hidden bg-white"
+                      role="list"
+                    >
+                      {filtered.map((test) => {
+                        const on = isSelected(test);
+                        return (
+                          <li
+                            key={test.code}
+                            className={`p-4 flex items-center justify-between gap-3 ${
+                              on ? "bg-brand-soft/60" : "bg-white"
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <p className="font-semibold text-ink text-sm break-words">
+                                {test.name}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <StatusBadge
+                                  tone={
+                                    CATEGORY_TONE[test.category] || "neutral"
+                                  }
+                                >
+                                  {categoryLabel(test.category)}
+                                </StatusBadge>
+                                <span className="font-semibold text-ink text-sm tabular-nums">
+                                  {formatTaka(test.price)}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => toggle(test)}
+                              className={`app-action app-action-sm shrink-0 ${
+                                on ? "" : "app-action-secondary"
                               }`}
                             >
-                              {on && <FaCheckCircle className="w-3 h-3" />}
-                            </span>
-                            <span className="font-medium text-sm sm:text-base break-words">{test.name}</span>
-                          </span>
-                          <span className={`font-semibold text-sm sm:text-base tabular-nums shrink-0 ${on ? "text-brand-strong" : "text-ink"}`}>
-                            ৳ {test.price}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="py-12 px-4 text-center text-sm text-muted border border-line rounded-lg bg-canvas">
-                    <p className="font-medium text-ink">
-                      {catalog.length === 0 ? "No tests are available right now." : `No tests found matching "${searchTerm}"`}
-                    </p>
-                  </div>
+                              {on ? (
+                                <>
+                                  <HiOutlineCheck
+                                    className="w-4 h-4 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  Selected
+                                </>
+                              ) : (
+                                "Add"
+                              )}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
                 )}
               </section>
             )}

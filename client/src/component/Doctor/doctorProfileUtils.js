@@ -1,3 +1,5 @@
+import { formatTime12 } from "../../utils/time12";
+
 export const SPECIALTY_SUGGESTIONS = [
   "Cardiology",
   "Neurology",
@@ -201,4 +203,100 @@ export function validateSchedulesRows(rows) {
   }
 
   return { rowErrors, payload };
+}
+
+/**
+ * Deduplicated checklist mapping server `missing` keys to profile sections & inputs.
+ */
+export const SUBMISSION_CHECKLIST = [
+  {
+    id: "department",
+    keys: ["departmentId", "specialty"],
+    label: "Specialty / department",
+    sectionId: "section-professional",
+    focusId: "doc-department",
+  },
+  {
+    id: "degrees",
+    keys: ["degrees"],
+    label: "Degrees",
+    sectionId: "section-professional",
+    focusId: "doc-degrees",
+  },
+  {
+    id: "bmdcRegNo",
+    keys: ["bmdcRegNo"],
+    label: "BMDC registration number",
+    sectionId: "section-professional",
+    focusId: "doc-bmdc",
+  },
+  {
+    id: "experienceYears",
+    keys: ["experienceYears"],
+    label: "Years of experience",
+    sectionId: "section-professional",
+    focusId: "doc-experience",
+  },
+  {
+    id: "consultationFee",
+    keys: ["consultationFee"],
+    label: "Consultation fee",
+    sectionId: "section-fees",
+    focusId: "doc-consultation-fee",
+  },
+  {
+    id: "reportReviewFee",
+    keys: ["reportReviewFee"],
+    label: "Report review fee",
+    sectionId: "section-fees",
+    focusId: "doc-review-fee",
+  },
+  {
+    id: "schedule",
+    keys: ["schedule"],
+    label: "At least one weekly schedule day",
+    sectionId: "section-schedule",
+    focusId: "schedule-day-6",
+  },
+  {
+    id: "certificate",
+    keys: ["certificate"],
+    label: "At least one certificate file",
+    sectionId: "section-certificates",
+    focusId: "doc-upload-label",
+  },
+];
+
+export function getChecklistState(missing = []) {
+  const missingSet = new Set(Array.isArray(missing) ? missing : []);
+  return SUBMISSION_CHECKLIST.map((item) => ({
+    ...item,
+    isMissing: item.keys.some((k) => missingSet.has(k)),
+  }));
+}
+
+export function countMissingChecklist(missing = []) {
+  return getChecklistState(missing).filter((item) => item.isMissing).length;
+}
+
+/**
+ * Live 12-hour summary for a single schedule row, e.g.
+ * "up to 25 patients · ~10 min each · ends 8:30 PM".
+ */
+export function formatScheduleSummary(row) {
+  if (!row?.enabled) return "Off";
+  const max = Number(row.maxPatients);
+  const avg = Number(row.avgMinutes);
+  const end12 = formatTime12(row.endTime);
+  const parts = [];
+  if (Number.isInteger(max) && max > 0) {
+    parts.push(`up to ${max} ${max === 1 ? "patient" : "patients"}`);
+  }
+  if (Number.isInteger(avg) && avg > 0) {
+    parts.push(`~${avg} min each`);
+  }
+  if (end12) {
+    parts.push(`ends ${end12}`);
+  }
+  return parts.join(" · ") || "Working day";
 }

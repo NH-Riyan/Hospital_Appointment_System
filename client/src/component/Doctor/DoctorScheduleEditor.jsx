@@ -3,7 +3,12 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { WEEKDAYS, apiErrorMessage } from "../../utils/dhakaDate";
-import { WEEKDAY_ORDER, validateSchedulesRows } from "./doctorProfileUtils";
+import { formatTime12 } from "../../utils/time12";
+import {
+  WEEKDAY_ORDER,
+  formatScheduleSummary,
+  validateSchedulesRows,
+} from "./doctorProfileUtils";
 
 const buildRows = (schedules = []) => {
   const byDay = new Map((schedules || []).map((s) => [s.weekday, s]));
@@ -30,7 +35,7 @@ const buildRows = (schedules = []) => {
   });
 };
 
-const DoctorScheduleEditor = ({ schedules }) => {
+const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const [rows, setRows] = useState(() => buildRows(schedules));
@@ -87,19 +92,19 @@ const DoctorScheduleEditor = ({ schedules }) => {
   const enabledCount = rows.filter((r) => r.enabled).length;
 
   return (
-    <section className="app-surface p-5 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section id={id} className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="app-section-title">Weekly schedule</h3>
-          <p className="text-xs text-muted mt-0.5">
-            Toggle the days you see patients ({enabledCount} active day
-            {enabledCount === 1 ? "" : "s"}). Disabled days are not saved.
+          <h2 className="app-section-title">Weekly schedule</h2>
+          <p className="text-sm text-muted mt-0.5">
+            Set the days you see patients, session hours, and capacity ({enabledCount} working{" "}
+            {enabledCount === 1 ? "day" : "days"}).
           </p>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        <div className="divide-y divide-line border-t border-b border-line">
+        <div className="space-y-2.5">
           {rows.map((row) => {
             const disabled = !row.enabled || saveMutation.isPending;
             const err = rowErrors[row.weekday];
@@ -108,39 +113,72 @@ const DoctorScheduleEditor = ({ schedules }) => {
             const endId = `schedule-end-${row.weekday}`;
             const maxId = `schedule-max-${row.weekday}`;
             const avgId = `schedule-avg-${row.weekday}`;
+            const start12 = formatTime12(row.startTime);
+            const end12 = formatTime12(row.endTime);
+            const summary = formatScheduleSummary(row);
 
             return (
-              <div key={row.weekday} className="py-3.5">
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                  <div className="md:col-span-3 flex items-center gap-3 py-2">
-                    <input
-                      id={dayId}
-                      type="checkbox"
-                      className="h-4 w-4 rounded cursor-pointer"
-                      checked={row.enabled}
-                      disabled={saveMutation.isPending}
-                      onChange={(e) =>
-                        updateRow(row.weekday, { enabled: e.target.checked })
-                      }
-                    />
-                    <label
-                      htmlFor={dayId}
-                      className={`text-sm font-semibold cursor-pointer ${
+              <div
+                key={row.weekday}
+                className={`rounded-[12px] border p-4 transition-colors ${
+                  row.enabled
+                    ? "bg-[rgb(20_125_120/0.05)] border-[rgb(20_125_120/0.2)]"
+                    : "bg-canvas/60 border-line"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line/70">
+                  <button
+                    id={dayId}
+                    type="button"
+                    role="switch"
+                    aria-checked={row.enabled}
+                    aria-label={`${WEEKDAYS[row.weekday]} working status`}
+                    disabled={saveMutation.isPending}
+                    onClick={() => updateRow(row.weekday, { enabled: !row.enabled })}
+                    className="app-switch-btn"
+                  >
+                    <span className="app-switch-track" aria-hidden="true">
+                      <span className="app-switch-thumb" />
+                    </span>
+                    <span
+                      className={`text-[15px] font-semibold ${
                         row.enabled ? "text-ink" : "text-muted"
                       }`}
                     >
                       {WEEKDAYS[row.weekday]}
-                    </label>
-                  </div>
+                    </span>
+                    <span
+                      className={`text-xs font-semibold px-2 py-0.5 rounded-[6px] ${
+                        row.enabled
+                          ? "bg-brand-soft text-brand-strong"
+                          : "bg-[#e5ecea] text-muted"
+                      }`}
+                    >
+                      {row.enabled ? "Working" : "Off"}
+                    </span>
+                  </button>
 
-                  <div className="md:col-span-2 app-field">
-                    <label htmlFor={startId} className="app-label text-xs">
-                      Start time
-                    </label>
+                  <p className="text-[13px] font-medium text-muted tabular-nums">
+                    {summary}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3">
+                  <div className="app-field">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <label htmlFor={startId} className="app-label text-xs">
+                        Start time
+                      </label>
+                      {row.enabled && start12 && (
+                        <span className="text-[12px] font-semibold text-brand-strong tabular-nums">
+                          {start12}
+                        </span>
+                      )}
+                    </div>
                     <input
                       id={startId}
                       type="time"
-                      className="app-input text-sm"
+                      className="app-input text-sm tabular-nums"
                       value={row.startTime}
                       disabled={disabled}
                       onChange={(e) =>
@@ -149,14 +187,21 @@ const DoctorScheduleEditor = ({ schedules }) => {
                     />
                   </div>
 
-                  <div className="md:col-span-2 app-field">
-                    <label htmlFor={endId} className="app-label text-xs">
-                      End time
-                    </label>
+                  <div className="app-field">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <label htmlFor={endId} className="app-label text-xs">
+                        End time
+                      </label>
+                      {row.enabled && end12 && (
+                        <span className="text-[12px] font-semibold text-brand-strong tabular-nums">
+                          {end12}
+                        </span>
+                      )}
+                    </div>
                     <input
                       id={endId}
                       type="time"
-                      className="app-input text-sm"
+                      className="app-input text-sm tabular-nums"
                       value={row.endTime}
                       disabled={disabled}
                       onChange={(e) =>
@@ -165,7 +210,7 @@ const DoctorScheduleEditor = ({ schedules }) => {
                     />
                   </div>
 
-                  <div className="md:col-span-2 app-field">
+                  <div className="app-field">
                     <label htmlFor={maxId} className="app-label text-xs">
                       Max patients
                     </label>
@@ -175,7 +220,7 @@ const DoctorScheduleEditor = ({ schedules }) => {
                       min={1}
                       max={200}
                       step={1}
-                      className="app-input text-sm"
+                      className="app-input text-sm tabular-nums"
                       value={row.maxPatients}
                       disabled={disabled}
                       onChange={(e) =>
@@ -184,9 +229,9 @@ const DoctorScheduleEditor = ({ schedules }) => {
                     />
                   </div>
 
-                  <div className="md:col-span-3 app-field">
+                  <div className="app-field">
                     <label htmlFor={avgId} className="app-label text-xs">
-                      Avg. minutes / patient
+                      Avg. minutes
                     </label>
                     <input
                       id={avgId}
@@ -194,7 +239,7 @@ const DoctorScheduleEditor = ({ schedules }) => {
                       min={1}
                       max={120}
                       step={1}
-                      className="app-input text-sm"
+                      className="app-input text-sm tabular-nums"
                       value={row.avgMinutes}
                       disabled={disabled}
                       onChange={(e) =>
@@ -205,7 +250,7 @@ const DoctorScheduleEditor = ({ schedules }) => {
                 </div>
 
                 {err && (
-                  <p role="alert" className="app-error-text mt-2">
+                  <p role="alert" className="app-error-text mt-2.5">
                     {err}
                   </p>
                 )}

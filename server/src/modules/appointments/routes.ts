@@ -115,7 +115,7 @@ export function appointmentsRouter(deps: AppDeps): Router {
     }
     const updated = await db
       .update(appointments)
-      .set({ status: "cancelled", cancelledAt: deps.now() })
+      .set({ status: "cancelled", cancelledAt: deps.now(), cancelledByUserId: user.id })
       .where(
         and(eq(appointments.id, id), eq(appointments.status, "booked"), gt(appointments.date, dhakaToday(deps.now()))),
       )

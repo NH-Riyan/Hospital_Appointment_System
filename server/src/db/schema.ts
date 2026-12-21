@@ -190,6 +190,7 @@ export const appointments = pgTable(
     notes: text("notes"),
     status: apptStatusEnum("status").notNull().default("booked"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => users.id),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
@@ -260,4 +261,25 @@ export const siteReviews = pgTable(
     createdAt: createdAt(),
   },
   (t) => [check("site_reviews_rating_check", sql`${t.rating} BETWEEN 1 AND 5`)],
+);
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: id(),
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    actorEmail: text("actor_email").notNull(),
+    actorRole: text("actor_role").notNull(),
+    action: text("action").notNull(),
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id"),
+    summary: text("summary").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_logs_created_at_idx").on(t.createdAt), index("audit_logs_action_idx").on(t.action)],
 );

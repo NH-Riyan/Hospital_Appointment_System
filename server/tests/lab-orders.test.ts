@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { labOrders, medicalRecords, patients, users } from "../src/db/schema";
 import { LAB_TESTS } from "../src/modules/lab-orders/catalog";
+import { CATEGORIES } from "../src/modules/records/dto";
 import { auth, fakeStorage, makeAdmin, makePatient, resetDb, testDeps } from "./helpers";
 
 const storage = fakeStorage();
@@ -39,28 +40,35 @@ async function patientSetup() {
 
 const order = (uid: string, body: object) => request(app).post("/api/lab-orders").set(auth(uid)).send(body);
 
-function report(uid: string, id: string, fields: Record<string, string> = {}, file: Buffer | null = PDF) {
+function rawReport(uid: string, id: string, fields: Record<string, string> = {}, file: Buffer | null = PDF) {
   let r = request(app).post(`/api/admin/lab-orders/${id}/report`).set(auth(uid));
-  const f = { category: "blood_test", title: "Lab report", ...fields };
-  for (const [k, v] of Object.entries(f)) r = r.field(k, v);
+  for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
   if (file) r = r.attach("file", file, { filename: "r.pdf", contentType: "application/pdf" });
   return r;
 }
 
+function report(uid: string, id: string, fields: Record<string, string> = {}, file: Buffer | null = PDF) {
+  return rawReport(uid, id, { category: "blood_test", title: "Lab report", ...fields }, file);
+}
+
 describe("lab catalog", () => {
-  it("has unique codes and positive integer prices", () => {
+  it("has unique codes, positive integer prices, and valid categories", () => {
     const codes = LAB_TESTS.map((t) => t.code);
     expect(new Set(codes).size).toBe(codes.length);
     for (const t of LAB_TESTS) {
       expect(t.code).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
       expect(Number.isInteger(t.price) && t.price > 0).toBe(true);
+      expect(CATEGORIES).toContain(t.category);
     }
   });
 
-  it("GET /api/lab-tests is public", async () => {
+  it("GET /api/lab-tests is public and includes category", async () => {
     const res = await request(app).get("/api/lab-tests");
     expect(res.status).toBe(200);
     expect(res.body).toEqual(LAB_TESTS);
+    expect(res.body.find((t: { code: string }) => t.code === "lipid-profile")?.category).toBe("blood_test");
+    expect(res.body.find((t: { code: string }) => t.code === "xray-chest-pa")?.category).toBe("xray");
+    expect(res.body.find((t: { code: string }) => t.code === "ecg")?.category).toBe("other");
   });
 });
 
@@ -204,12 +212,74 @@ describe("admin report upload", () => {
     const ad = await admin();
     const o = await order(a.uid, { testCodes: ["cbc"] });
     expect((await report(ad.uid, o.body.id, { category: "bogus" })).status).toBe(400);
-    expect((await report(ad.uid, o.body.id, { title: "" })).status).toBe(400);
+    expect((await report(ad.uid, o.body.id, { title: "x".repeat(121) })).status).toBe(400);
     expect((await report(ad.uid, o.body.id, { testDate: "2026-12-19" })).status).toBe(400);
     expect((await report(ad.uid, o.body.id, {}, null)).status).toBe(400);
     const [row] = await db.select().from(labOrders).where(eq(labOrders.id, o.body.id));
     expect(row.status).toBe("pending");
     expect(storage.files.size).toBe(0);
+  });
+
+  it("derives category blood_test when all tests are blood tests", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["lipid-profile", "kft"] });
+    const res = await rawReport(ad.uid, o.body.id);
+    expect(res.status).toBe(201);
+    expect(res.body.category).toBe("blood_test");
+  });
+
+  it("derives category other for mixed categories (blood + xray) or unknown test names", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const mixed = await order(a.uid, { testCodes: ["cbc", "xray-chest-pa"] });
+    const resMixed = await rawReport(ad.uid, mixed.body.id);
+    expect(resMixed.status).toBe(201);
+    expect(resMixed.body.category).toBe("other");
+
+    const [customOrder] = await db
+      .insert(labOrders)
+      .values({ patientId: a.patient.id, tests: [{ name: "Unknown Panel", price: 500 }] })
+      .returning();
+    const resUnknown = await rawReport(ad.uid, customOrder.id);
+    expect(resUnknown.status).toBe(201);
+    expect(resUnknown.body.category).toBe("other");
+  });
+
+  it("lets an explicit category override the derived category", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc", "lipid-profile"] });
+    const res = await rawReport(ad.uid, o.body.id, { category: "other" });
+    expect(res.status).toBe(201);
+    expect(res.body.category).toBe("other");
+  });
+
+  it("defaults title to joined test names + ' report' (truncated to 120 chars) and keeps explicit title", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o1 = await order(a.uid, { testCodes: ["lipid-profile", "kft"] });
+    const r1 = await rawReport(ad.uid, o1.body.id);
+    expect(r1.status).toBe(201);
+    expect(r1.body.title).toBe("Lipid Profile + Kidney Function Test (KFT) report");
+
+    const o2 = await order(a.uid, { testCodes: ["lipid-profile", "kft"] });
+    const r2 = await rawReport(ad.uid, o2.body.id, { title: "   " });
+    expect(r2.status).toBe(201);
+    expect(r2.body.title).toBe("Lipid Profile + Kidney Function Test (KFT) report");
+
+    const o3 = await order(a.uid, {
+      testCodes: ["cbc", "lipid-profile", "lft", "kft", "thyroid-profile", "ultrasound-abdomen"],
+    });
+    const r3 = await rawReport(ad.uid, o3.body.id);
+    expect(r3.status).toBe(201);
+    expect(r3.body.title.length).toBeLessThanOrEqual(120);
+    expect(r3.body.title.startsWith("Complete Blood Count (CBC) + Lipid Profile")).toBe(true);
+
+    const o4 = await order(a.uid, { testCodes: ["cbc"] });
+    const r4 = await rawReport(ad.uid, o4.body.id, { title: "Fasting CBC panel" });
+    expect(r4.status).toBe(201);
+    expect(r4.body.title).toBe("Fasting CBC panel");
   });
 
   it("a failed transaction removes the uploaded file and keeps the order pending", async () => {

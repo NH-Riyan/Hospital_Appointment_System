@@ -5,8 +5,6 @@ dist-ssr/
 coverage/
 *.tsbuildinfo
 
-# Old empty server folder left from the restructure (safe to delete)
-hospital-server/
 
 # Secrets: never commit real env files
 .env

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
 import { departments } from "../../db/schema";
+import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { parse } from "../../lib/validate";
 import { slugify } from "./slug";
@@ -28,6 +29,13 @@ export function departmentsRouter(deps: AppDeps): Router {
     const slug = slugify(name);
     if (!slug) throw new HttpError(400, "validation_error", "Name must contain letters or digits");
     const [row] = await db.insert(departments).values({ name, slug }).returning(dto);
+    await recordAudit(db, req, {
+      action: "department.create",
+      targetType: "department",
+      targetId: row.id,
+      summary: `Created department ${row.name}`,
+      metadata: { name: row.name, slug: row.slug },
+    });
     res.status(201).json(row);
   });
 
@@ -37,8 +45,16 @@ export function departmentsRouter(deps: AppDeps): Router {
     const slug = slugify(name);
     if (!slug) throw new HttpError(400, "validation_error", "Name must contain letters or digits");
     if (!UUID_RE.test(id)) throw new HttpError(404, "not_found", "Department not found");
+    const [prev] = await db.select({ name: departments.name }).from(departments).where(eq(departments.id, id));
     const [row] = await db.update(departments).set({ name, slug }).where(eq(departments.id, id)).returning(dto);
     if (!row) throw new HttpError(404, "not_found", "Department not found");
+    await recordAudit(db, req, {
+      action: "department.rename",
+      targetType: "department",
+      targetId: row.id,
+      summary: prev ? `Renamed department ${prev.name} to ${row.name}` : `Renamed department to ${row.name}`,
+      metadata: { previousName: prev?.name ?? null, name: row.name, slug: row.slug },
+    });
     res.json(row);
   });
 

@@ -45,7 +45,10 @@ export function labOrdersRouter(deps: AppDeps): Router {
     const byCode = new Map(LAB_TESTS.map((t) => [t.code, t]));
     const unknown = codes.filter((c) => !byCode.has(c));
     if (unknown.length > 0) throw new HttpError(400, "unknown_test", "Unknown test code(s)", { unknown });
-    const tests = codes.map((c) => ({ ...byCode.get(c)! }));
+    const tests = codes.map((c) => {
+      const { code, name, price } = byCode.get(c)!;
+      return { code, name, price };
+    });
 
     let patientId = body.patientId;
     if (patientId === undefined) {

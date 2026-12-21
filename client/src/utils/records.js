@@ -2,6 +2,7 @@
 export const MAX_BYTES = 10 * 1024 * 1024;
 export const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 export const ACCEPT_ATTR = "application/pdf,image/jpeg,image/png";
+export const LAB_REPORT_MAX_TITLE = 120;
 export const CATEGORIES = [
   ["blood_test", "Blood test"],
   ["xray", "X-ray"],
@@ -12,6 +13,26 @@ export const CATEGORIES = [
 ];
 
 export const categoryLabel = (value) => CATEGORIES.find(([v]) => v === value)?.[1] || "Other";
+
+export function deriveLabReportCategory(tests, catalog = []) {
+  if (!Array.isArray(tests) || tests.length === 0) return "other";
+  const byName = new Map(catalog.map((item) => [item.name, item.category]));
+  const categories = new Set();
+  for (const t of tests) {
+    const cat = t?.name ? byName.get(t.name) : undefined;
+    if (!cat) return "other";
+    categories.add(cat);
+  }
+  return categories.size === 1 ? [...categories][0] : "other";
+}
+
+export function deriveLabReportTitle(tests) {
+  const names = (Array.isArray(tests) ? tests : [])
+    .map((t) => (typeof t?.name === "string" ? t.name.trim() : ""))
+    .filter(Boolean);
+  const base = names.length > 0 ? `${names.join(" + ")} report` : "Lab report";
+  return base.slice(0, LAB_REPORT_MAX_TITLE).trimEnd();
+}
 
 // Returns an error message, or "" when the file is acceptable.
 export function validateRecordFile(file) {

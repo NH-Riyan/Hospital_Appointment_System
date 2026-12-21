@@ -1,31 +1,48 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
 import Swal from "sweetalert2";
 import {
   HiOutlineCalendar,
   HiOutlineChevronLeft,
   HiOutlineChevronRight,
+  HiOutlineExclamationTriangle,
 } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import OpenRecordButton from "../../component/Records/OpenRecordButton";
+import useMe from "../../component/Hooks/useMe";
+import PatientSlipCard, {
+  isWaitingAppointment,
+} from "../../component/Doctor/PatientSlipCard";
 import {
   EmptyState,
   ErrorState,
   LoadingState,
   PageHeader,
-  StatusBadge,
 } from "../../component/UI";
-import { addDays, apiErrorMessage, dhakaToday, formatDateLabel } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { formatLongDate } from "../../utils/appointmentDisplay";
+import {
+  addDays,
+  apiErrorMessage,
+  dhakaToday,
+  formatDateLabel,
+} from "../../utils/dhakaDate";
+
+const FILTERS = [
+  ["all", "All"],
+  ["waiting", "Waiting"],
+  ["completed", "Completed"],
+  ["cancelled", "Cancelled"],
+];
 
 const DocAppointments = () => {
   const axiosSecure = useAxiosSecure();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { me } = useMe();
   const today = dhakaToday();
   const [date, setDate] = useState(today);
+  const [filter, setFilter] = useState("all");
   const [completingId, setCompletingId] = useState(null);
+  const [completeError, setCompleteError] = useState("");
 
   const { data, isLoading, isError, isSuccess, error, refetch } = useQuery({
     queryKey: ["doctorDay", date],
@@ -33,10 +50,18 @@ const DocAppointments = () => {
       (await axiosSecure.get("/doctor/me/day", { params: { date } })).data,
   });
 
+  const { data: profile } = useQuery({
+    queryKey: ["doctorProfile"],
+    queryFn: async () => (await axiosSecure.get("/doctor/me/profile")).data,
+  });
+
   const completeMutation = useMutation({
     mutationFn: async (id) =>
       (await axiosSecure.post(`/doctor/appointments/${id}/complete`)).data,
-    onMutate: (id) => setCompletingId(id),
+    onMutate: (id) => {
+      setCompletingId(id);
+      setCompleteError("");
+    },
     onSuccess: async (_data, id) => {
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
       queryClient.invalidateQueries({ queryKey: ["appointment", id] });
@@ -50,9 +75,11 @@ const DocAppointments = () => {
     onError: (err, id) => {
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
       queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      const msg = apiErrorMessage(err, "Failed to complete the appointment.");
+      setCompleteError(msg);
       Swal.fire({
         title: "Could not complete",
-        text: apiErrorMessage(err, "Failed to complete the appointment."),
+        text: msg,
         icon: "error",
         confirmButtonColor: "#147d78",
       });
@@ -67,7 +94,7 @@ const DocAppointments = () => {
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#147d78",
-      cancelButtonColor: "#6b7280",
+      cancelButtonColor: "#52686d",
       confirmButtonText: "Yes, mark completed",
       cancelButtonText: "Cancel",
     });
@@ -76,92 +103,184 @@ const DocAppointments = () => {
     }
   };
 
-  const items = data?.items ?? [];
+  const effectiveStatus = profile?.status || me?.doctorStatus;
+  const isSuspended = effectiveStatus === "suspended";
+  const items = useMemo(() => data?.items ?? [], [data]);
   const stats = data?.stats;
   const showStats = isSuccess && Boolean(stats);
+  const canCompleteForDate = date <= today;
+
+  const grouped = useMemo(() => {
+    const waiting = [];
+    const completed = [];
+    const cancelled = [];
+
+    for (const apt of items) {
+      if (isWaitingAppointment(apt)) {
+        waiting.push(apt);
+      } else if (apt.status === "completed") {
+        completed.push(apt);
+      } else {
+        cancelled.push(apt);
+      }
+    }
+
+    const bySerial = (a, b) => a.serialNo - b.serialNo;
+    waiting.sort(bySerial);
+    completed.sort(bySerial);
+    cancelled.sort(bySerial);
+
+    const allSorted = [
+      ...waiting,
+      ...[...completed, ...cancelled].sort(bySerial),
+    ];
+
+    return {
+      all: allSorted,
+      waiting,
+      completed,
+      cancelled,
+    };
+  }, [items]);
+
+  const counts = {
+    all: grouped.all.length,
+    waiting: grouped.waiting.length,
+    completed: grouped.completed.length,
+    cancelled: grouped.cancelled.length,
+  };
+
+  const visibleItems = grouped[filter] ?? grouped.all;
+
+  const handleDateChange = (nextDate) => {
+    setCompleteError("");
+    setDate(nextDate);
+  };
 
   return (
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
         <PageHeader
-          title="Doctor appointment panel"
+          title="Daily queue"
           description={
             <>
-              {formatDateLabel(date)}
+              {formatLongDate(date)}
               {showStats && (
                 <>
                   {" "}
-                  &middot; {stats.total} appointment
-                  {stats.total !== 1 ? "s" : ""}
+                  &middot;{" "}
+                  <span className="tabular-nums">
+                    {stats.total} {stats.total === 1 ? "appointment" : "appointments"}
+                  </span>
                 </>
               )}
             </>
           }
           action={
-            <div className="flex flex-wrap items-center gap-1.5 bg-white border border-line rounded-lg p-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[rgb(16_42_46/0.1)] rounded-[12px] p-1 shadow-[0_1px_2px_rgb(16_42_46/0.04)]">
               <button
                 type="button"
-                onClick={() => setDate((d) => addDays(d, -1))}
+                onClick={() => handleDateChange(addDays(date, -1))}
                 aria-label="Previous day"
-                className="p-2 rounded-md text-muted hover:text-ink hover:bg-slate-100 transition"
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-[9px] text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer"
               >
                 <HiOutlineChevronLeft className="w-4 h-4" aria-hidden="true" />
               </button>
-              <div className="flex items-center gap-2 px-1.5">
+
+              <div className="flex items-center gap-2 px-2 min-h-[44px]">
                 <label
                   htmlFor="doc-appointments-date"
-                  className="flex items-center text-brand cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-brand cursor-pointer"
                 >
                   <HiOutlineCalendar className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="sr-only">Select appointment date</span>
                 </label>
+                <span className="hidden sm:inline text-sm font-semibold text-ink whitespace-nowrap">
+                  {formatDateLabel(date)}
+                </span>
                 <input
                   id="doc-appointments-date"
                   type="date"
                   value={date}
                   onChange={(e) => {
-                    if (e.target.value) setDate(e.target.value);
+                    if (e.target.value) handleDateChange(e.target.value);
                   }}
-                  className="bg-transparent outline-none text-ink font-semibold text-sm"
+                  className="bg-transparent outline-none text-ink font-medium text-sm tabular-nums cursor-pointer"
                 />
               </div>
+
               <button
                 type="button"
-                onClick={() => setDate((d) => addDays(d, 1))}
+                onClick={() => handleDateChange(addDays(date, 1))}
                 aria-label="Next day"
-                className="p-2 rounded-md text-muted hover:text-ink hover:bg-slate-100 transition"
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-[9px] text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer"
               >
                 <HiOutlineChevronRight className="w-4 h-4" aria-hidden="true" />
               </button>
-              {date !== today && (
-                <button
-                  type="button"
-                  onClick={() => setDate(today)}
-                  className="app-action app-action-secondary app-action-sm"
-                >
-                  Today
-                </button>
-              )}
+
+              <button
+                type="button"
+                disabled={date === today}
+                onClick={() => handleDateChange(today)}
+                className="app-action app-action-secondary app-action-sm"
+              >
+                Today
+              </button>
             </div>
           }
         />
 
-        {showStats && (
-          <dl className="app-stats">
-            <div className="app-stat">
-              <dt>Total appointments</dt>
-              <dd>{stats.total}</dd>
+        {isSuspended && (
+          <div role="status" className="app-notice app-notice-danger flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <HiOutlineExclamationTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Account suspended</p>
+                <p className="text-sm">
+                  Your profile is suspended. New patient bookings and queue completion actions are disabled.
+                </p>
+              </div>
             </div>
-            <div className="app-stat">
-              <dt>Completed</dt>
-              <dd>
-                {stats.completed} / {Math.max(0, (stats.total ?? 0) - (stats.cancelled ?? 0))}
-              </dd>
-            </div>
-          </dl>
+            <Link to="/dashboard/profile" className="app-action app-action-secondary app-action-sm shrink-0">
+              View profile
+            </Link>
+          </div>
         )}
 
-        {/* Day table */}
+        {completeError && (
+          <div role="alert" className="app-notice app-notice-danger">
+            {completeError}
+          </div>
+        )}
+
+        {/* Segmented filter */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="app-tabs w-full sm:w-auto" role="tablist" aria-label="Queue filter">
+            {FILTERS.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={filter === value}
+                onClick={() => setFilter(value)}
+                className="app-tab flex-1 sm:flex-initial"
+              >
+                <span>{label}</span>
+                {showStats && (
+                  <span className="ml-1.5 text-muted tabular-nums">({counts[value]})</span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          {date > today && (
+            <p className="text-sm text-muted">
+              Future date — visits can be marked completed on or after {formatDateLabel(date)}.
+            </p>
+          )}
+        </div>
+
+        {/* Queue list */}
         {isLoading ? (
           <LoadingState label="Loading day schedule" />
         ) : isError ? (
@@ -173,106 +292,55 @@ const DocAppointments = () => {
         ) : items.length === 0 ? (
           <EmptyState
             title="No patients for this day"
-            description={`No appointments are scheduled for ${formatDateLabel(date)}.`}
+            description={`No appointments are scheduled for ${formatLongDate(date)}.`}
+            action={
+              date !== today ? (
+                <button
+                  type="button"
+                  onClick={() => handleDateChange(today)}
+                  className="app-action app-action-secondary mt-2"
+                >
+                  Jump to today
+                </button>
+              ) : undefined
+            }
+          />
+        ) : visibleItems.length === 0 ? (
+          <EmptyState
+            title={`No ${filter} appointments`}
+            description={`There are no ${filter} appointments on ${formatDateLabel(date)}.`}
+            action={
+              <button
+                type="button"
+                onClick={() => setFilter("all")}
+                className="app-action app-action-secondary mt-2"
+              >
+                Show all ({counts.all})
+              </button>
+            }
           />
         ) : (
-          <div className="app-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Serial</th>
-                  <th>Patient</th>
-                  <th>Type</th>
-                  <th>Status</th>
-                  <th>Est. time</th>
-                  <th>Records</th>
-                  <th className="text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((apt) => {
-                  const canComplete =
-                    apt.status !== "completed" && apt.status !== "cancelled";
-                  const isBusy = completeMutation.isPending && completingId === apt.id;
+          <ul className="space-y-3 max-w-5xl" role="list">
+            {visibleItems.map((apt) => {
+              const isMuted = !isWaitingAppointment(apt);
+              const isBusy = completeMutation.isPending && completingId === apt.id;
 
-                  return (
-                    <tr key={apt.id}>
-                      <td>
-                        <span className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-brand-soft text-brand font-bold text-sm">
-                          {apt.serialNo}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="min-w-[140px]">
-                          <p className="font-semibold text-ink text-sm">
-                            {apt.patient?.fullName}
-                          </p>
-                          <p className="text-xs font-mono text-muted">
-                            {apt.patient?.patientCode}
-                          </p>
-                        </div>
-                      </td>
-                      <td>
-                        <span className="text-sm text-ink whitespace-nowrap">
-                          {apt.type === "report_review"
-                            ? "Report review"
-                            : "Consultation"}
-                        </span>
-                      </td>
-                      <td>
-                        <StatusBadge tone={STATUS_TONE[apt.status]}>
-                          {STATUS_LABEL[apt.status] || apt.status}
-                        </StatusBadge>
-                      </td>
-                      <td>
-                        <span className="text-sm text-ink whitespace-nowrap">
-                          {apt.estimatedTime || "—"}
-                        </span>
-                      </td>
-                      <td>
-                        {apt.records && apt.records.length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {apt.records.map((rec) => (
-                              <OpenRecordButton
-                                key={rec.id}
-                                recordId={rec.id}
-                                className="app-action app-action-secondary app-action-sm whitespace-nowrap"
-                              >
-                                {rec.title || "Open"}
-                              </OpenRecordButton>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/appointment-details/${apt.id}`)}
-                            className="app-action app-action-secondary app-action-sm whitespace-nowrap"
-                          >
-                            Details
-                          </button>
-                          {canComplete && (
-                            <button
-                              type="button"
-                              onClick={() => handleMarkCompleted(apt)}
-                              disabled={completeMutation.isPending}
-                              className="app-action app-action-sm whitespace-nowrap"
-                            >
-                              {isBusy ? "Completing…" : "Mark completed"}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+              return (
+                <li key={apt.id}>
+                  <PatientSlipCard
+                    appointment={apt}
+                    isMuted={isMuted}
+                    allowComplete={canCompleteForDate && apt.date <= today}
+                    isSuspended={isSuspended}
+                    onComplete={handleMarkCompleted}
+                    isCompleting={isBusy}
+                    disableComplete={completeMutation.isPending}
+                    showRecordsDisclosure
+                  />
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
     </div>
