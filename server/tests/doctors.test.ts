@@ -257,7 +257,8 @@ describe("public doctors", () => {
         open: true,
         nextSerial: 4,
         avgMinutes: 10,
-        estimatedTime: "09:30",
+        // Two active bookings ahead; the cancelled serial adds no time.
+        estimatedTime: "09:20",
       });
       expect(av[1]).toEqual({ date: "2026-12-19", working: false, capacity: 0, booked: 0, remaining: 0, open: false });
       expect(av[6]).toMatchObject({ working: false });
@@ -276,7 +277,7 @@ describe("public doctors", () => {
       });
     });
 
-    it("after 2 bookings and 1 cancel, nextSerial is 3 and estimatedTime advances by avgMinutes", async () => {
+    it("after 2 bookings and 1 cancel, nextSerial is 3 but only the active booking adds time", async () => {
       const { doctor } = await makeDoctor(db, { schedules: [sched(6, { startTime: "09:00", endTime: "12:00", avgMinutes: 15 })] });
       const p1 = await makePatient(db);
       const p2 = await makePatient(db);
@@ -302,8 +303,34 @@ describe("public doctors", () => {
         booked: 1,
         nextSerial: 3,
         avgMinutes: 15,
-        estimatedTime: "09:30",
+        estimatedTime: "09:15",
       });
+    });
+
+    it("a patient who rebooks after cancelling keeps a new serial but gets the first slot when nobody is ahead", async () => {
+      const { doctor } = await makeDoctor(db, { schedules: [sched(6, { startTime: "09:00", endTime: "12:00", avgMinutes: 10 })] });
+      const p = await makePatient(db);
+      const h = auth(p.user.firebaseUid);
+      const bookIt = () =>
+        request(app).post("/api/appointments").set(h).send({ doctorId: doctor.id, date: "2026-12-19", type: "consultation" });
+      for (let i = 0; i < 2; i++) {
+        const b = await bookIt();
+        expect(b.status).toBe(201);
+        expect((await request(app).post(`/api/appointments/${b.body.id}/cancel`).set(h)).status).toBe(200);
+      }
+      const third = await bookIt();
+      expect(third.status).toBe(201);
+      expect(third.body).toMatchObject({ serialNo: 3, estimatedTime: "09:00" });
+      const dto = await request(app).get(`/api/appointments/${third.body.id}`).set(h);
+      expect(dto.body).toMatchObject({ serialNo: 3, estimatedTime: "09:00", queue: { ahead: 0 } });
+
+      // A later patient waits behind the one active booking only.
+      const q = await makePatient(db);
+      const fourth = await request(app)
+        .post("/api/appointments")
+        .set(auth(q.user.firebaseUid))
+        .send({ doctorId: doctor.id, date: "2026-12-19", type: "consultation" });
+      expect(fourth.body).toMatchObject({ serialNo: 4, estimatedTime: "09:10" });
     });
 
     it("estimatedTime is null when expected time falls at or after endTime", async () => {

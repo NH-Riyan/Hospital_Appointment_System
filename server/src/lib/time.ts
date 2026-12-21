@@ -63,12 +63,14 @@ export function bookingWindow(now: Date, days: number = MAX_BOOKING_DAYS): strin
 }
 
 /**
- * Estimated consultation time for a serial: start + (serial - 1) * avgMinutes,
- * wrapping past midnight. Returns "HH:MM".
+ * Estimated consultation time for the patient with `before` non-cancelled bookings ahead of them
+ * that day: start + before * avgMinutes, wrapping past midnight. Returns "HH:MM".
+ * Serial numbers are never reused, so a cancelled serial must not push later patients back:
+ * pass the count of earlier non-cancelled bookings, not the serial number.
  */
-export function estimatedTime(startTime: string, serialNo: number, avgMinutes: number): string {
+export function estimatedTime(startTime: string, before: number, avgMinutes: number): string {
   const [h, m] = startTime.split(":").map(Number);
-  const total = (h * 60 + m + (serialNo - 1) * avgMinutes) % (24 * 60);
+  const total = (h * 60 + m + before * avgMinutes) % (24 * 60);
   return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
 }
 
@@ -81,4 +83,11 @@ export function isDateString(s: string): boolean {
   const d = Number(m[3]);
   const dt = new Date(Date.UTC(y, mo - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+/** Whole years between a YYYY-MM-DD birth date and a YYYY-MM-DD day. */
+export function ageOn(dob: string, day: string): number {
+  const [by, bm, bd] = dob.split("-").map(Number);
+  const [y, m, d] = day.split("-").map(Number);
+  return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
 }

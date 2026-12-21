@@ -57,3 +57,13 @@ export function uploadLimiter(limit?: number): RateLimitRequestHandler {
     keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : ipKeyGenerator(req.ip ?? "")),
   });
 }
+
+/** AI check limiter: 60 requests per 15 minutes per signed-in user (the free AI tier has quotas). */
+export function aiCheckLimiter(limit?: number): RateLimitRequestHandler {
+  return createLimiter({
+    windowMs: FIFTEEN_MINUTES_MS,
+    limit: limit ?? ((req) => req.app?.locals?.rateLimits?.aiCheck ?? 60),
+    skip: (req) => (req.app?.locals?.rateLimit ?? config.RATE_LIMIT) === false,
+    keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : ipKeyGenerator(req.ip ?? "")),
+  });
+}

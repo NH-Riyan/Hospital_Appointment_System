@@ -67,16 +67,16 @@ describe("bookingWindow", () => {
 });
 
 describe("estimatedTime", () => {
-  it("adds (serial - 1) * avgMinutes to the start time", () => {
-    expect(estimatedTime("18:00", 15, 10)).toBe("20:20");
+  it("adds before * avgMinutes to the start time", () => {
+    expect(estimatedTime("18:00", 14, 10)).toBe("20:20");
   });
 
   it("wraps past midnight", () => {
-    expect(estimatedTime("23:50", 2, 15)).toBe("00:05");
+    expect(estimatedTime("23:50", 1, 15)).toBe("00:05");
   });
 
-  it("returns the start time for serial 1", () => {
-    expect(estimatedTime("09:00", 1, 10)).toBe("09:00");
+  it("returns the start time when nobody is ahead", () => {
+    expect(estimatedTime("09:00", 0, 10)).toBe("09:00");
   });
 });
 

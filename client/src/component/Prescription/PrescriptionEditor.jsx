@@ -3,6 +3,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { addDays, apiErrorMessage } from "../../utils/dhakaDate";
 import { formatLongDate } from "../../utils/appointmentDisplay";
+import usePatientHealth from "../PatientHealth/usePatientHealth";
+import { allergyTerms, matchAllergy } from "../PatientHealth/allergyMatch";
+import { confirmAiWarnings } from "../PatientHealth/aiAllergyDialog";
+import Swal from "sweetalert2";
 
 const MAX_MEDICINES = 20;
 const MAX_TESTS = 20;
@@ -47,12 +51,15 @@ const QuickPick = ({ options, onPick, label }) => (
 /** The doctor's prescription form for one visit; saves with PUT and refreshes the visit. */
 /** `lastVisit`: the patient's previous visit with this doctor, offered as a source to copy medicines from. */
 const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
+  const { data: health } = usePatientHealth(appointment.id);
+  const terms = allergyTerms(health?.allergies);
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(() => fromPrescription(appointment.prescription));
   const [testDraft, setTestDraft] = useState("");
   const [formError, setFormError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   const setField = (key, value) => {
     setSaved(false);
@@ -109,8 +116,32 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
     },
   });
 
-  const onSubmit = (e) => {
+  // Advisory AI check of the medicines against the patient's notes. Never blocks saving on its own.
+  const aiCheck = async (medicines) => {
+    if (medicines.length === 0) return { proceed: true, note: "" };
+    setChecking(true);
+    try {
+      const { data } = await axiosSecure.post(`/doctor/appointments/${appointment.id}/allergy-check`, {
+        medicines: medicines.map((m) => (m.dose ? { name: m.name, dose: m.dose.slice(0, 40) } : { name: m.name })),
+      });
+      if (data.status === "checked" && data.warnings.length > 0) {
+        setChecking(false);
+        return { proceed: await confirmAiWarnings(data.warnings), note: "" };
+      }
+      if (data.status === "unavailable") {
+        return { proceed: true, note: "The AI allergy check couldn't run this time. Check the patient's allergies yourself." };
+      }
+      return { proceed: true, note: "" };
+    } catch {
+      return { proceed: true, note: "The AI allergy check couldn't run this time. Check the patient's allergies yourself." };
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const onSubmit = async (e) => {
     e.preventDefault();
+    if (checking || save.isPending) return;
     const medicines = form.medicines.filter((m) => !isBlankRow(m));
     const half = medicines.findIndex((m) => !m.name.trim() || !m.frequency.trim());
     if (half !== -1) {
@@ -134,7 +165,16 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
       setFormError("Add a diagnosis, a medicine, a test or advice.");
       return;
     }
-    save.mutate(body);
+    setFormError("");
+    const { proceed, note } = await aiCheck(body.medicines);
+    if (!proceed) return;
+    save.mutate(body, {
+      onSuccess: () => {
+        if (note) {
+          Swal.fire({ toast: true, position: "top-end", icon: "info", text: note, timer: 7000, showConfirmButton: false });
+        }
+      },
+    });
   };
 
   const minFollowUp = addDays(appointment.date, 1);
@@ -201,7 +241,13 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
                       value={m.name}
                       onChange={(e) => setMedicine(i, "name", e.target.value)}
                       placeholder="e.g. Paracetamol"
+                      aria-describedby={matchAllergy(m.name, terms) ? `rx-allergy-${i}` : undefined}
                     />
+                    {matchAllergy(m.name, terms) && (
+                      <p id={`rx-allergy-${i}`} className="app-notice app-notice-danger text-[13px] mt-1.5" role="alert">
+                        Check first: the patient lists an allergy to &ldquo;{matchAllergy(m.name, terms)}&rdquo;.
+                      </p>
+                    )}
                   </div>
                   <div className="app-field md:col-span-5">
                     <label htmlFor={`rx-dose-${i}`} className="app-label">
@@ -373,11 +419,11 @@ const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={save.isPending} className="app-action">
-          {save.isPending ? "Saving…" : "Save prescription"}
+        <button type="submit" disabled={save.isPending || checking} className="app-action">
+          {checking ? "Checking allergies…" : save.isPending ? "Saving…" : "Save prescription"}
         </button>
         {onCancel && (
-          <button type="button" onClick={onCancel} disabled={save.isPending} className="app-action app-action-secondary">
+          <button type="button" onClick={onCancel} disabled={save.isPending || checking} className="app-action app-action-secondary">
             Cancel
           </button>
         )}

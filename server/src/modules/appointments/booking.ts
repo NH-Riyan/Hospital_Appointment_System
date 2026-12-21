@@ -137,7 +137,8 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
         id: appt.id,
         serialNo,
         date: input.date,
-        estimatedTime: estimatedTime(schedule.startTime.slice(0, 5), serialNo, schedule.avgMinutes),
+        // Everyone already booked (not cancelled) is ahead of the new serial.
+        estimatedTime: estimatedTime(schedule.startTime.slice(0, 5), active, schedule.avgMinutes),
         fee,
         type: input.type,
         doctorName: doctorUser.name,

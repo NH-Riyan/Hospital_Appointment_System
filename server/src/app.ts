@@ -18,11 +18,13 @@ import { appointmentsRouter } from "./modules/appointments/routes";
 import { siteReviewsRouter } from "./modules/site-reviews/routes";
 import { notificationsRouter } from "./modules/notifications/routes";
 import { errorHandler, notFoundHandler } from "./lib/errors";
+import type { JsonChat } from "./lib/ai";
 
 export type RateLimits = {
   api?: number;
   register?: number;
   upload?: number;
+  aiCheck?: number;
 };
 
 export type AppDeps = {
@@ -32,6 +34,8 @@ export type AppDeps = {
   now: () => Date;
   rateLimit?: boolean;
   rateLimits?: RateLimits;
+  /** OpenAI-compatible JSON chat for the allergy check; null or absent when no AI key is set. */
+  aiChat?: JsonChat | null;
 };
 
 // CLIENT_ORIGIN may list several origins separated by commas (for example the

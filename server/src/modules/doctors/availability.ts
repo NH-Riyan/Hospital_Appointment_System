@@ -124,7 +124,8 @@ export async function getAvailability(db: Db, doctorId: string, now: Date): Prom
     const nextSerial = (serials.get(date) ?? 0) + 1;
     const startTime = s.startTime.slice(0, 5);
     const endTime = s.endTime.slice(0, 5);
-    const estMinutes = toMinutes(startTime) + (nextSerial - 1) * s.avgMinutes;
+    // The next patient waits behind every non-cancelled booking, whatever their serials.
+    const estMinutes = toMinutes(startTime) + booked * s.avgMinutes;
     return {
       date,
       working: true,
@@ -136,7 +137,7 @@ export async function getAvailability(db: Db, doctorId: string, now: Date): Prom
       open: isOpen({ capacity: s.maxPatients, booked, endTime: s.endTime, date, now }),
       nextSerial,
       avgMinutes: s.avgMinutes,
-      estimatedTime: estMinutes >= toMinutes(endTime) ? null : estimatedTime(startTime, nextSerial, s.avgMinutes),
+      estimatedTime: estMinutes >= toMinutes(endTime) ? null : estimatedTime(startTime, booked, s.avgMinutes),
     };
   });
 }

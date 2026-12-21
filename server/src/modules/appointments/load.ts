@@ -96,13 +96,18 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
   const scheduleState = await loadScheduleState(db, doctorIds);
 
   const OPEN = ["booked", "checked_in", "in_progress"];
-  const bookedIds = rows.filter((r) => OPEN.includes(r.status)).map((r) => r.id);
+  const openIds = new Set(rows.filter((r) => OPEN.includes(r.status)).map((r) => r.id));
   const queueOf = new Map<string, NonNullable<AppointmentDto["queue"]>>();
-  if (bookedIds.length > 0) {
+  // Non-cancelled bookings with a lower serial the same day: sets the estimated time.
+  const beforeOf = new Map<string, number>();
+  if (rows.length > 0) {
     const peer = alias(appointments, "peer");
     const queueRows = await db
       .select({
         id: appointments.id,
+        before: sql<number>`count(*) filter (where ${peer.status} <> 'cancelled' and ${peer.serialNo} < ${appointments.serialNo})`.mapWith(
+          Number,
+        ),
         ahead: sql<number>`count(*) filter (where ${peer.status} in ('booked', 'checked_in', 'in_progress') and ${peer.serialNo} < ${appointments.serialNo})`.mapWith(
           Number,
         ),
@@ -112,9 +117,11 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       })
       .from(appointments)
       .innerJoin(peer, and(eq(peer.doctorId, appointments.doctorId), eq(peer.date, appointments.date)))
-      .where(inArray(appointments.id, bookedIds))
+      .where(inArray(appointments.id, rows.map((r) => r.id)))
       .groupBy(appointments.id);
     for (const q of queueRows) {
+      beforeOf.set(q.id, q.before);
+      if (!openIds.has(q.id)) continue;
       queueOf.set(q.id, {
         ahead: q.ahead,
         nowServing: q.nowServing === null ? null : Number(q.nowServing),
@@ -152,7 +159,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       id: r.id,
       date: r.date,
       serialNo: r.serialNo,
-      estimatedTime: sched ? estimatedTime(sched.startTime, r.serialNo, sched.avgMinutes) : null,
+      estimatedTime: sched ? estimatedTime(sched.startTime, beforeOf.get(r.id) ?? 0, sched.avgMinutes) : null,
       session: sched
         ? {
             startTime: sched.startTime.slice(0, 5),

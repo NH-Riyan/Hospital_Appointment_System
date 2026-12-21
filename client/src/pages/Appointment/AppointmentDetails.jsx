@@ -21,6 +21,8 @@ import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
 import PrescriptionSection from "../../component/Prescription/PrescriptionSection";
 import VisitReviewSection from "../../component/Rating/VisitReviewSection";
+import PatientHealthCard from "../../component/PatientHealth/PatientHealthCard";
+import HealthInfoNudge from "../../component/PatientHealth/HealthInfoNudge";
 import PreviousVisits from "../../component/Prescription/PreviousVisits";
 import { apiErrorMessage, dhakaToday, formatTaka } from "../../utils/dhakaDate";
 import {
@@ -257,6 +259,8 @@ const AppointmentDetails = () => {
             </div>
           </section>
 
+          <PatientHealthCard appointment={appointment} />
+
           <PrescriptionSection appointment={appointment} role={role} />
 
           <PreviousVisits appointment={appointment} />
@@ -457,6 +461,8 @@ const AppointmentDetails = () => {
         <PrescriptionSection appointment={appointment} role={role} />
 
         {isPatient && <VisitReviewSection key={appointment.id} appointment={appointment} />}
+
+        {isPatient && <HealthInfoNudge appointment={appointment} />}
 
         {/* 2. Status timeline + 3. Doctor */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

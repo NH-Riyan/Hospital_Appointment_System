@@ -20,6 +20,12 @@ const schema = z.object({
   REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   // On by default; set to "false" to disable API rate limiting.
   RATE_LIMIT: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
+  // Optional AI provider (any OpenAI-compatible API) for the prescription allergy check.
+  AI_BASE_URL: z.string().default("https://api.groq.com/openai/v1"),
+  AI_API_KEY: z.string().optional(),
+  // Accepted as the AI key when AI_API_KEY is unset.
+  GROQ_API_KEY: z.string().optional(),
+  AI_MODEL: z.string().default("openai/gpt-oss-120b"),
 });
 
 export type Config = z.infer<typeof schema>;

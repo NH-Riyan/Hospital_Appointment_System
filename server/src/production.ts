@@ -3,6 +3,7 @@ import { createDb } from "./db/client";
 import { createApp } from "./app";
 import { firebaseVerifier } from "./auth/verify";
 import { cloudinaryStorage } from "./storage/storage";
+import { openAiCompatibleChat } from "./lib/ai";
 
 const REQUIRED: (keyof Config)[] = [
   "DATABASE_URL",
@@ -28,11 +29,13 @@ export function buildProductionApp() {
   // Serverless instances each hold their own pool: keep it small and let idle clients go.
   const onVercel = Boolean(process.env.VERCEL);
   const { db, pool } = createDb(config.DATABASE_URL!, onVercel ? { max: 3, idleTimeoutMillis: 10_000 } : {});
+  const aiKey = config.AI_API_KEY ?? config.GROQ_API_KEY;
   const app = createApp({
     db,
     verifyToken: firebaseVerifier(config),
     storage: cloudinaryStorage(),
     now: () => new Date(),
+    aiChat: aiKey ? openAiCompatibleChat({ baseUrl: config.AI_BASE_URL, apiKey: aiKey, model: config.AI_MODEL }) : null,
   });
   return { app, pool };
 }

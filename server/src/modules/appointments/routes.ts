@@ -7,7 +7,7 @@ import { appointments, doctorLeaves, doctorReviews, doctors, patients, prescript
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
-import { addDays, dhakaToday, isDateString } from "../../lib/time";
+import { addDays, ageOn, dhakaToday, isDateString } from "../../lib/time";
 import { isCancellable, isClosedForToday } from "../doctors/availability";
 import { parse } from "../../lib/validate";
 import { bookAppointment } from "./booking";
@@ -15,6 +15,8 @@ import { sessionFor } from "../doctors/schedules";
 import { loadAppointments } from "./load";
 import { notify, visitDateLabel } from "../notifications/notify";
 import { REVIEW_WINDOW_DAYS, reviewBodySchema } from "./review";
+import { allergyCheckBodySchema, checkAllergies } from "./allergy-check";
+import { aiCheckLimiter } from "../../lib/rateLimit";
 import { auditDoctorName } from "../../lib/audit";
 import {
   MAX_FOLLOW_UP_DAYS,
@@ -515,6 +517,60 @@ export function appointmentsRouter(deps: AppDeps): Router {
     );
     res.json({ items: items.slice(0, PREVIOUS_VISITS_LIMIT) });
   });
+
+  // The patient's own health notes for one visit (caller must already own the visit).
+  async function visitHealth(id: string) {
+    const [p] = await db
+      .select({
+        dob: patients.dob,
+        gender: patients.gender,
+        bloodGroup: patients.bloodGroup,
+        allergies: patients.allergies,
+        medicalHistory: patients.medicalHistory,
+      })
+      .from(appointments)
+      .innerJoin(patients, eq(patients.id, appointments.patientId))
+      .where(eq(appointments.id, id));
+    const blank = (v: string | null) => (v && v.trim() ? v.trim() : null);
+    return {
+      age: p!.dob ? ageOn(p!.dob, dhakaToday(deps.now())) : null,
+      gender: p!.gender ?? null,
+      bloodGroup: p!.bloodGroup ?? null,
+      allergies: blank(p!.allergies),
+      medicalHistory: blank(p!.medicalHistory),
+    };
+  }
+
+  // The patient's own health notes (blood group, allergies, history) for the doctor of this visit only.
+  router.get("/doctor/appointments/:id/patient-health", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const id = String(req.params.id);
+    await ownAppointment(id, req.user!.id);
+    res.json(await visitHealth(id));
+  });
+
+  // AI check of a draft prescription against the patient's allergies and history. Advisory only:
+  // it never blocks saving, and answers "unavailable" when no AI is configured or the AI fails.
+  router.post(
+    "/doctor/appointments/:id/allergy-check",
+    authenticate(deps),
+    requireRole("doctor"),
+    aiCheckLimiter(),
+    async (req, res) => {
+      const id = String(req.params.id);
+      await ownAppointment(id, req.user!.id);
+      const body = parse(allergyCheckBodySchema, req.body);
+      const h = await visitHealth(id);
+      res.json(
+        await checkAllergies(deps.aiChat, {
+          medicines: body.medicines,
+          allergies: h.allergies,
+          medicalHistory: h.medicalHistory,
+          age: h.age,
+          gender: h.gender,
+        }),
+      );
+    },
+  );
 
   // Writes or replaces the visit's prescription: while the patient is with the doctor, or
   // up to PRESCRIPTION_EDIT_HOURS after the visit was completed (for corrections).

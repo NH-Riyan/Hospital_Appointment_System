@@ -205,8 +205,21 @@ const UserProfile = () => {
               <textarea id="profile-medical-history" rows={3} maxLength={2000} className={inputClass} disabled={disabled} {...register("medicalHistory")} />
             </Field>
             <Field id="profile-allergies" label="Allergies">
-              <textarea id="profile-allergies" rows={3} maxLength={2000} className={inputClass} disabled={disabled} {...register("allergies")} />
+              <textarea
+                id="profile-allergies"
+                rows={3}
+                maxLength={2000}
+                className={inputClass}
+                disabled={disabled}
+                placeholder="e.g. Penicillin, sulfa drugs, peanuts"
+                aria-describedby="profile-health-help"
+                {...register("allergies")}
+              />
             </Field>
+            <p id="profile-health-help" className="app-help -mt-2">
+              Your doctor sees your age, gender, blood group, medical history and allergies during your visit.
+              Separate allergies with commas so medicines can be checked against them.
+            </p>
 
             {saveError && <p role="alert" className="app-notice app-notice-danger">{saveError}</p>}
             {saved && !editMode && <p role="status" className="app-notice app-notice-success">Profile saved.</p>}
