@@ -19,7 +19,7 @@ import DoctorAvatar from "../../component/Appointment/DoctorAvatar";
 import StatusTimeline from "../../component/Appointment/StatusTimeline";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
-import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
+import { apiErrorMessage, dhakaToday, formatTaka } from "../../utils/dhakaDate";
 import {
   STATUS_LABEL,
   STATUS_TONE,
@@ -135,11 +135,13 @@ const AppointmentDetails = () => {
 
   const doctorName = doctorDisplayName(doctor?.name);
   const relLabel = relativeDay(date);
+  const isToday = date === dhakaToday();
   const longDate = formatLongDate(date);
   const estTime12 = estimatedTime ? formatTime12(estimatedTime) : "";
   const sessionRange12 = session ? formatRange12(session.startTime, session.endTime) : "";
-  const guidance = STATUS_GUIDANCE[status] || "";
   const shownStatus = displayStatus(appointment);
+  const isSkipped = shownStatus === "skipped";
+  const guidance = isSkipped ? "" : STATUS_GUIDANCE[status] || "";
 
   if (isDoctor) {
     const patientName = patient?.fullName || "Patient";
@@ -384,12 +386,55 @@ const AppointmentDetails = () => {
                 <span className="text-muted tabular-nums">Session {sessionRange12}</span>
               )}
             </div>
-            {queue && (
-              <p className="text-sm font-semibold text-brand-strong tabular-nums pt-0.5">
-                {queue.ahead} {queue.ahead === 1 ? "patient" : "patients"} ahead ·{" "}
-                {queue.totalBooked} booked for this session
+            {status === "in_progress" ? (
+              <div className="space-y-1.5 pt-1">
+                <p className="app-notice app-notice-success font-semibold text-sm">
+                  {isPatient ? "You're with the doctor now" : "With the doctor now"}
+                </p>
+                {queue && (
+                  <p className="text-xs text-muted tabular-nums">
+                    {queue.seen > 0 ? `${queue.seen} seen so far · ` : ""}
+                    {queue.totalBooked} booked for this session
+                  </p>
+                )}
+              </div>
+            ) : isSkipped ? (
+              <p
+                role="status"
+                className={
+                  isPatient ? "app-notice app-notice-warning mt-1" : "app-notice mt-1"
+                }
+              >
+                {isPatient
+                  ? "Your turn passed while you were away. Tell the chamber when you arrive and the doctor can still see you."
+                  : "Skipped: the patient was not there when called."}
               </p>
-            )}
+            ) : queue ? (
+              <div className="space-y-1 pt-0.5">
+                {isToday && (status === "booked" || status === "checked_in") && (
+                  <p className="text-sm font-semibold text-brand-strong tabular-nums">
+                    {queue.nowServing != null
+                      ? `Now serving #${queue.nowServing} · ${
+                          queue.ahead === 0 ? "You're next" : `${queue.ahead} ahead of you`
+                        }`
+                      : queue.ahead === 0
+                        ? "First in line"
+                        : `${queue.ahead} ahead of you`}
+                  </p>
+                )}
+                <p
+                  className={`${
+                    isToday && (status === "booked" || status === "checked_in")
+                      ? "text-xs text-muted"
+                      : "text-sm font-semibold text-brand-strong"
+                  } tabular-nums`}
+                >
+                  {queue.ahead} {queue.ahead === 1 ? "patient" : "patients"} ahead ·{" "}
+                  {queue.totalBooked} booked for this session
+                  {queue.seen > 0 ? ` · ${queue.seen} seen so far` : ""}
+                </p>
+              </div>
+            ) : null}
           </div>
 
           {guidance && (

@@ -64,6 +64,7 @@ const SECTION_NAV = [
   { id: "section-status", label: "Status" },
   { id: "section-profile", label: "Profile details" },
   { id: "section-schedule", label: "Weekly schedule" },
+  { id: "section-booking-window", label: "Advance booking" },
   { id: "section-leaves", label: "Days off" },
   { id: "section-certificates", label: "Certificates" },
   { id: "section-checklist", label: "Submission checklist", checklistOnly: true },

@@ -571,6 +571,15 @@ input[type="file"].app-input::file-selector-button:hover {
 .app-slip-stub::before { top: -10px; }
 .app-slip-stub::after { bottom: -10px; }
 .app-slip-muted .app-slip-stub { background: var(--canvas); border-left-color: var(--color-line); }
+.app-slip-active {
+  background: #f4faf9;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 1px rgb(20 125 120 / 0.2), 0 6px 20px rgb(20 125 120 / 0.12);
+}
+.app-slip-active .app-slip-stub {
+  background: #d9eeec;
+  border-left-color: rgb(20 125 120 / 0.45);
+}
 
 @media (max-width: 520px) {
   .app-slip { grid-template-columns: minmax(0, 1fr); }
@@ -584,6 +593,10 @@ input[type="file"].app-input::file-selector-button:hover {
   .app-slip-stub::before, .app-slip-stub::after { top: -10px; bottom: auto; }
   .app-slip-stub::before { left: -10px; }
   .app-slip-stub::after { left: auto; right: -10px; }
+  .app-slip-active .app-slip-stub {
+    border-left-color: transparent;
+    border-top-color: rgb(20 125 120 / 0.45);
+  }
 }
 
 /* Doctor workspace additions */

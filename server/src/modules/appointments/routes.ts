@@ -328,5 +328,99 @@ export function appointmentsRouter(deps: AppDeps): Router {
     res.json(dto);
   });
 
+  // The doctor's own appointment, or 404/403.
+  async function ownAppointment(id: string, userId: string) {
+    if (!isUuid(id)) throw notFound();
+    const [row] = await db
+      .select({
+        userId: doctors.userId,
+        doctorId: appointments.doctorId,
+        date: appointments.date,
+        status: appointments.status,
+        serialNo: appointments.serialNo,
+      })
+      .from(appointments)
+      .innerJoin(doctors, eq(doctors.id, appointments.doctorId))
+      .where(eq(appointments.id, id));
+    if (!row) throw notFound();
+    if (row.userId !== userId) throw new HttpError(403, "forbidden", "Not your appointment");
+    return row;
+  }
+
+  // Calls a waiting patient in: today only, one patient with the doctor at a time.
+  router.post("/doctor/appointments/:id/start", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const id = String(req.params.id);
+    const row = await ownAppointment(id, req.user!.id);
+    if (row.date !== dhakaToday(deps.now())) {
+      throw new HttpError(409, "not_today", "Only today's patients can be called in");
+    }
+    const started = await db.transaction(async (tx) => {
+      // Lock the doctor's row so two quick clicks cannot start two visits.
+      await tx.select({ id: doctors.id }).from(doctors).where(eq(doctors.id, row.doctorId)).for("update");
+      const [busy] = await tx
+        .select({ id: appointments.id, serialNo: appointments.serialNo })
+        .from(appointments)
+        .where(
+          and(
+            eq(appointments.doctorId, row.doctorId),
+            eq(appointments.date, row.date),
+            eq(appointments.status, "in_progress"),
+          ),
+        );
+      if (busy && busy.id !== id) {
+        throw new HttpError(409, "visit_in_progress", `Serial ${busy.serialNo} is still with you. Finish that visit first.`, {
+          serialNo: busy.serialNo,
+        });
+      }
+      return tx
+        .update(appointments)
+        .set({ status: "in_progress" })
+        .where(and(eq(appointments.id, id), inArray(appointments.status, ["booked", "checked_in", "no_show", "in_progress"])))
+        .returning({ id: appointments.id });
+    });
+    if (started.length === 0) {
+      throw new HttpError(409, "invalid_transition", "This patient cannot be called in");
+    }
+    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
+    res.json(dto);
+  });
+
+  // Skips a patient whose turn came but who is not there. They stop counting as "ahead" for
+  // the others; if they arrive later the doctor can still call them in (start allows no_show).
+  // Uses the no_show status: during the session the app shows it as "Skipped".
+  router.post("/doctor/appointments/:id/skip", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const id = String(req.params.id);
+    const row = await ownAppointment(id, req.user!.id);
+    if (row.date !== dhakaToday(deps.now())) {
+      throw new HttpError(409, "not_today", "Only today's patients can be skipped");
+    }
+    const updated = await db
+      .update(appointments)
+      .set({ status: "no_show" })
+      .where(and(eq(appointments.id, id), inArray(appointments.status, ["booked", "checked_in", "in_progress"])))
+      .returning({ id: appointments.id });
+    if (updated.length === 0) {
+      throw new HttpError(409, "invalid_transition", "This patient cannot be skipped");
+    }
+    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
+    res.json(dto);
+  });
+
+  // Undo a call-in made by mistake: the patient goes back to waiting with the same serial.
+  router.post("/doctor/appointments/:id/return", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const id = String(req.params.id);
+    await ownAppointment(id, req.user!.id);
+    const updated = await db
+      .update(appointments)
+      .set({ status: "booked" })
+      .where(and(eq(appointments.id, id), eq(appointments.status, "in_progress")))
+      .returning({ id: appointments.id });
+    if (updated.length === 0) {
+      throw new HttpError(409, "invalid_transition", "This patient is not with you right now");
+    }
+    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
+    res.json(dto);
+  });
+
   return router;
 }

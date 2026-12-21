@@ -21,7 +21,7 @@ import {
   PageHeader,
   StatusBadge,
 } from "../../component/UI";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 import {
   formatLongDate,
   visitTypeLabel,
@@ -345,6 +345,7 @@ const DocHome = () => {
                       {restQueue.map((apt) => {
                         const isCancelled = apt.status === "cancelled";
                         const isMuted = !isWaitingAppointment(apt);
+                        const shownStatus = displayStatus(apt);
                         const est = apt.estimatedTime ? formatTime12(apt.estimatedTime) : "";
                         const recCount = apt.records?.length ?? 0;
 
@@ -391,8 +392,8 @@ const DocHome = () => {
                             </div>
 
                             <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                              <StatusBadge tone={STATUS_TONE[apt.status]}>
-                                {STATUS_LABEL[apt.status] || apt.status}
+                              <StatusBadge tone={STATUS_TONE[shownStatus]}>
+                                {STATUS_LABEL[shownStatus] || apt.status}
                               </StatusBadge>
                               <Link
                                 to={`/appointment-details/${apt.id}`}

@@ -7,7 +7,7 @@ import {
 } from "react-icons/hi2";
 import { StatusBadge } from "../UI";
 import OpenRecordButton from "../Records/OpenRecordButton";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 import { visitTypeLabel } from "../../utils/appointmentDisplay";
 import { getInitials } from "../../utils/doctorName";
 import { categoryLabel, formatSize } from "../../utils/records";
@@ -30,6 +30,15 @@ const PatientSlipCard = ({
   isMuted = false,
   allowComplete = true,
   isSuspended = false,
+  canCallIn = false,
+  isNextToCall = false,
+  hasActiveVisit = false,
+  onCallIn,
+  isCalling = false,
+  onSkip,
+  isSkipping = false,
+  onReturnToQueue,
+  isReturning = false,
   onComplete,
   isCompleting = false,
   disableComplete = false,
@@ -42,16 +51,34 @@ const PatientSlipCard = ({
   const patientCode = appointment.patient?.patientCode || "";
   const initials = getInitials(patientName, "P");
   const isCancelled = appointment.status === "cancelled";
+  const isInProgress = appointment.status === "in_progress";
+  const isActiveLive = isInProgress && canCallIn;
   const isWaiting = isWaitingAppointment(appointment);
   const est = appointment.estimatedTime ? formatTime12(appointment.estimatedTime) : "";
   const records = appointment.records ?? [];
   const recordCount = records.length;
   const isReportReview = appointment.type === "report_review";
+  const shownStatus = displayStatus(appointment);
   const canComplete = (isWaiting || appointment.status === "no_show") && allowComplete && !isSuspended;
+  const showCallIn =
+    canCallIn &&
+    Boolean(onCallIn) &&
+    (appointment.status === "booked" ||
+      appointment.status === "checked_in" ||
+      appointment.status === "no_show");
+  const showSkip =
+    canCallIn &&
+    Boolean(onSkip) &&
+    (appointment.status === "booked" ||
+      appointment.status === "checked_in" ||
+      appointment.status === "in_progress");
+  const showReturnToQueue = isActiveLive && Boolean(onReturnToQueue);
+  const callInIsPrimary = showCallIn && isNextToCall && !hasActiveVisit;
+  const completeIsSecondary = showCallIn;
 
   return (
     <article
-      className={`app-surface app-slip ${isMuted ? "app-slip-muted" : ""}`}
+      className={`app-surface app-slip ${isActiveLive ? "app-slip-active" : isMuted ? "app-slip-muted" : ""}`}
       aria-label={`Serial ${appointment.serialNo}, ${patientName}`}
     >
       {/* Left body */}
@@ -73,7 +100,13 @@ const PatientSlipCard = ({
               <h3 className="font-display text-[17px] font-semibold text-ink leading-snug truncate">
                 {patientName}
               </h3>
-              {isNextUp && (
+              {isActiveLive && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[8px] bg-brand text-white text-[12px] font-semibold">
+                  <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-white" />
+                  With you now
+                </span>
+              )}
+              {!isActiveLive && isNextUp && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-[8px] bg-brand-soft text-brand-strong text-[12px] font-semibold">
                   Up next
                 </span>
@@ -179,14 +212,65 @@ const PatientSlipCard = ({
 
         {/* Actions */}
         <div className="flex flex-wrap items-center gap-2 pt-1">
+          {showCallIn && (
+            <button
+              type="button"
+              disabled={disableComplete || hasActiveVisit}
+              title={hasActiveVisit ? "Finish the current visit first" : undefined}
+              onClick={() => onCallIn(appointment)}
+              className={
+                callInIsPrimary
+                  ? "app-action app-action-sm"
+                  : "app-action app-action-secondary app-action-sm"
+              }
+            >
+              {isCalling ? "Calling…" : "Call in"}
+            </button>
+          )}
+          {showSkip && !isInProgress && (
+            <button
+              type="button"
+              disabled={disableComplete}
+              title="Not here when their turn came"
+              onClick={() => onSkip(appointment)}
+              className="app-action app-action-secondary app-action-sm"
+            >
+              {isSkipping ? "Skipping…" : "Skip"}
+            </button>
+          )}
           {canComplete && onComplete && (
             <button
               type="button"
               disabled={disableComplete}
               onClick={() => onComplete(appointment)}
-              className="app-action app-action-sm"
+              className={
+                completeIsSecondary
+                  ? "app-action app-action-secondary app-action-sm"
+                  : "app-action app-action-sm"
+              }
             >
               {isCompleting ? "Completing…" : "Mark completed"}
+            </button>
+          )}
+          {showReturnToQueue && (
+            <button
+              type="button"
+              disabled={disableComplete}
+              onClick={() => onReturnToQueue(appointment)}
+              className="app-action app-action-secondary app-action-sm"
+            >
+              {isReturning ? "Returning…" : "Back to queue"}
+            </button>
+          )}
+          {showSkip && isInProgress && (
+            <button
+              type="button"
+              disabled={disableComplete}
+              title="Not here when their turn came"
+              onClick={() => onSkip(appointment)}
+              className="app-action app-action-secondary app-action-sm"
+            >
+              {isSkipping ? "Skipping…" : "Skip"}
             </button>
           )}
           <Link
@@ -212,8 +296,8 @@ const PatientSlipCard = ({
         >
           #{appointment.serialNo}
         </span>
-        <StatusBadge tone={STATUS_TONE[appointment.status]}>
-          {STATUS_LABEL[appointment.status] || appointment.status}
+        <StatusBadge tone={STATUS_TONE[shownStatus]}>
+          {STATUS_LABEL[shownStatus] || appointment.status}
         </StatusBadge>
       </div>
     </article>

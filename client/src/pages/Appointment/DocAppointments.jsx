@@ -44,6 +44,9 @@ const DocAppointments = () => {
   const [date, setDate] = useState(today);
   const [filter, setFilter] = useState("all");
   const [completingId, setCompletingId] = useState(null);
+  const [callingId, setCallingId] = useState(null);
+  const [skippingId, setSkippingId] = useState(null);
+  const [returningId, setReturningId] = useState(null);
   const [completeError, setCompleteError] = useState("");
 
   const { data, isLoading, isError, isSuccess, error, refetch } = useQuery({
@@ -99,6 +102,97 @@ const DocAppointments = () => {
     onSettled: () => setCompletingId(null),
   });
 
+  const startMutation = useMutation({
+    mutationFn: async ({ id }) =>
+      (await axiosSecure.post(`/doctor/appointments/${id}/start`)).data,
+    onMutate: ({ id }) => {
+      setCallingId(id);
+      setCompleteError("");
+    },
+    onSuccess: (_data, { id, targetDate }) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay", targetDate] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+    },
+    onError: (err, { id, targetDate }) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay", targetDate] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      const code = err?.response?.data?.error?.code;
+      const msg = apiErrorMessage(err, "Could not call this patient in.");
+      setCompleteError(msg);
+      Swal.fire({
+        title: code === "visit_in_progress" ? "Finish current visit first" : "Could not call in",
+        text: msg,
+        icon: code === "visit_in_progress" ? "info" : "error",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setCallingId(null),
+  });
+
+  const returnMutation = useMutation({
+    mutationFn: async ({ id }) =>
+      (await axiosSecure.post(`/doctor/appointments/${id}/return`)).data,
+    onMutate: ({ id }) => {
+      setReturningId(id);
+      setCompleteError("");
+    },
+    onSuccess: (_data, { id, targetDate }) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay", targetDate] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+    },
+    onError: (err, { id, targetDate }) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay", targetDate] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      const msg = apiErrorMessage(err, "Could not return this patient to the queue.");
+      setCompleteError(msg);
+      Swal.fire({
+        title: "Could not return to queue",
+        text: msg,
+        icon: "error",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setReturningId(null),
+  });
+
+  const skipMutation = useMutation({
+    mutationFn: async ({ id }) =>
+      (await axiosSecure.post(`/doctor/appointments/${id}/skip`)).data,
+    onMutate: ({ id }) => {
+      setSkippingId(id);
+      setCompleteError("");
+    },
+    onSuccess: (_data, { id, targetDate }) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay", targetDate] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+    },
+    onError: (err, { id, targetDate }) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay", targetDate] });
+      queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      const msg = apiErrorMessage(err, "Could not skip this patient.");
+      setCompleteError(msg);
+      Swal.fire({
+        title: "Could not skip",
+        text: msg,
+        icon: "error",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => setSkippingId(null),
+  });
+
+  const handleCallIn = (apt) => {
+    startMutation.mutate({ id: apt.id, targetDate: date });
+  };
+
+  const handleSkip = (apt) => {
+    skipMutation.mutate({ id: apt.id, targetDate: date });
+  };
+
+  const handleReturnToQueue = (apt) => {
+    returnMutation.mutate({ id: apt.id, targetDate: date });
+  };
+
   const dayNoShowMutation = useMutation({
     mutationFn: async (targetDate) =>
       (await axiosSecure.post("/doctor/me/day/no-show", { date: targetDate })).data,
@@ -148,6 +242,25 @@ const DocAppointments = () => {
   const items = useMemo(() => data?.items ?? [], [data]);
   const stats = data?.stats;
   const showStats = isSuccess && Boolean(stats);
+  const isToday = date === today;
+  const noShowLabel =
+    isToday && isSuccess && data?.noShow?.available === false ? "Skipped" : "No-show";
+  const emptyFilterWord =
+    filter === "no_show" ? noShowLabel.toLowerCase() : filter;
+  const canCallIn = isToday && !isSuspended;
+  const showNowServing = isSuccess && canCallIn;
+  const inProgressApt = useMemo(
+    () => items.find((apt) => apt.status === "in_progress") ?? null,
+    [items],
+  );
+  const nextWaitingId = useMemo(() => {
+    const candidates = items.filter(
+      (apt) => apt.status === "booked" || apt.status === "checked_in",
+    );
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.serialNo - b.serialNo);
+    return candidates[0].id;
+  }, [items]);
   const canCompleteForDate = date <= today;
   const noShowInfo = isSuccess ? data?.noShow : null;
   const noShowRemaining = noShowInfo?.remaining ?? 0;
@@ -246,6 +359,27 @@ const DocAppointments = () => {
                   </span>
                 </>
               )}
+              {showNowServing && (
+                <>
+                  {" "}
+                  &middot;{" "}
+                  <span
+                    className={`inline-flex items-center gap-1.5 tabular-nums ${
+                      inProgressApt ? "font-semibold text-brand-strong" : "text-muted"
+                    }`}
+                  >
+                    {inProgressApt && (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block w-2 h-2 rounded-full bg-brand"
+                      />
+                    )}
+                    {inProgressApt
+                      ? `Now serving serial ${inProgressApt.serialNo}`
+                      : "Nobody with you right now"}
+                  </span>
+                </>
+              )}
             </>
           }
           action={
@@ -337,7 +471,7 @@ const DocAppointments = () => {
                 onClick={() => setFilter(value)}
                 className="app-tab flex-1 sm:flex-initial"
               >
-                <span>{label}</span>
+                <span>{value === "no_show" ? noShowLabel : label}</span>
                 {showStats && (
                   <span className="ml-1.5 text-muted tabular-nums">({counts[value]})</span>
                 )}
@@ -376,7 +510,10 @@ const DocAppointments = () => {
                 !noShowInfo.available ||
                 isSuspended ||
                 dayNoShowMutation.isPending ||
-                completeMutation.isPending
+                completeMutation.isPending ||
+                startMutation.isPending ||
+                skipMutation.isPending ||
+                returnMutation.isPending
               }
               className="app-action app-action-danger app-action-sm w-full sm:w-auto shrink-0"
             >
@@ -421,8 +558,8 @@ const DocAppointments = () => {
           />
         ) : visibleItems.length === 0 ? (
           <EmptyState
-            title={`No ${filter} appointments`}
-            description={`There are no ${filter} appointments on ${formatDateLabel(date)}.`}
+            title={`No ${emptyFilterWord} appointments`}
+            description={`There are no ${emptyFilterWord} appointments on ${formatDateLabel(date)}.`}
             action={
               <button
                 type="button"
@@ -437,8 +574,16 @@ const DocAppointments = () => {
           <ul className="space-y-3 max-w-5xl" role="list">
             {visibleItems.map((apt) => {
               const isMuted = !isWaitingAppointment(apt);
-              const isActionPending = completeMutation.isPending || dayNoShowMutation.isPending;
+              const isActionPending =
+                completeMutation.isPending ||
+                startMutation.isPending ||
+                skipMutation.isPending ||
+                returnMutation.isPending ||
+                dayNoShowMutation.isPending;
               const isBusy = completeMutation.isPending && completingId === apt.id;
+              const isCalling = startMutation.isPending && callingId === apt.id;
+              const isSkipping = skipMutation.isPending && skippingId === apt.id;
+              const isReturning = returnMutation.isPending && returningId === apt.id;
 
               return (
                 <li key={apt.id}>
@@ -447,6 +592,15 @@ const DocAppointments = () => {
                     isMuted={isMuted}
                     allowComplete={canCompleteForDate && apt.date <= today}
                     isSuspended={isSuspended}
+                    canCallIn={canCallIn}
+                    isNextToCall={apt.id === nextWaitingId}
+                    hasActiveVisit={Boolean(inProgressApt)}
+                    onCallIn={handleCallIn}
+                    isCalling={isCalling}
+                    onSkip={handleSkip}
+                    isSkipping={isSkipping}
+                    onReturnToQueue={handleReturnToQueue}
+                    isReturning={isReturning}
                     onComplete={handleMarkCompleted}
                     isCompleting={isBusy}
                     disableComplete={isActionPending}

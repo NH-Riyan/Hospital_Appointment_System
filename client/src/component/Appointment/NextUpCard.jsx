@@ -3,6 +3,7 @@ import { HiOutlineDocumentText } from "react-icons/hi2";
 import { StatusBadge } from "../UI";
 import DoctorAvatar from "./DoctorAvatar";
 import { STATUS_LABEL, STATUS_TONE, displayStatus, canCancelAppointment } from "../../utils/appointments";
+import { dhakaToday } from "../../utils/dhakaDate";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { formatTime12 } from "../../utils/time12";
 import { relativeDay } from "../../utils/relativeDay";
@@ -20,11 +21,27 @@ function shortDate(iso) {
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 }
 
-function queueLine(appointment) {
+function queueInfo(appointment) {
+  if (appointment.status === "in_progress") {
+    return { text: "You're with the doctor now", isInProgress: true };
+  }
   const q = appointment.queue;
-  if (appointment.status !== "booked" || q == null || typeof q.ahead !== "number") return "";
-  if (q.ahead === 0) return "First in line";
-  return `${q.ahead} ahead of you`;
+  if (
+    (appointment.status !== "booked" && appointment.status !== "checked_in") ||
+    q == null ||
+    typeof q.ahead !== "number"
+  ) {
+    return null;
+  }
+  const isToday = appointment.date === dhakaToday();
+  if (isToday && q.nowServing != null) {
+    const rest = q.ahead === 0 ? "You're next" : `${q.ahead} ahead of you`;
+    return { text: `Now serving #${q.nowServing} · ${rest}`, isInProgress: false };
+  }
+  return {
+    text: q.ahead === 0 ? "First in line" : `${q.ahead} ahead of you`,
+    isInProgress: false,
+  };
 }
 
 /** One labelled fact: small muted label above a semibold value. */
@@ -49,17 +66,20 @@ const NextUpCard = ({
   disableCancel = false,
 }) => {
   const docName = doctorDisplayName(appointment.doctor?.name);
+  const shownStatus = displayStatus(appointment);
+  const isSkipped = shownStatus === "skipped";
   const isCancelled = appointment.status === "cancelled";
   const rel = relativeDay(appointment.date);
   const est = appointment.estimatedTime ? formatTime12(appointment.estimatedTime) : "";
   const fee = formatFee(appointment.fee);
-  const queue = queueLine(appointment);
+  const queue = queueInfo(appointment);
+  const isInProgress = Boolean(queue?.isInProgress);
   const showCancel = canCancelAppointment(appointment);
   const recordCount = appointment.records?.length ?? 0;
 
   return (
     <article
-      className={`app-surface app-ticket-hero app-slip ${isCancelled ? "app-slip-muted" : ""}`}
+      className={`app-surface app-ticket-hero app-slip ${isInProgress ? "app-slip-active" : isCancelled ? "app-slip-muted" : ""}`}
       aria-label={`Appointment with ${docName}, serial ${appointment.serialNo}`}
     >
       {/* Details */}
@@ -75,11 +95,11 @@ const NextUpCard = ({
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {isNextUp && !isCancelled && (
+            {isNextUp && !isCancelled && !isInProgress && !isSkipped && (
               <span className="hidden sm:inline text-[12px] font-semibold text-brand-strong">Next up</span>
             )}
-            <StatusBadge tone={STATUS_TONE[displayStatus(appointment)]}>
-              {STATUS_LABEL[displayStatus(appointment)] || appointment.status}
+            <StatusBadge tone={STATUS_TONE[shownStatus]}>
+              {STATUS_LABEL[shownStatus] || appointment.status}
             </StatusBadge>
           </div>
         </div>
@@ -89,6 +109,12 @@ const NextUpCard = ({
           <Fact label="Estimated time">{est ? `~${est}` : "By queue"}</Fact>
           <Fact label={visitTypeLabel(appointment.type)}>{fee || "—"}</Fact>
         </dl>
+
+        {isSkipped && (
+          <p role="status" className="app-notice app-notice-warning">
+            Your turn passed while you were away. Tell the chamber when you arrive and the doctor can still see you.
+          </p>
+        )}
 
         {isCancelled && appointment.cancelReason && (
           <p className="text-[13px] text-muted break-words">
@@ -132,7 +158,17 @@ const NextUpCard = ({
         >
           #{appointment.serialNo}
         </span>
-        {queue && <span className="text-[12px] font-semibold text-brand-strong text-center">{queue}</span>}
+        {queue && (
+          <span
+            className={`text-center leading-snug tabular-nums ${
+              isInProgress
+                ? "text-[13px] font-bold text-[#1b5e3f]"
+                : "text-[12px] font-semibold text-brand-strong"
+            }`}
+          >
+            {queue.text}
+          </span>
+        )}
       </div>
     </article>
   );

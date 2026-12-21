@@ -24,7 +24,12 @@ export type AppointmentDto = {
   status: typeof appointments.$inferSelect.status;
   fee: number;
   notes: string | null;
-  queue: { ahead: number; totalBooked: number } | null;
+  /**
+   * For an open visit (booked, checked in or being seen): patients still waiting or being
+   * seen with a lower serial, the serial now with the doctor (null when nobody is), how many
+   * the doctor has finished, and all non-cancelled bookings of that session.
+   */
+  queue: { ahead: number; nowServing: number | null; seen: number; totalBooked: number } | null;
   doctor: {
     id: string;
     name: string;
@@ -84,16 +89,19 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
   const doctorIds = [...new Set(rows.map((r) => r.doctorId))];
   const scheduleState = await loadScheduleState(db, doctorIds);
 
-  const bookedIds = rows.filter((r) => r.status === "booked").map((r) => r.id);
-  const queueOf = new Map<string, { ahead: number; totalBooked: number }>();
+  const OPEN = ["booked", "checked_in", "in_progress"];
+  const bookedIds = rows.filter((r) => OPEN.includes(r.status)).map((r) => r.id);
+  const queueOf = new Map<string, NonNullable<AppointmentDto["queue"]>>();
   if (bookedIds.length > 0) {
     const peer = alias(appointments, "peer");
     const queueRows = await db
       .select({
         id: appointments.id,
-        ahead: sql<number>`count(*) filter (where ${peer.status} in ('booked', 'completed') and ${peer.serialNo} < ${appointments.serialNo})`.mapWith(
+        ahead: sql<number>`count(*) filter (where ${peer.status} in ('booked', 'checked_in', 'in_progress') and ${peer.serialNo} < ${appointments.serialNo})`.mapWith(
           Number,
         ),
+        nowServing: sql<number | null>`max(${peer.serialNo}) filter (where ${peer.status} = 'in_progress')`,
+        seen: sql<number>`count(*) filter (where ${peer.status} = 'completed')`.mapWith(Number),
         totalBooked: sql<number>`count(*) filter (where ${peer.status} <> 'cancelled')`.mapWith(Number),
       })
       .from(appointments)
@@ -101,7 +109,12 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       .where(inArray(appointments.id, bookedIds))
       .groupBy(appointments.id);
     for (const q of queueRows) {
-      queueOf.set(q.id, { ahead: q.ahead, totalBooked: q.totalBooked });
+      queueOf.set(q.id, {
+        ahead: q.ahead,
+        nowServing: q.nowServing === null ? null : Number(q.nowServing),
+        seen: q.seen,
+        totalBooked: q.totalBooked,
+      });
     }
   }
 
@@ -142,7 +155,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       status: r.status,
       fee: r.fee,
       notes: r.notes,
-      queue: r.status === "booked" ? (queueOf.get(r.id) ?? { ahead: 0, totalBooked: 1 }) : null,
+      queue: OPEN.includes(r.status) ? (queueOf.get(r.id) ?? { ahead: 0, nowServing: null, seen: 0, totalBooked: 1 }) : null,
       doctor: {
         id: r.doctorId,
         name: r.doctorName,

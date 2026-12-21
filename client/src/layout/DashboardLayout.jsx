@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from "react-router";
+import { Link, NavLink, Outlet, ScrollRestoration } from "react-router";
 import Navbar from "../component/Navbar/Navbar";
 import Logo from "../component/Brand/Logo";
 import useMe from "../component/Hooks/useMe";
@@ -33,6 +33,7 @@ const DashboardLayout = () => {
         </NavLink>)}</nav>
       </aside>
       <main className="app-dashboard-main"><Outlet /></main>
+      <ScrollRestoration />
     </div>
     <style>{`
       .app-dashboard-layout{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 64px)}

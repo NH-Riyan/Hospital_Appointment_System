@@ -118,7 +118,7 @@ describe("GET /api/appointments/mine", () => {
       status: "booked",
       fee: 300,
       notes: "hello",
-      queue: { ahead: 0, totalBooked: 2 },
+      queue: { ahead: 0, nowServing: null, seen: 0, totalBooked: 2 },
       doctor: {
         id: doctor.id,
         name: dUser.name,
@@ -191,13 +191,13 @@ describe("GET /api/appointments/mine", () => {
     expect(r3.body[0].session).toEqual({ startTime: "17:30", endTime: "20:30", avgMinutes: 15 });
     expect(r3.body[0].doctor.degrees).toBe("MBBS, FCPS");
     expect(r3.body[0].doctor.departmentName).toBe("Cardiology");
-    // serial 1 (completed) is ahead, serial 2 (cancelled) is ignored; total non-cancelled = serials 1, 3, 4
-    expect(r3.body[0].queue).toEqual({ ahead: 1, totalBooked: 3 });
+    // serial 1 is already seen, serial 2 (cancelled) is ignored; total non-cancelled = serials 1, 3, 4
+    expect(r3.body[0].queue).toEqual({ ahead: 0, nowServing: null, seen: 1, totalBooked: 3 });
 
     const r4 = await request(app).get("/api/appointments/mine").set(auth(p4.user.firebaseUid));
     expect(r4.status).toBe(200);
-    // serial 1 (completed) and serial 3 (booked) are ahead
-    expect(r4.body[0].queue).toEqual({ ahead: 2, totalBooked: 3 });
+    // only serial 3 (still waiting) is ahead
+    expect(r4.body[0].queue).toEqual({ ahead: 1, nowServing: null, seen: 1, totalBooked: 3 });
 
     const r1 = await request(app).get("/api/appointments/mine?tab=completed").set(auth(p1.user.firebaseUid));
     expect(r1.status).toBe(200);

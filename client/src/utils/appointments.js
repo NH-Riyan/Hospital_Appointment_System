@@ -3,20 +3,22 @@ import { addDays, dhakaNowTime, dhakaToday } from "./dhakaDate";
 export const STATUS_LABEL = {
   booked: "Booked",
   checked_in: "Checked in",
-  in_progress: "In progress",
+  in_progress: "With the doctor",
   completed: "Completed",
   cancelled: "Cancelled",
   no_show: "No show",
+  skipped: "Skipped",
   not_recorded: "Not marked",
 };
 
 export const STATUS_TONE = {
   booked: "warning",
   checked_in: "warning",
-  in_progress: "warning",
+  in_progress: "success",
   completed: "success",
   cancelled: "danger",
   no_show: "neutral",
+  skipped: "warning",
   not_recorded: "neutral",
 };
 
@@ -41,9 +43,19 @@ export const isActiveToday = (apt, now = new Date()) => {
   return !apt.session || dhakaNowTime(now) < apt.session.endTime;
 };
 
-// A visit whose day has passed but was never closed by the doctor is shown as
-// "Not marked" rather than still "Booked".
-export const displayStatus = (apt, today = dhakaToday()) =>
-  apt && OPEN_STATUSES.includes(apt.status) && apt.date < today ? "not_recorded" : apt?.status;
+// A visit whose day has passed without being closed is shown as "Not marked".
+// A no-show dated Dhaka today while its session is still running is shown as "Skipped".
+export const displayStatus = (apt, today = dhakaToday(), nowTime = dhakaNowTime()) => {
+  if (!apt) return undefined;
+  if (OPEN_STATUSES.includes(apt.status) && apt.date < today) return "not_recorded";
+  if (
+    apt.status === "no_show" &&
+    apt.date === today &&
+    (!apt.session || nowTime < apt.session.endTime)
+  ) {
+    return "skipped";
+  }
+  return apt.status;
+};
 
 export const tomorrow = () => addDays(dhakaToday(), 1);
