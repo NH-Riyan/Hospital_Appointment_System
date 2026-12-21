@@ -22,8 +22,10 @@ const BOOKING_ERRORS = {
   doctor_full: "এই দিনের সব সিরিয়াল শেষ",
   already_booked: "আপনি এই দিনে এই ডাক্তারের সিরিয়াল আগেই নিয়েছেন",
   closed_for_today: "আজকের চেম্বার সময় শেষ",
-  outside_window: "শুধু সামনের ৭ দিনের মধ্যে বুক করা যায়",
+  outside_window: "এই ডাক্তার এত দিন আগে বুকিং নেন না",
   not_working_day: "ডাক্তার এই দিনে বসেন না",
+  doctor_on_leave: "ডাক্তার এই দিনে ছুটিতে আছেন",
+  fee_not_set: "এই ধরনের ভিজিটের ফি ডাক্তার এখনো ঠিক করেননি",
 };
 
 const bookingErrorMessage = (err) => {
@@ -268,10 +270,12 @@ const MakeAppointment = () => {
                     >
                       1. Pick a date
                     </h2>
-                    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted">
-                      <HiOutlineCalendar className="w-4 h-4 text-brand" aria-hidden="true" />
-                      Next 7 days
-                    </span>
+                    {availability.length > 0 && (
+                      <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted">
+                        <HiOutlineCalendar className="w-4 h-4 text-brand" aria-hidden="true" />
+                        {availability.length === 1 ? "Today" : `Next ${availability.length} days`}
+                      </span>
+                    )}
                   </div>
 
                   <div className="booking-date-strip">

@@ -15,11 +15,13 @@ import {
 } from "../../component/UI";
 import {
   WEEKDAYS,
+  addDays,
   apiErrorMessage,
   dhakaToday,
   formatDateLabel,
   formatTaka,
 } from "../../utils/dhakaDate";
+import { formatLongDate } from "../../utils/appointmentDisplay";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
 import { POPUP_BLOCKED_MESSAGE } from "../../utils/records";
 import { formatRange12 } from "../../utils/time12";
@@ -154,6 +156,276 @@ const formatSubmittedLabel = (iso) => {
   if (Number.isNaN(dt.getTime())) return "Not submitted";
   return formatDateLabel(dhakaToday(dt));
 };
+
+function AdminDoctorLeaves({ doctorId }) {
+  const axiosSecure = useAxiosSecure();
+  const queryClient = useQueryClient();
+  const today = dhakaToday();
+  const maxDate = addDays(today, 180);
+
+  const [date, setDate] = useState("");
+  const [reason, setReason] = useState("");
+  const [formError, setFormError] = useState("");
+  const [savedMsg, setSavedMsg] = useState("");
+  const [removingIds, setRemovingIds] = useState(() => new Set());
+
+  const {
+    data: leaves = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["adminDoctorLeaves", doctorId],
+    queryFn: async () =>
+      (await axiosSecure.get(`/admin/doctors/${doctorId}/leaves`)).data,
+  });
+
+  const addMutation = useMutation({
+    mutationFn: async ({ date: targetDate, reason: targetReason, cancelBookings }) => {
+      const body = { date: targetDate, reason: targetReason };
+      if (cancelBookings) body.cancelBookings = true;
+      return (await axiosSecure.post(`/admin/doctors/${doctorId}/leaves`, body)).data;
+    },
+    onSuccess: (res) => {
+      setDate("");
+      setReason("");
+      setFormError("");
+      queryClient.invalidateQueries({ queryKey: ["adminDoctorLeaves", doctorId] });
+      const cancelled = res?.cancelled ?? 0;
+      setSavedMsg(
+        cancelled > 0
+          ? `Day off added. ${cancelled} ${cancelled === 1 ? "visit" : "visits"} cancelled.`
+          : "Day off added.",
+      );
+    },
+    onError: async (err, variables) => {
+      setSavedMsg("");
+      const apiErr = err?.response?.data?.error;
+      if (apiErr?.code === "leave_has_bookings" && !variables?.cancelBookings) {
+        const count = apiErr.details?.count ?? 0;
+        const patientWord = count === 1 ? "patient is" : "patients are";
+        const result = await Swal.fire({
+          title: "Patients are booked on this day",
+          text: `${count} ${patientWord} booked on ${formatLongDate(variables.date)}. Their visits will be cancelled.`,
+          icon: "warning",
+          showCancelButton: true,
+          confirmButtonColor: "#a33d3d",
+          cancelButtonColor: "#52686d",
+          confirmButtonText: "Cancel visits and add day off",
+          cancelButtonText: "Keep the day",
+        });
+        if (result.isConfirmed) {
+          addMutation.mutate({ ...variables, cancelBookings: true });
+        }
+        return;
+      }
+      setFormError(apiErrorMessage(err, "Could not add day off."));
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: async (leaveId) => {
+      await axiosSecure.delete(`/admin/doctors/${doctorId}/leaves/${leaveId}`);
+    },
+    onMutate: (leaveId) => {
+      setRemovingIds((prev) => new Set(prev).add(leaveId));
+    },
+    onSuccess: () => {
+      setFormError("");
+      setSavedMsg("Day off removed.");
+      queryClient.invalidateQueries({ queryKey: ["adminDoctorLeaves", doctorId] });
+    },
+    onError: (err) => {
+      Swal.fire({
+        title: "Could not remove",
+        text: apiErrorMessage(err, "Could not remove this day off."),
+        icon: "error",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: (_data, _err, leaveId) => {
+      setRemovingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(leaveId);
+        return next;
+      });
+    },
+  });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (addMutation.isPending) return;
+    setSavedMsg("");
+    setFormError("");
+
+    if (!date) {
+      setFormError("Select a date.");
+      return;
+    }
+    if (date < today || date > maxDate) {
+      setFormError(
+        `Select a date between ${formatDateLabel(today)} and ${formatDateLabel(maxDate)}.`,
+      );
+      return;
+    }
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length < 5) {
+      setFormError("Reason must be between 5 and 200 characters.");
+      return;
+    }
+    if (trimmedReason.length > 200) {
+      setFormError("Reason must be 200 characters or fewer.");
+      return;
+    }
+
+    addMutation.mutate({ date, reason: trimmedReason });
+  };
+
+  const handleRemove = async (leave) => {
+    const result = await Swal.fire({
+      title: "Reopen date?",
+      text: `Reopen ${formatLongDate(leave.date)} for booking?`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: "#147d78",
+      cancelButtonColor: "#52686d",
+      confirmButtonText: "Reopen date",
+      cancelButtonText: "Keep day off",
+    });
+    if (result.isConfirmed) {
+      removeMutation.mutate(leave.id);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h4 className="text-[15px] font-semibold text-ink">Days off</h4>
+        <p className="text-xs text-muted mt-0.5">
+          Use this when a doctor needs an emergency day off beyond their own limit.
+        </p>
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="grid gap-3 sm:grid-cols-2 rounded-[12px] border border-line bg-canvas/70 p-4"
+        noValidate
+      >
+        <div className="app-field">
+          <label htmlFor="admin-leave-date" className="app-label">
+            Date
+          </label>
+          <input
+            id="admin-leave-date"
+            type="date"
+            min={today}
+            max={maxDate}
+            className="app-input tabular-nums"
+            value={date}
+            disabled={addMutation.isPending}
+            onChange={(e) => {
+              setDate(e.target.value);
+              setFormError("");
+              setSavedMsg("");
+            }}
+          />
+        </div>
+
+        <div className="app-field">
+          <label htmlFor="admin-leave-reason" className="app-label">
+            Reason (required)
+          </label>
+          <input
+            id="admin-leave-reason"
+            type="text"
+            minLength={5}
+            maxLength={200}
+            required
+            className="app-input"
+            placeholder="Why the doctor cannot hold the session"
+            value={reason}
+            disabled={addMutation.isPending}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setFormError("");
+              setSavedMsg("");
+            }}
+          />
+        </div>
+
+        {formError && (
+          <div role="alert" className="sm:col-span-2 app-notice app-notice-danger">
+            {formError}
+          </div>
+        )}
+        {savedMsg && (
+          <div role="status" className="sm:col-span-2 app-notice app-notice-success">
+            {savedMsg}
+          </div>
+        )}
+
+        <div className="sm:col-span-2 flex justify-end">
+          <button
+            type="submit"
+            disabled={addMutation.isPending}
+            className="app-action app-action-sm"
+          >
+            {addMutation.isPending ? "Adding…" : "Add day off"}
+          </button>
+        </div>
+      </form>
+
+      {isLoading ? (
+        <LoadingState label="Loading days off" />
+      ) : isError ? (
+        <ErrorState
+          title="Failed to load days off"
+          description={apiErrorMessage(error, "Check your connection and try again.")}
+          onRetry={refetch}
+        />
+      ) : leaves.length === 0 ? (
+        <p className="text-sm text-muted">No upcoming days off.</p>
+      ) : (
+        <ul className="divide-y divide-line rounded-[12px] border border-line bg-white" role="list">
+          {leaves.map((leave) => {
+            const isRemoving = removingIds.has(leave.id);
+            return (
+              <li
+                key={leave.id}
+                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-ink tabular-nums">
+                      {formatLongDate(leave.date)}
+                    </p>
+                    {leave.emergency && (
+                      <StatusBadge tone="danger">Emergency</StatusBadge>
+                    )}
+                  </div>
+                  {leave.reason && (
+                    <p className="text-sm text-muted break-words mt-0.5">
+                      {leave.reason}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemove(leave)}
+                  disabled={isRemoving}
+                  className="app-action app-action-secondary app-action-sm shrink-0"
+                >
+                  {isRemoving ? "Removing…" : "Remove"}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 const DocList = () => {
   const axiosSecure = useAxiosSecure();
@@ -979,6 +1251,11 @@ const DocList = () => {
                     </p>
                   )}
                 </div>
+
+                {/* Days off (approved doctors only) */}
+                {detail.status === "approved" && (
+                  <AdminDoctorLeaves key={detail.id} doctorId={detail.id} />
+                )}
 
                 {/* Documents */}
                 <div className="space-y-2">

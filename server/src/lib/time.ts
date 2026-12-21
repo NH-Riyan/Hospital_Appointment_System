@@ -53,10 +53,13 @@ export function weekdayOf(date: string): number {
   return toUtcMidnight(date).getUTCDay();
 }
 
-/** The seven bookable dates: Dhaka today through today + 6. */
-export function bookingWindow(now: Date): string[] {
+/** Longest booking window a doctor can choose. */
+export const MAX_BOOKING_DAYS = 7;
+
+/** The bookable dates: Dhaka today through today + days - 1 (default and maximum 7). */
+export function bookingWindow(now: Date, days: number = MAX_BOOKING_DAYS): string[] {
   const today = dhakaToday(now);
-  return Array.from({ length: 7 }, (_, i) => addDays(today, i));
+  return Array.from({ length: days }, (_, i) => addDays(today, i));
 }
 
 /**

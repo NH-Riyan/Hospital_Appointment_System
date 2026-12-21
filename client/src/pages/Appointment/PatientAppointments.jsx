@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, PageHeader } from "../../component/UI";
 import { AppointmentListSkeleton } from "../../component/Appointment/AppointmentSkeletons";
 import NextUpCard from "../../component/Appointment/NextUpCard";
 import { apiErrorMessage } from "../../utils/dhakaDate";
+import { isActiveToday } from "../../utils/appointments";
 import { groupAppointmentsByMonth } from "../../utils/appointmentDisplay";
 
 const TABS = [
@@ -14,6 +15,8 @@ const TABS = [
   ["completed", "Past"],
   ["cancelled", "Cancelled"],
 ];
+
+const VALID_TABS = new Set(TABS.map(([v]) => v));
 
 const EMPTY_COPY = {
   upcoming: [
@@ -33,13 +36,30 @@ const EMPTY_COPY = {
 const PatientAppointments = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState("upcoming");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab") || "";
+  const tab = VALID_TABS.has(rawTab) ? rawTab : "upcoming";
+  const setTab = (nextTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === "upcoming" || !VALID_TABS.has(nextTab)) {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+    }
+    setSearchParams(next, { replace: true });
+  };
   const [cancellingId, setCancellingId] = useState(null);
 
   const upcomingQuery = useQuery({
     queryKey: ["patientAppointments", "upcoming"],
     queryFn: async () =>
       (await axiosSecure.get("/appointments/mine", { params: { tab: "upcoming" } })).data,
+    refetchInterval: (query) => {
+      const items = query.state.data;
+      if (!Array.isArray(items)) return false;
+      const now = new Date();
+      return items.some((apt) => isActiveToday(apt, now)) ? 60_000 : false;
+    },
     refetchOnWindowFocus: true,
   });
 

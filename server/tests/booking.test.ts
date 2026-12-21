@@ -102,6 +102,15 @@ describe("POST /api/appointments", () => {
     expect(second.body.serialNo).toBe(2);
   });
 
+  it("a patient already booked on a now-full day hears already_booked, not doctor_full", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays({ maxPatients: 1 }) });
+    const a = await makePatient(db);
+    expect((await book(a.user.firebaseUid, { doctorId: doctor.id, date: TOMORROW, type: "consultation" })).status).toBe(201);
+    const again = await book(a.user.firebaseUid, { doctorId: doctor.id, date: TOMORROW, type: "consultation" });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("already_booked");
+  });
+
   it("same patient, same doctor, same date twice -> 409 already_booked", async () => {
     const { doctor } = await makeDoctor(db, { schedules: allDays() });
     const a = await makePatient(db);

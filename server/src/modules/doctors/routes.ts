@@ -4,9 +4,10 @@ import type { AppDeps } from "../../app";
 import { doctorSchedules } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
-import { bookingWindow } from "../../lib/time";
+import { bookingWindow, dhakaToday } from "../../lib/time";
+import { promoteDueScheduleChanges } from "./schedules";
 import { parse } from "../../lib/validate";
-import { scheduleDto } from "../doctor-self/profile";
+import { scheduleDto, upcomingSchedule } from "../doctor-self/profile";
 import { getAvailability } from "./availability";
 import { loadApprovedDoctor, searchDoctors, searchQuerySchema } from "./search";
 
@@ -26,6 +27,7 @@ export function doctorsRouter(deps: AppDeps): Router {
     if (!isUuid(id)) throw notFound();
     const doctor = await loadApprovedDoctor(db, id);
     if (!doctor) throw notFound();
+    await promoteDueScheduleChanges(db, dhakaToday(deps.now()), id);
     const schedules = await db
       .select()
       .from(doctorSchedules)
@@ -34,6 +36,7 @@ export function doctorsRouter(deps: AppDeps): Router {
     res.json({
       ...doctor,
       schedules: schedules.map(scheduleDto),
+      upcomingSchedule: await upcomingSchedule(db, id),
       availability: await getAvailability(db, id, deps.now()),
     });
   });

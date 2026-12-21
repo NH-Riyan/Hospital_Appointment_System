@@ -47,7 +47,7 @@ const PatientSlipCard = ({
   const records = appointment.records ?? [];
   const recordCount = records.length;
   const isReportReview = appointment.type === "report_review";
-  const canComplete = isWaiting && allowComplete && !isSuspended;
+  const canComplete = (isWaiting || appointment.status === "no_show") && allowComplete && !isSuspended;
 
   return (
     <article

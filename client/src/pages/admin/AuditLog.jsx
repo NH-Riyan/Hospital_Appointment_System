@@ -33,6 +33,9 @@ const ACTION_LABELS = {
   "doctor.reinstate": "Doctor reinstated",
   "doctor.changes_approve": "Doctor changes approved",
   "doctor.changes_reject": "Doctor changes rejected",
+  "doctor.emergency_leave": "Emergency day off",
+  "doctor.leave_by_admin": "Day off added by admin",
+  "doctor.leave_removed_by_admin": "Day off removed by admin",
   "user.activate": "User activated",
   "user.deactivate": "User deactivated",
   "department.create": "Department created",
@@ -57,7 +60,7 @@ function actionLabel(code) {
 
 function actionTone(code) {
   if (!code) return "neutral";
-  if (/(?:^|\.)(reject|changes_reject|delete|suspend|deactivate)$/.test(code)) {
+  if (/(?:^|\.)(reject|changes_reject|delete|suspend|deactivate|emergency_leave|leave_by_admin)$/.test(code)) {
     return "danger";
   }
   if (/(?:^|\.)(approve|changes_approve|create)$/.test(code)) {

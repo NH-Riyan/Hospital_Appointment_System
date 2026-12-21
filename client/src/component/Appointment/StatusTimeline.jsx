@@ -2,7 +2,7 @@ import { formatLongDate, formatTimestamp12 } from "../../utils/appointmentDispla
 import { formatTime12 } from "../../utils/time12";
 
 function buildTimelineSteps(appointment) {
-  const { status, date, estimatedTime, createdAt, completedAt, cancelledAt } = appointment;
+  const { status, date, estimatedTime, createdAt, completedAt, cancelledAt, cancelReason } = appointment;
   const estLabel = estimatedTime ? `Est. ~${formatTime12(estimatedTime)}` : "";
   const visitDetail = [formatLongDate(date), estLabel].filter(Boolean).join(" · ");
 
@@ -14,11 +14,12 @@ function buildTimelineSteps(appointment) {
       detail: formatTimestamp12(completedAt),
       tone: "success",
     };
-  } else if (status === "cancelled" && cancelledAt) {
+  } else if (status === "cancelled" && (cancelledAt || cancelReason)) {
     terminalStep = {
       key: "cancelled",
       label: "Cancelled",
-      detail: formatTimestamp12(cancelledAt),
+      detail: cancelledAt ? formatTimestamp12(cancelledAt) : null,
+      extra: cancelReason ? `Cancelled by the doctor: ${cancelReason}` : null,
       tone: "danger",
     };
   } else if (["booked", "checked_in", "in_progress"].includes(status)) {
@@ -98,6 +99,9 @@ const StatusTimeline = ({ appointment }) => {
               </p>
               {step.detail && (
                 <p className="text-sm text-muted tabular-nums mt-0.5">{step.detail}</p>
+              )}
+              {step.extra && (
+                <p className="text-sm text-muted mt-0.5 break-words">{step.extra}</p>
               )}
             </div>
           </li>

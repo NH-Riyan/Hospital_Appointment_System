@@ -28,10 +28,11 @@ const STATUS_TABS = [
   ["", "All"],
   ["completed", "Completed"],
   ["no_show", "No-show"],
+  ["not_marked", "Not marked"],
   ["cancelled", "Cancelled"],
 ];
 
-const VALID_STATUSES = new Set(["completed", "no_show", "cancelled"]);
+const VALID_STATUSES = new Set(["completed", "no_show", "not_marked", "cancelled"]);
 
 const DoctorHistory = () => {
   const axiosSecure = useAxiosSecure();
@@ -165,6 +166,14 @@ const DoctorHistory = () => {
     { label: "Total visits", value: summary?.total ?? 0 },
     { label: "Completed", value: summary?.completed ?? 0 },
     { label: "No-show", value: summary?.noShow ?? 0 },
+    {
+      label: "Not marked",
+      value: summary?.notMarked ?? 0,
+      helper:
+        !isRangeValid || isLoading || isError || !summary || (summary?.notMarked ?? 0) <= 0
+          ? ""
+          : "Open the day in Appointments to mark absentees as no-show",
+    },
     { label: "Cancelled", value: summary?.cancelled ?? 0 },
   ];
 
@@ -178,15 +187,17 @@ const DoctorHistory = () => {
 
         {/* Summary */}
         <dl
-          className="app-surface grid grid-cols-2 lg:grid-cols-4 overflow-hidden"
+          className="app-surface grid grid-cols-2 lg:grid-cols-5 overflow-hidden"
           aria-label="Visit summary"
         >
           {summaryCells.map((item, i) => (
             <div
               key={item.label}
-              className={`px-5 py-4 min-w-0 border-line ${i % 2 === 1 ? "border-l" : ""} ${
+              className={`px-5 py-4 min-w-0 border-line ${
+                i === 4 ? "col-span-2 lg:col-span-1" : ""
+              } ${i % 2 === 1 ? "border-l" : ""} ${
                 i >= 2 ? "border-t lg:border-t-0" : ""
-              } ${i === 2 ? "lg:border-l" : ""}`}
+              } ${i > 0 ? "lg:border-l" : ""}`}
             >
               <dt className="text-[13px] font-medium text-muted">{item.label}</dt>
               <dd className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.025em] text-ink tabular-nums">
@@ -196,6 +207,9 @@ const DoctorHistory = () => {
                   <StatsCounter value={item.value} />
                 )}
               </dd>
+              {item.helper && (
+                <p className="mt-1.5 text-xs font-medium text-warn">{item.helper}</p>
+              )}
             </div>
           ))}
         </dl>

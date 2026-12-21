@@ -120,6 +120,7 @@ describe("GET /api/doctor/me/history", () => {
       completed: 2,
       noShow: 1,
       cancelled: 1,
+      notMarked: 0,
     });
 
     const noShowRes = await request(app)
@@ -133,6 +134,7 @@ describe("GET /api/doctor/me/history", () => {
       completed: 2,
       noShow: 1,
       cancelled: 1,
+      notMarked: 0,
     });
 
     const cancelledRes = await request(app)
@@ -146,6 +148,22 @@ describe("GET /api/doctor/me/history", () => {
       .get("/api/doctor/me/history?status=booked")
       .set(auth(dUser.firebaseUid));
     expect(badStatus.status).toBe(400);
+  });
+
+  it("counts and filters past visits the doctor never closed as not_marked", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p1 = await makePatient(db);
+    const p2 = await makePatient(db);
+    const open = await book(p1.user.firebaseUid, doctor.id, TOMORROW);
+    const done = await book(p2.user.firebaseUid, doctor.id, TOMORROW);
+    await db.update(appointments).set({ date: "2026-12-10" }).where(eq(appointments.id, open));
+    await db.update(appointments).set({ date: "2026-12-10" }).where(eq(appointments.id, done));
+    await setStatus(done, "completed");
+
+    const res = await request(app).get("/api/doctor/me/history?status=not_marked").set(auth(dUser.firebaseUid));
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((x: { id: string }) => x.id)).toEqual([open]);
+    expect(res.body.summary).toMatchObject({ total: 2, completed: 1, notMarked: 1 });
   });
 
   it("filters by q on patient code and patient name, escaping LIKE wildcards", async () => {
@@ -169,6 +187,7 @@ describe("GET /api/doctor/me/history", () => {
       completed: 0,
       noShow: 0,
       cancelled: 1,
+      notMarked: 0,
     });
 
     // Wildcard "%" should be escaped rather than matching all patients
@@ -219,6 +238,7 @@ describe("GET /api/doctor/me/history", () => {
       completed: 2,
       noShow: 1,
       cancelled: 0,
+      notMarked: 0,
     });
 
     const page3 = await request(app)
@@ -254,6 +274,7 @@ describe("GET /api/doctor/me/history", () => {
       completed: 1,
       noShow: 0,
       cancelled: 1,
+      notMarked: 0,
     });
 
     const badRange = await request(app)
@@ -275,7 +296,7 @@ describe("GET /api/doctor/me/history", () => {
     expect(r.status).toBe(200);
     expect(r.body.items).toEqual([]);
     expect(r.body.total).toBe(0);
-    expect(r.body.summary).toEqual({ total: 0, completed: 0, noShow: 0, cancelled: 0 });
+    expect(r.body.summary).toEqual({ total: 0, completed: 0, noShow: 0, cancelled: 0, notMarked: 0 });
   });
 
   it("returns 401 unauthenticated, 403 for a patient, and 404 when doctor profile is missing", async () => {

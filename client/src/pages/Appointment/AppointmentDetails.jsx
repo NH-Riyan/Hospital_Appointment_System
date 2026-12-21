@@ -20,7 +20,13 @@ import StatusTimeline from "../../component/Appointment/StatusTimeline";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
 import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE, displayStatus, canCancelAppointment } from "../../utils/appointments";
+import {
+  STATUS_LABEL,
+  STATUS_TONE,
+  displayStatus,
+  canCancelAppointment,
+  isActiveToday,
+} from "../../utils/appointments";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
 import { categoryLabel, formatSize } from "../../utils/records";
 import { formatRange12, formatTime12 } from "../../utils/time12";
@@ -45,6 +51,7 @@ const AppointmentDetails = () => {
   const { data: appointment, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["appointment", id],
     queryFn: async () => (await axiosSecure.get(`/appointments/${id}`)).data,
+    refetchInterval: (query) => (isActiveToday(query.state.data) ? 60_000 : false),
   });
 
   const cancel = useMutation({
@@ -387,6 +394,11 @@ const AppointmentDetails = () => {
 
           {guidance && (
             <p className="text-sm text-muted leading-relaxed">{guidance}</p>
+          )}
+          {status === "cancelled" && appointment.cancelReason && (
+            <p className="text-sm text-muted leading-relaxed break-words">
+              Cancelled by the doctor: {appointment.cancelReason}
+            </p>
           )}
         </section>
 

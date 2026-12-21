@@ -11,6 +11,19 @@ export const dhakaToday = (now = new Date()) => {
   return `${p.year}-${p.month}-${p.day}`;
 };
 
+const timeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Dhaka",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+export const dhakaNowTime = (now = new Date()) => {
+  const p = Object.fromEntries(timeFmt.formatToParts(now).map((x) => [x.type, x.value]));
+  const hour = p.hour === "24" ? "00" : p.hour;
+  return `${hour}:${p.minute}`;
+};
+
 export const addDays = (dateStr, n) => {
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + n));

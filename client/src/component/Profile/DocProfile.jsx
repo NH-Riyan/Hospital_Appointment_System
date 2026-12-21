@@ -10,6 +10,8 @@ import useMe from "../Hooks/useMe";
 import { ErrorState, LoadingState, PageHeader, StatusBadge } from "../UI";
 import ProfilePhotoEditor from "./ProfilePhotoEditor";
 import DoctorScheduleEditor from "../Doctor/DoctorScheduleEditor";
+import BookingWindowSetting from "../Doctor/BookingWindowSetting";
+import DoctorLeaves from "../Doctor/DoctorLeaves";
 import DoctorDocumentsSection from "../Doctor/DoctorDocumentsSection";
 import DegreeSelect, { parseDegrees } from "../Doctor/DegreeSelect";
 import {
@@ -62,6 +64,7 @@ const SECTION_NAV = [
   { id: "section-status", label: "Status" },
   { id: "section-profile", label: "Profile details" },
   { id: "section-schedule", label: "Weekly schedule" },
+  { id: "section-leaves", label: "Days off" },
   { id: "section-certificates", label: "Certificates" },
   { id: "section-checklist", label: "Submission checklist", checklistOnly: true },
 ];
@@ -867,7 +870,20 @@ const DocProfile = () => {
           </section>
 
           {/* 3. Weekly Schedule Editor */}
-          <DoctorScheduleEditor id="section-schedule" schedules={profile.schedules} />
+          <DoctorScheduleEditor
+            id="section-schedule"
+            schedules={profile.schedules}
+            upcomingSchedule={profile.upcomingSchedule}
+          />
+
+          {/* 3a. Advance booking */}
+          <BookingWindowSetting
+            id="section-booking-window"
+            bookingDays={profile.bookingDays}
+          />
+
+          {/* 3b. Days off */}
+          <DoctorLeaves id="section-leaves" bookingDays={profile.bookingDays} />
 
           {/* 4. Certificates & Documents */}
           <DoctorDocumentsSection id="section-certificates" documents={profile.documents} />

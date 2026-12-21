@@ -3,13 +3,15 @@ import { and, asc, desc, eq, gt, gte, ilike, inArray, lt, lte, notInArray, or, s
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { appointments, doctors, patients } from "../../db/schema";
+import { appointments, doctorLeaves, doctors, patients } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
 import { dhakaToday, isDateString } from "../../lib/time";
+import { isCancellable, isClosedForToday } from "../doctors/availability";
 import { parse } from "../../lib/validate";
 import { bookAppointment } from "./booking";
+import { sessionFor } from "../doctors/schedules";
 import { loadAppointments } from "./load";
 
 const bookSchema = z
@@ -25,11 +27,12 @@ const bookSchema = z
 
 const mineQuerySchema = z.object({ tab: z.enum(["upcoming", "completed", "cancelled"]).default("upcoming") });
 const dayQuerySchema = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD").optional() });
+const noShowBodySchema = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD") }).strict();
 const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 const historyQuerySchema = z.object({
   from: z.preprocess(blankToUndefined, z.string().refine(isDateString, "from must be YYYY-MM-DD").optional()),
   to: z.preprocess(blankToUndefined, z.string().refine(isDateString, "to must be YYYY-MM-DD").optional()),
-  status: z.preprocess(blankToUndefined, z.enum(["completed", "no_show", "cancelled"]).optional()),
+  status: z.preprocess(blankToUndefined, z.enum(["completed", "no_show", "cancelled", "not_marked"]).optional()),
   q: z.preprocess(blankToUndefined, z.string().trim().min(2).max(100).optional()),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -125,7 +128,12 @@ export function appointmentsRouter(deps: AppDeps): Router {
     if (!isUuid(id)) throw notFound();
     const user = req.user!;
     const [row] = await db
-      .select({ accountUserId: patients.accountUserId })
+      .select({
+        accountUserId: patients.accountUserId,
+        status: appointments.status,
+        date: appointments.date,
+        doctorId: appointments.doctorId,
+      })
       .from(appointments)
       .innerJoin(patients, eq(patients.id, appointments.patientId))
       .where(eq(appointments.id, id));
@@ -133,19 +141,36 @@ export function appointmentsRouter(deps: AppDeps): Router {
     if (user.role !== "patient" || row.accountUserId !== user.id) {
       throw new HttpError(403, "forbidden", "Only the booking account can cancel");
     }
+    const schedule = await sessionFor(db, row.doctorId, row.date);
+    const cannotCancel = new HttpError(
+      409,
+      "cannot_cancel",
+      "A booked appointment can be cancelled until its session starts",
+    );
+    if (!isCancellable({ status: row.status, date: row.date, startTime: schedule?.startTime ?? null, now: deps.now() })) {
+      throw cannotCancel;
+    }
+    // Status re-checked in the update so a concurrent change cannot be overwritten.
     const updated = await db
       .update(appointments)
       .set({ status: "cancelled", cancelledAt: deps.now(), cancelledByUserId: user.id })
-      .where(
-        and(eq(appointments.id, id), eq(appointments.status, "booked"), gt(appointments.date, dhakaToday(deps.now()))),
-      )
+      .where(and(eq(appointments.id, id), eq(appointments.status, "booked")))
       .returning({ id: appointments.id });
-    if (updated.length === 0) {
-      throw new HttpError(409, "cannot_cancel", "Only booked appointments before their date can be cancelled");
-    }
+    if (updated.length === 0) throw cannotCancel;
     const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
     res.json(dto);
   });
+
+  // "Mark everyone who did not come as no-show" opens only once the day's session is over:
+  // any past date, or today after the schedule's end time (or today with no session at all).
+  async function noShowWindow(doctorId: string, date: string) {
+    const today = dhakaToday(deps.now());
+    const schedule = await sessionFor(db, doctorId, date);
+    const sessionEnd = schedule ? schedule.endTime.slice(0, 5) : null;
+    const available =
+      date < today || (date === today && (!schedule || isClosedForToday(date, schedule.endTime, deps.now())));
+    return { available, sessionEnd };
+  }
 
   router.get("/doctor/me/day", authenticate(deps), requireRole("doctor"), async (req, res) => {
     const q = parse(dayQuerySchema, req.query);
@@ -155,6 +180,10 @@ export function appointmentsRouter(deps: AppDeps): Router {
     const items = await loadAppointments(db, and(eq(appointments.doctorId, doc.id), eq(appointments.date, date)), [
       asc(appointments.serialNo),
     ]);
+    const [leave] = await db
+      .select({ id: doctorLeaves.id, reason: doctorLeaves.reason })
+      .from(doctorLeaves)
+      .where(and(eq(doctorLeaves.doctorId, doc.id), eq(doctorLeaves.date, date)));
     const count = (f: (a: (typeof items)[number]) => boolean) => items.filter(f).length;
     res.json({
       date,
@@ -164,9 +193,36 @@ export function appointmentsRouter(deps: AppDeps): Router {
         waiting: count((a) => ["booked", "checked_in", "in_progress"].includes(a.status)),
         reportReviews: count((a) => a.type === "report_review" && a.status !== "cancelled"),
         cancelled: count((a) => a.status === "cancelled"),
+        noShow: count((a) => a.status === "no_show"),
       },
+      noShow: { ...(await noShowWindow(doc.id, date)), remaining: count((a) => a.status === "booked") },
+      leave: leave ? { id: leave.id, reason: leave.reason } : null,
       items,
     });
+  });
+
+  // Marks every still-booked visit of that day as no-show in one go, once the session is over.
+  // A late patient marked by mistake can still be marked completed afterwards.
+  router.post("/doctor/me/day/no-show", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const { date } = parse(noShowBodySchema, req.body ?? {});
+    const [doc] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, req.user!.id));
+    if (!doc) throw new HttpError(404, "not_found", "Doctor profile not found");
+    const window = await noShowWindow(doc.id, date);
+    if (!window.available) {
+      throw new HttpError(
+        409,
+        "session_not_over",
+        window.sessionEnd
+          ? `You can mark no-shows after your session ends at ${window.sessionEnd}`
+          : "You can mark no-shows once the visit day has ended",
+      );
+    }
+    const marked = await db
+      .update(appointments)
+      .set({ status: "no_show" })
+      .where(and(eq(appointments.doctorId, doc.id), eq(appointments.date, date), eq(appointments.status, "booked")))
+      .returning({ id: appointments.id });
+    res.json({ date, marked: marked.length });
   });
 
   router.get("/doctor/me/history", authenticate(deps), requireRole("doctor"), async (req, res) => {
@@ -190,7 +246,13 @@ export function appointmentsRouter(deps: AppDeps): Router {
     }
 
     const baseWhere = and(...baseConditions);
-    const listWhere = query.status ? and(baseWhere, eq(appointments.status, query.status)) : baseWhere;
+    // "not_marked": the visit day has passed but the doctor never closed it.
+    const notMarked = and(inArray(appointments.status, ["booked", "checked_in", "in_progress"]), lt(appointments.date, today));
+    const listWhere = !query.status
+      ? baseWhere
+      : query.status === "not_marked"
+        ? and(baseWhere, notMarked)
+        : and(baseWhere, eq(appointments.status, query.status));
 
     const [summary] = await db
       .select({
@@ -198,6 +260,7 @@ export function appointmentsRouter(deps: AppDeps): Router {
         completed: sql<number>`(count(*) filter (where ${appointments.status} = 'completed'))::int`,
         noShow: sql<number>`(count(*) filter (where ${appointments.status} = 'no_show'))::int`,
         cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
+        notMarked: sql<number>`(count(*) filter (where ${notMarked}))::int`,
       })
       .from(appointments)
       .innerJoin(patients, eq(patients.id, appointments.patientId))

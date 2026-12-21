@@ -1,13 +1,25 @@
 import { Router } from "express";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { departments, doctorDocuments, doctorSchedules, doctors, type DoctorPendingChanges } from "../../db/schema";
+import {
+  appointments,
+  departments,
+  doctorDocuments,
+  doctorScheduleChanges,
+  doctorSchedules,
+  doctors,
+  type DoctorPendingChanges,
+  type ScheduleSpec,
+} from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { uploadSingle } from "../../lib/upload";
+import { addDays, dhakaToday, MAX_BOOKING_DAYS, weekdayOf } from "../../lib/time";
 import { parse } from "../../lib/validate";
+import { loadScheduleState, promoteDueScheduleChanges, sameSession, sessionOn } from "../doctors/schedules";
+import { addLeave, leaveBodySchema, listLeaves, removeLeave } from "../doctors/leaves";
 import { buildDoctorProfile, scheduleDto } from "./profile";
 
 const MAX_DOCUMENTS = 10;
@@ -55,6 +67,10 @@ const schedulesSchema = z
 
 const labelSchema = z.string().trim().min(1).max(120);
 
+const bookingDaysSchema = z.object({ days: z.number().int().min(1).max(MAX_BOOKING_DAYS) }).strict();
+
+
+
 export function doctorSelfRouter(deps: AppDeps): Router {
   const { db, storage } = deps;
   const router = Router();
@@ -66,7 +82,7 @@ export function doctorSelfRouter(deps: AppDeps): Router {
     return row;
   }
 
-  const dto = (doctor: typeof doctors.$inferSelect) => buildDoctorProfile(db, doctor);
+  const dto = (doctor: typeof doctors.$inferSelect) => buildDoctorProfile(db, doctor, dhakaToday(deps.now()));
 
   router.get("/doctor/me/profile", ...guard, async (req, res) => {
     res.json(await dto(await ownDoctor(req.user!.id)));
@@ -182,15 +198,132 @@ export function doctorSelfRouter(deps: AppDeps): Router {
     res.status(204).end();
   });
 
+  // Dates from today on that still have patients waiting (booked, checked in or being seen).
+  async function datesWithVisits(doctorId: string): Promise<string[]> {
+    const rows = await db
+      .selectDistinct({ date: appointments.date })
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.doctorId, doctorId),
+          inArray(appointments.status, ["booked", "checked_in", "in_progress"]),
+          gte(appointments.date, dhakaToday(deps.now())),
+        ),
+      );
+    return rows.map((r) => r.date).sort();
+  }
+
+  const sortSpecs = (list: ScheduleSpec[]) => [...list].sort((a, b) => a.weekday - b.weekday);
+
+  // Saves the weekly schedule without ever cancelling a booked visit:
+  // - if no booked date's session changes, it applies at once;
+  // - otherwise it is stored as an upcoming change that starts on the first date after the
+  //   booking window (or after the last affected booking, if later), and patients keep the
+  //   session they booked.
   router.put("/doctor/me/schedules", ...guard, async (req, res) => {
     const body = parse(schedulesSchema, req.body);
     const doctor = await ownDoctor(req.user!.id);
-    const rows = await db.transaction(async (tx) => {
-      await tx.delete(doctorSchedules).where(eq(doctorSchedules.doctorId, doctor.id));
-      if (body.length === 0) return [];
-      return tx.insert(doctorSchedules).values(body.map((s) => ({ ...s, doctorId: doctor.id }))).returning();
+    const today = dhakaToday(deps.now());
+    await promoteDueScheduleChanges(db, today, doctor.id);
+    const state = await loadScheduleState(db, [doctor.id]);
+    const current = state.current.get(doctor.id) ?? new Map<number, ScheduleSpec>();
+    const next = new Map(body.map((s) => [s.weekday, s]));
+    const visitDates = await datesWithVisits(doctor.id);
+    const changedFor = (outcome: (date: string) => ScheduleSpec | undefined) =>
+      visitDates.filter((d) => !sameSession(sessionOn(state, doctor.id, d), outcome(d)));
+
+    const affected = changedFor((d) => next.get(weekdayOf(d)));
+    if (affected.length === 0) {
+      const rows = await db.transaction(async (tx) => {
+        await tx.delete(doctorScheduleChanges).where(eq(doctorScheduleChanges.doctorId, doctor.id));
+        await tx.delete(doctorSchedules).where(eq(doctorSchedules.doctorId, doctor.id));
+        if (body.length === 0) return [];
+        return tx.insert(doctorSchedules).values(body.map((s) => ({ ...s, doctorId: doctor.id }))).returning();
+      });
+      res.json({ schedules: sortSpecs(rows).map(scheduleDto), upcomingSchedule: null });
+      return;
+    }
+
+    const afterWindow = addDays(today, doctor.bookingDays);
+    const afterLastAffected = addDays(affected[affected.length - 1], 1);
+    const effectiveFrom = afterLastAffected > afterWindow ? afterLastAffected : afterWindow;
+    const stillChanged = changedFor((d) => (d >= effectiveFrom ? next : current).get(weekdayOf(d)));
+    if (stillChanged.length) {
+      const pendingFrom = state.upcoming.get(doctor.id)?.effectiveFrom ?? null;
+      throw new HttpError(
+        409,
+        "schedule_change_pending",
+        `Patients are booked under the schedule that starts on ${pendingFrom}. Keep it, or change it once it has started.`,
+        { effectiveFrom: pendingFrom, dates: stillChanged },
+      );
+    }
+    await db
+      .insert(doctorScheduleChanges)
+      .values({ doctorId: doctor.id, effectiveFrom, schedules: body })
+      .onConflictDoUpdate({
+        target: doctorScheduleChanges.doctorId,
+        set: { effectiveFrom, schedules: body, createdAt: deps.now() },
+      });
+    res.json({
+      schedules: sortSpecs([...current.values()]).map(scheduleDto),
+      upcomingSchedule: { effectiveFrom, schedules: sortSpecs(body).map(scheduleDto) },
     });
-    res.json(rows.sort((a, b) => a.weekday - b.weekday).map(scheduleDto));
+  });
+
+  // Drops a waiting schedule change, unless patients have already booked under it.
+  router.delete("/doctor/me/schedules/upcoming", ...guard, async (req, res) => {
+    const doctor = await ownDoctor(req.user!.id);
+    const today = dhakaToday(deps.now());
+    await promoteDueScheduleChanges(db, today, doctor.id);
+    const state = await loadScheduleState(db, [doctor.id]);
+    if (!state.upcoming.has(doctor.id)) throw new HttpError(404, "not_found", "No schedule change is waiting");
+    const current = state.current.get(doctor.id) ?? new Map<number, ScheduleSpec>();
+    const visitDates = await datesWithVisits(doctor.id);
+    const booked = visitDates.filter(
+      (d) => !sameSession(sessionOn(state, doctor.id, d), current.get(weekdayOf(d))),
+    );
+    if (booked.length) {
+      throw new HttpError(
+        409,
+        "schedule_change_has_bookings",
+        "Patients have already booked under the new schedule, so it can no longer be withdrawn",
+        { dates: booked },
+      );
+    }
+    await db.delete(doctorScheduleChanges).where(eq(doctorScheduleChanges.doctorId, doctor.id));
+    res.status(204).end();
+  });
+
+  router.get("/doctor/me/leaves", ...guard, async (req, res) => {
+    const doctor = await ownDoctor(req.user!.id);
+    res.json(await listLeaves(db, doctor.id, deps.now()));
+  });
+
+  // Sets how many dates ahead (today included) patients may book. Visits already booked
+  // further out than the new window stay booked.
+  router.put("/doctor/me/booking-days", ...guard, async (req, res) => {
+    const { days } = parse(bookingDaysSchema, req.body ?? {});
+    const doctor = await ownDoctor(req.user!.id);
+    await db.update(doctors).set({ bookingDays: days }).where(eq(doctors.id, doctor.id));
+    res.json({ bookingDays: days });
+  });
+
+  // Adds a day off; the rules (booking window, emergency limit, confirmation) live in addLeave.
+  router.post("/doctor/me/leaves", ...guard, async (req, res) => {
+    const body = parse(leaveBodySchema, req.body ?? {});
+    const doctor = await ownDoctor(req.user!.id);
+    const result = await addLeave(db, req, deps.now(), { doctor, doctorName: req.user!.name, body, byAdmin: false });
+    res.status(201).json(result);
+  });
+
+  // Removing a day off reopens the day for booking; visits cancelled for it stay cancelled.
+  router.delete("/doctor/me/leaves/:id", ...guard, async (req, res) => {
+    const id = String(req.params.id);
+    const doctor = await ownDoctor(req.user!.id);
+    const notFound = new HttpError(404, "not_found", "Day off not found");
+    if (!isUuid(id)) throw notFound;
+    if (!(await removeLeave(db, doctor.id, id))) throw notFound;
+    res.status(204).end();
   });
 
   router.post("/doctor/me/documents", ...guard, uploadSingle("file"), async (req, res) => {

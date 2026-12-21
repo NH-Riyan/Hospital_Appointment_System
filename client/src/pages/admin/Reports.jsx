@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import {
@@ -32,6 +32,8 @@ const TABS = [
   ["cancelled", "Cancelled", HiOutlineXCircle],
 ];
 
+const VALID_STATUSES = new Set(["pending", "completed", "cancelled"]);
+
 const STATUS_TONE = {
   pending: "warning",
   completed: "success",
@@ -57,8 +59,34 @@ function dedupeOrders(rawOrders) {
 
 const Reports = () => {
   const axiosSecure = useAxiosSecure();
-  const [status, setStatus] = useState("pending");
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawStatus = searchParams.get("status") || "";
+  const status = VALID_STATUSES.has(rawStatus) ? rawStatus : "pending";
+  const rawPage = searchParams.get("page") || "";
+  const parsedPage = /^\d+$/.test(rawPage) ? Number.parseInt(rawPage, 10) : 1;
+  const page = parsedPage >= 1 ? parsedPage : 1;
+
+  const setStatus = (nextStatus) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextStatus === "pending" || !VALID_STATUSES.has(nextStatus)) {
+      next.delete("status");
+    } else {
+      next.set("status", nextStatus);
+    }
+    next.delete("page");
+    setSearchParams(next, { replace: true });
+  };
+
+  const setPage = (nextPage) => {
+    const next = new URLSearchParams(searchParams);
+    const safePage = Number.isInteger(nextPage) && nextPage >= 1 ? nextPage : 1;
+    if (safePage === 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(safePage));
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const {
     data: ordersData,
@@ -168,10 +196,7 @@ const Reports = () => {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => {
-                  setStatus(value);
-                  setPage(1);
-                }}
+                onClick={() => setStatus(value)}
                 className="app-tab inline-flex items-center gap-2 tabular-nums"
               >
                 <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />

@@ -5,13 +5,13 @@ import {
   appointmentRecords,
   appointments,
   departments,
-  doctorSchedules,
   doctors,
   medicalRecords,
   patients,
   users,
 } from "../../db/schema";
-import { estimatedTime, weekdayOf } from "../../lib/time";
+import { estimatedTime } from "../../lib/time";
+import { loadScheduleState, sessionOn } from "../doctors/schedules";
 import { selectRecordDtos, toRecordDto, type RecordDto } from "../records/dto";
 
 export type AppointmentDto = {
@@ -36,6 +36,7 @@ export type AppointmentDto = {
   patient: { id: string; fullName: string; patientCode: string };
   records: RecordDto[];
   cancelledAt: string | null;
+  cancelReason: string | null;
   completedAt: string | null;
   createdAt: string;
 };
@@ -57,6 +58,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       fee: appointments.fee,
       notes: appointments.notes,
       cancelledAt: appointments.cancelledAt,
+      cancelReason: appointments.cancelReason,
       completedAt: appointments.completedAt,
       createdAt: appointments.createdAt,
       doctorId: doctors.id,
@@ -80,8 +82,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
   if (rows.length === 0) return [];
 
   const doctorIds = [...new Set(rows.map((r) => r.doctorId))];
-  const schedules = await db.select().from(doctorSchedules).where(inArray(doctorSchedules.doctorId, doctorIds));
-  const scheduleOf = new Map(schedules.map((s) => [`${s.doctorId}:${s.weekday}`, s]));
+  const scheduleState = await loadScheduleState(db, doctorIds);
 
   const bookedIds = rows.filter((r) => r.status === "booked").map((r) => r.id);
   const queueOf = new Map<string, { ahead: number; totalBooked: number }>();
@@ -124,7 +125,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
   for (const list of recordsOf.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
   return rows.map((r) => {
-    const sched = scheduleOf.get(`${r.doctorId}:${weekdayOf(r.date)}`);
+    const sched = sessionOn(scheduleState, r.doctorId, r.date);
     return {
       id: r.id,
       date: r.date,
@@ -153,6 +154,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       patient: { id: r.patientId, fullName: r.patientName, patientCode: r.patientCode },
       records: recordsOf.get(r.id) ?? [],
       cancelledAt: r.cancelledAt ? r.cancelledAt.toISOString() : null,
+      cancelReason: r.cancelReason ?? null,
       completedAt: r.completedAt ? r.completedAt.toISOString() : null,
       createdAt: r.createdAt.toISOString(),
     };

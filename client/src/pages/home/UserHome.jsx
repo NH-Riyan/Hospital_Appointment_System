@@ -36,7 +36,7 @@ const UserHome = () => {
                 <div>
                   <p className="text-[15px] font-semibold text-ink">Choose a doctor and day</p>
                   <p className="text-sm text-muted mt-0.5">
-                    Check open clinic days across the next 7 days and select the visit type you need.
+                    Check the doctor&apos;s open clinic days and select the visit type you need.
                   </p>
                 </div>
               </li>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import { FaFilePdf, FaClock, FaCheckCircle, FaTimesCircle, FaTimes } from "react-icons/fa";
@@ -13,6 +13,7 @@ const TABS = [
   ["completed", "Completed", <FaCheckCircle key="c" className="w-3.5 h-3.5" />],
   ["cancelled", "Cancelled", <FaTimesCircle key="x" className="w-3.5 h-3.5" />],
 ];
+const VALID_TABS = new Set(TABS.map(([v]) => v));
 const TONE = { pending: "warning", completed: "success", cancelled: "neutral" };
 const STATUS_LABEL = { pending: "Pending", completed: "Completed", cancelled: "Cancelled" };
 
@@ -26,7 +27,18 @@ const formatDateTime = (iso) => {
 const UserReport = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState("pending");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab") || "";
+  const activeTab = VALID_TABS.has(rawTab) ? rawTab : "pending";
+  const setActiveTab = (nextTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === "pending" || !VALID_TABS.has(nextTab)) {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+    }
+    setSearchParams(next, { replace: true });
+  };
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
   const dialogRef = useRef(null);

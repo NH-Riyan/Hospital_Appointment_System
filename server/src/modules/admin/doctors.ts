@@ -7,8 +7,10 @@ import { auditDoctorName, recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
+import { dhakaToday } from "../../lib/time";
 import { parse } from "../../lib/validate";
 import { loadDoctorProfile } from "../doctor-self/profile";
+import { addLeave, leaveBodySchema, listLeaves, removeLeave } from "../doctors/leaves";
 
 const STATUSES = ["draft", "pending", "approved", "rejected", "suspended"] as const;
 const DOC_URL_TTL_SECONDS = 300;
@@ -38,7 +40,7 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
   }
 
   async function detail(id: string) {
-    const profile = await loadDoctorProfile(db, id);
+    const profile = await loadDoctorProfile(db, id, dhakaToday(deps.now()));
     if (!profile) throw notFound();
     const [row] = await db
       .select({ name: users.name, email: users.email, phone: users.phone, photoUrl: users.photoUrl })
@@ -185,6 +187,47 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
     res.json(await detail(idParam(req.params.id)));
   });
 
+  // Days off the admin manages for a doctor, e.g. an emergency beyond the doctor's own limit.
+  async function doctorForLeave(raw: unknown) {
+    const id = idParam(raw);
+    const [row] = await db
+      .select({ id: doctors.id, bookingDays: doctors.bookingDays, status: doctors.status, name: users.name })
+      .from(doctors)
+      .innerJoin(users, eq(users.id, doctors.userId))
+      .where(eq(doctors.id, id));
+    if (!row) throw notFound();
+    return row;
+  }
+
+  router.get("/admin/doctors/:id/leaves", ...guard, async (req, res) => {
+    const doctor = await doctorForLeave(req.params.id);
+    res.json(await listLeaves(db, doctor.id, deps.now()));
+  });
+
+  router.post("/admin/doctors/:id/leaves", ...guard, async (req, res) => {
+    const doctor = await doctorForLeave(req.params.id);
+    const body = parse(leaveBodySchema.omit({ emergency: true }), req.body ?? {});
+    const result = await addLeave(db, req, deps.now(), { doctor, doctorName: doctor.name, body, byAdmin: true });
+    res.status(201).json(result);
+  });
+
+  router.delete("/admin/doctors/:id/leaves/:leaveId", ...guard, async (req, res) => {
+    const doctor = await doctorForLeave(req.params.id);
+    const leaveId = String(req.params.leaveId);
+    const missing = new HttpError(404, "not_found", "Day off not found");
+    if (!isUuid(leaveId)) throw missing;
+    const removed = await removeLeave(db, doctor.id, leaveId);
+    if (!removed) throw missing;
+    await recordAudit(db, req, {
+      action: "doctor.leave_removed_by_admin",
+      targetType: "doctor",
+      targetId: doctor.id,
+      summary: `Reopened ${removed.date} for ${auditDoctorName(doctor.name)}`,
+      metadata: { date: removed.date },
+    });
+    res.status(204).end();
+  });
+
   router.get("/admin/doctors/:id/documents/:docId/url", ...guard, async (req, res) => {
     const id = idParam(req.params.id);
     const docId = String(req.params.docId);
@@ -200,7 +243,7 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
 
   router.post("/admin/doctors/:id/approve", ...guard, async (req, res) => {
     const id = idParam(req.params.id);
-    const profile = await loadDoctorProfile(db, id);
+    const profile = await loadDoctorProfile(db, id, dhakaToday(deps.now()));
     if (!profile) throw notFound();
     if (profile.status !== "pending") {
       throw new HttpError(409, "invalid_transition", "Doctor is not pending");

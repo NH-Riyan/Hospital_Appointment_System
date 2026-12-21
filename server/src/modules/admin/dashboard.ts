@@ -2,7 +2,7 @@ import { Router, type RequestHandler } from "express";
 import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
-import { appointments, doctorSchedules, doctors, patients, users } from "../../db/schema";
+import { appointments, doctorLeaves, doctorSchedules, doctors, patients, users } from "../../db/schema";
 import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
@@ -10,6 +10,7 @@ import { escapeLike } from "../../lib/like";
 import { dhakaToday, isDateString, weekdayOf } from "../../lib/time";
 import { parse } from "../../lib/validate";
 import { loadAppointments } from "../appointments/load";
+import { promoteDueScheduleChanges } from "../doctors/schedules";
 
 const searchQuery = z.object({ q: z.string().trim().min(2).max(100) });
 const dateQuery = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD") });
@@ -68,12 +69,20 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
       })
       .from(appointments)
       .where(eq(appointments.date, today));
-    // Approved doctors whose weekly schedule includes today's weekday.
+    // Approved doctors whose weekly schedule includes today's weekday and who are not on a day off.
+    // Schedule changes due today are applied first so "current" is today's schedule.
+    await promoteDueScheduleChanges(db, today);
     const [avail] = await db
       .select({ count: sql<number>`count(distinct ${doctors.id})::int` })
       .from(doctors)
       .innerJoin(doctorSchedules, eq(doctorSchedules.doctorId, doctors.id))
-      .where(and(eq(doctors.status, "approved"), eq(doctorSchedules.weekday, weekdayOf(today))));
+      .where(
+        and(
+          eq(doctors.status, "approved"),
+          eq(doctorSchedules.weekday, weekdayOf(today)),
+          sql`not exists (select 1 from ${doctorLeaves} where ${doctorLeaves.doctorId} = ${doctors.id} and ${doctorLeaves.date} = ${today})`,
+        ),
+      );
     res.json({ doctors: d, patients: p, today: { date: today, doctorsAvailable: avail.count, ...a } });
   });
 

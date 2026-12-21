@@ -1,13 +1,28 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import Swal from "sweetalert2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { WEEKDAYS, apiErrorMessage } from "../../utils/dhakaDate";
-import { formatTime12 } from "../../utils/time12";
+import { formatLongDate } from "../../utils/appointmentDisplay";
+import { formatRange12, formatTime12 } from "../../utils/time12";
 import {
   WEEKDAY_ORDER,
   formatScheduleSummary,
   validateSchedulesRows,
 } from "./doctorProfileUtils";
+
+const summarizeSchedulesList = (list = []) => {
+  if (!Array.isArray(list) || list.length === 0) return "No working days";
+  const byDay = new Map(list.map((s) => [s.weekday, s]));
+  return WEEKDAY_ORDER.filter((wd) => byDay.has(wd))
+    .map((wd) => {
+      const s = byDay.get(wd);
+      const range =
+        formatRange12(s.startTime, s.endTime) || `${s.startTime} – ${s.endTime}`;
+      return `${WEEKDAYS[wd].slice(0, 3)} ${range}`;
+    })
+    .join(" · ");
+};
 
 const buildRows = (schedules = []) => {
   const byDay = new Map((schedules || []).map((s) => [s.weekday, s]));
@@ -34,23 +49,38 @@ const buildRows = (schedules = []) => {
   });
 };
 
-const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
+const DoctorScheduleEditor = ({
+  schedules,
+  upcomingSchedule = null,
+  id = "section-schedule",
+}) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
-  const [rows, setRows] = useState(() => buildRows(schedules));
+  const [rows, setRows] = useState(() =>
+    buildRows(upcomingSchedule?.schedules ?? schedules),
+  );
   const [rowErrors, setRowErrors] = useState({});
   const [saveError, setSaveError] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
+  const [withdrawError, setWithdrawError] = useState("");
 
   const saveMutation = useMutation({
     mutationFn: async (payload) =>
       (await axiosSecure.put("/doctor/me/schedules", payload)).data,
-    onSuccess: (savedSchedules) => {
-      setRows(buildRows(savedSchedules));
+    onSuccess: (data) => {
+      const nextSchedules =
+        data?.upcomingSchedule?.schedules ?? data?.schedules ?? [];
+      setRows(buildRows(nextSchedules));
       setRowErrors({});
+      setWithdrawError("");
       queryClient.invalidateQueries({ queryKey: ["doctorProfile"] });
+      queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
       setSaveError("");
-      setSavedMsg("Weekly schedule saved.");
+      setSavedMsg(
+        data?.upcomingSchedule?.effectiveFrom
+          ? `Saved. It starts on ${formatLongDate(data.upcomingSchedule.effectiveFrom)} because patients are booked under your current schedule.`
+          : "Weekly schedule saved.",
+      );
     },
     onError: (err) => {
       setSavedMsg("");
@@ -58,9 +88,48 @@ const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
     },
   });
 
+  const withdrawMutation = useMutation({
+    mutationFn: async () => {
+      await axiosSecure.delete("/doctor/me/schedules/upcoming");
+    },
+    onSuccess: () => {
+      setWithdrawError("");
+      setSaveError("");
+      setRowErrors({});
+      setRows(buildRows(schedules));
+      setSavedMsg("New schedule withdrawn. Your current schedule stays in place.");
+      queryClient.invalidateQueries({ queryKey: ["doctorProfile"] });
+      queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+    },
+    onError: (err) => {
+      setWithdrawError(
+        apiErrorMessage(err, "Could not withdraw the new schedule."),
+      );
+    },
+  });
+
+  const handleWithdraw = async () => {
+    if (withdrawMutation.isPending || saveMutation.isPending) return;
+    setWithdrawError("");
+    const result = await Swal.fire({
+      title: "Withdraw new schedule?",
+      text: "Your waiting schedule change will be removed and your current schedule will stay in place.",
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonColor: "#147d78",
+      cancelButtonColor: "#52686d",
+      confirmButtonText: "Withdraw new schedule",
+      cancelButtonText: "Keep it",
+    });
+    if (result.isConfirmed) {
+      withdrawMutation.mutate();
+    }
+  };
+
   const updateRow = (weekday, patch) => {
     setSavedMsg("");
     setSaveError("");
+    setWithdrawError("");
     setRowErrors((prev) => {
       if (!prev[weekday]) return prev;
       const next = { ...prev };
@@ -74,9 +143,10 @@ const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (saveMutation.isPending) return;
+    if (saveMutation.isPending || withdrawMutation.isPending) return;
     setSavedMsg("");
     setSaveError("");
+    setWithdrawError("");
 
     const { rowErrors: nextErrors, payload } = validateSchedulesRows(rows);
     if (Object.keys(nextErrors).length > 0) {
@@ -89,6 +159,7 @@ const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
   };
 
   const enabledCount = rows.filter((r) => r.enabled).length;
+  const isBusy = saveMutation.isPending || withdrawMutation.isPending;
 
   return (
     <section id={id} className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24">
@@ -102,10 +173,42 @@ const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
         </div>
       </div>
 
+      {upcomingSchedule?.effectiveFrom && (
+        <div role="status" className="app-notice space-y-2.5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <p className="text-sm font-semibold text-ink">
+                Your new schedule starts on{" "}
+                {formatLongDate(upcomingSchedule.effectiveFrom)}. Patients are
+                already booked under the current one, so it stays until then.
+              </p>
+              <p className="text-xs text-muted tabular-nums">
+                Current schedule: {summarizeSchedulesList(schedules)}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleWithdraw}
+              className="app-action app-action-secondary app-action-sm shrink-0"
+            >
+              {withdrawMutation.isPending
+                ? "Withdrawing…"
+                : "Withdraw new schedule"}
+            </button>
+          </div>
+          {withdrawError && (
+            <p role="alert" className="app-error-text">
+              {withdrawError}
+            </p>
+          )}
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <div className="space-y-2.5">
           {rows.map((row) => {
-            const disabled = !row.enabled || saveMutation.isPending;
+            const disabled = !row.enabled || isBusy;
             const err = rowErrors[row.weekday];
             const dayId = `schedule-day-${row.weekday}`;
             const startId = `schedule-start-${row.weekday}`;
@@ -132,7 +235,7 @@ const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
                     role="switch"
                     aria-checked={row.enabled}
                     aria-label={`${WEEKDAYS[row.weekday]} working status`}
-                    disabled={saveMutation.isPending}
+                    disabled={isBusy}
                     onClick={() => updateRow(row.weekday, { enabled: !row.enabled })}
                     className="app-switch-btn"
                   >
@@ -269,11 +372,14 @@ const DoctorScheduleEditor = ({ schedules, id = "section-schedule" }) => {
           </div>
         )}
 
-        <div className="flex justify-end pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <p className="text-xs text-muted">
+            Changes that affect booked patients start after your booking window; no visit is cancelled.
+          </p>
           <button
             type="submit"
-            disabled={saveMutation.isPending}
-            className="app-action"
+            disabled={isBusy}
+            className="app-action shrink-0"
           >
             {saveMutation.isPending ? "Saving schedule…" : "Save schedule"}
           </button>

@@ -1,10 +1,11 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { appointmentRecords, appointments, doctors, doctorSchedules, medicalRecords, patients, users } from "../../db/schema";
+import { appointmentRecords, appointments, doctorLeaves, doctors, medicalRecords, patients, users } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
-import { bookingWindow, estimatedTime, weekdayOf } from "../../lib/time";
+import { bookingWindow, estimatedTime } from "../../lib/time";
 import { isClosedForToday, isOpen } from "../doctors/availability";
+import { sessionFor } from "../doctors/schedules";
 
 export type ApptType = (typeof appointments.$inferSelect)["type"];
 
@@ -51,16 +52,41 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
         .where(eq(users.id, doctor.userId));
       if (!doctorUser?.isActive) throw new HttpError(404, "doctor_not_found", "Doctor not found");
 
-      if (!bookingWindow(now).includes(input.date)) {
+      if (!bookingWindow(now, doctor.bookingDays).includes(input.date)) {
         throw new HttpError(422, "outside_window", "Date is outside the booking window");
       }
-      const [schedule] = await tx
-        .select()
-        .from(doctorSchedules)
-        .where(and(eq(doctorSchedules.doctorId, doctor.id), eq(doctorSchedules.weekday, weekdayOf(input.date))));
+      const schedule = await sessionFor(tx, doctor.id, input.date);
       if (!schedule) throw new HttpError(422, "not_working_day", "Doctor does not work on that day");
+      const [leave] = await tx
+        .select({ id: doctorLeaves.id })
+        .from(doctorLeaves)
+        .where(and(eq(doctorLeaves.doctorId, doctor.id), eq(doctorLeaves.date, input.date)));
+      if (leave) throw new HttpError(422, "doctor_on_leave", "The doctor is not available on that day");
       if (isClosedForToday(input.date, schedule.endTime, now)) {
         throw new HttpError(422, "closed_for_today", "Today's session has ended");
+      }
+
+      const [patient] = await tx
+        .select({ id: patients.id })
+        .from(patients)
+        .where(and(eq(patients.id, input.patientId), eq(patients.accountUserId, input.userId)));
+      if (!patient) throw new HttpError(403, "forbidden", "That patient profile is not yours");
+
+      // Checked before capacity so a patient who already holds a serial hears
+      // "already booked", not "doctor full".
+      const [existing] = await tx
+        .select({ id: appointments.id })
+        .from(appointments)
+        .where(
+          and(
+            eq(appointments.patientId, patient.id),
+            eq(appointments.doctorId, doctor.id),
+            eq(appointments.date, input.date),
+            sql`${appointments.status} <> 'cancelled'`,
+          ),
+        );
+      if (existing) {
+        throw new HttpError(409, "already_booked", "You already have an appointment with this doctor on that date");
       }
 
       const [{ active, maxSerial }] = await tx
@@ -74,12 +100,6 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
       if (!isOpen({ capacity: schedule.maxPatients, booked: active, endTime: schedule.endTime, date: input.date, now })) {
         throw new HttpError(409, "doctor_full", "No serials remaining for that day");
       }
-
-      const [patient] = await tx
-        .select({ id: patients.id })
-        .from(patients)
-        .where(and(eq(patients.id, input.patientId), eq(patients.accountUserId, input.userId)));
-      if (!patient) throw new HttpError(403, "forbidden", "That patient profile is not yours");
 
       if (recordIds.length) {
         const owned = await tx

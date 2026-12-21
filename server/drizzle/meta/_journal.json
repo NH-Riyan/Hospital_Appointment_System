@@ -36,6 +36,27 @@
       "when": 1797850636693,
       "tag": "0004_clever_dark_phoenix",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797856264609,
+      "tag": "0005_fair_living_mummy",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797857115739,
+      "tag": "0006_milky_turbo",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797857986541,
+      "tag": "0007_superb_caretaker",
+      "breakpoints": true
     }
   ]
 }

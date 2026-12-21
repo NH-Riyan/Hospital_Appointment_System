@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, ilike, gte, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../../db/client";
-import { departments, doctorSchedules, doctors, users } from "../../db/schema";
+import { departments, doctors, users } from "../../db/schema";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
-import { isDateString, weekdayOf } from "../../lib/time";
-import { bookedCounts, isOpen } from "./availability";
+import { bookingWindow, isDateString } from "../../lib/time";
+import { bookedCounts, isOpen, leaveKeys } from "./availability";
+import { loadScheduleState, sessionOn } from "./schedules";
 
 export const cardColumns = {
   id: doctors.id,
@@ -98,20 +99,26 @@ export async function searchDoctors(db: Db, query: SearchQuery, now: Date) {
   // apply the shared isOpen rule, then paginate.
   const date = query.availableOn;
   const rows = await db
-    .select({ ...cardColumns, capacity: doctorSchedules.maxPatients, endTime: doctorSchedules.endTime })
+    .select({ ...cardColumns, bookingDays: doctors.bookingDays })
     .from(doctors)
     .innerJoin(users, eq(users.id, doctors.userId))
     .leftJoin(departments, eq(departments.id, doctors.departmentId))
-    .innerJoin(
-      doctorSchedules,
-      and(eq(doctorSchedules.doctorId, doctors.id), eq(doctorSchedules.weekday, weekdayOf(date))),
-    )
     .where(where)
     .orderBy(...order);
-  const counts = await bookedCounts(db, rows.map((r) => r.id), [date]);
+  const ids = rows.map((r) => r.id);
+  const [counts, leaves, scheduleState] = await Promise.all([
+    bookedCounts(db, ids, [date]),
+    leaveKeys(db, ids, [date]),
+    loadScheduleState(db, ids),
+  ]);
   const open = rows
-    .filter((r) => isOpen({ capacity: r.capacity, booked: counts.get(`${r.id}|${date}`) ?? 0, endTime: r.endTime, date, now }))
-    .map(({ capacity: _c, endTime: _e, ...card }) => card);
+    .filter((r) => !leaves.has(`${r.id}|${date}`))
+    .filter((r) => bookingWindow(now, r.bookingDays).includes(date))
+    .filter((r) => {
+      const s = sessionOn(scheduleState, r.id, date);
+      return !!s && isOpen({ capacity: s.maxPatients, booked: counts.get(`${r.id}|${date}`) ?? 0, endTime: s.endTime, date, now });
+    })
+    .map(({ bookingDays: _b, ...card }) => card);
   return { items: open.slice(offset, offset + query.pageSize), total: open.length, page: query.page, pageSize: query.pageSize };
 }
 

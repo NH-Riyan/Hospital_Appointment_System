@@ -20,7 +20,7 @@ export function getTestDb(): Db {
 export async function resetDb(db: Db) {
   await db.execute(sql`
     TRUNCATE audit_logs, appointment_records, medical_records, lab_orders, appointments, doctor_documents,
-      doctor_schedules, doctors, departments, patients, site_reviews, users RESTART IDENTITY CASCADE`);
+      doctor_schedules, doctor_schedule_changes, doctor_leaves, doctors, departments, patients, site_reviews, users RESTART IDENTITY CASCADE`);
   await db.execute(sql`ALTER SEQUENCE patient_code_seq RESTART WITH 1`);
 }
 

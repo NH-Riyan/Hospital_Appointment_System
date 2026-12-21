@@ -13,6 +13,7 @@ import { MdVerified } from "react-icons/md";
 import { RiStethoscopeLine } from "react-icons/ri";
 import { ErrorState, LoadingState, StatusBadge } from "../../component/UI";
 import { WEEKDAYS, apiErrorMessage } from "../../utils/dhakaDate";
+import { formatLongDate } from "../../utils/appointmentDisplay";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
 import { formatRange12 } from "../../utils/time12";
 
@@ -81,6 +82,10 @@ const DocDetails = () => {
   const initials = getInitials(doctor.name, "D");
   const schedules = doctor.schedules || [];
   const scheduleByDay = new Map(schedules.map((s) => [s.weekday, s]));
+  const upcomingSchedule = doctor.upcomingSchedule;
+  const upcomingScheduleByDay = new Map(
+    (upcomingSchedule?.schedules || []).map((s) => [s.weekday, s]),
+  );
 
   const uniqueRanges = [
     ...new Set(schedules.map((s) => formatRange12(s.startTime, s.endTime)).filter(Boolean)),
@@ -180,7 +185,7 @@ const DocDetails = () => {
                     Verified doctor
                   </span>
                   <StatusBadge tone={canBook ? "success" : "neutral"}>
-                    {canBook ? "Accepting appointments" : "No open days this week"}
+                    {canBook ? "Accepting appointments" : "No open days right now"}
                   </StatusBadge>
                 </div>
 
@@ -305,6 +310,47 @@ const DocDetails = () => {
                   );
                 })}
               </dl>
+
+              {upcomingSchedule?.effectiveFrom && (
+                <div className="pt-4 border-t border-line space-y-2.5">
+                  <p className="text-sm font-semibold text-ink">
+                    New schedule from {formatLongDate(upcomingSchedule.effectiveFrom)}
+                  </p>
+                  <dl className="space-y-1.5">
+                    {BANGLADESH_WEEK.map((wd) => {
+                      const sched = upcomingScheduleByDay.get(wd);
+                      return (
+                        <div
+                          key={wd}
+                          className={`px-3.5 py-2 rounded-[10px] border flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-4 text-sm ${
+                            sched
+                              ? "bg-canvas/70 border-line"
+                              : "bg-canvas/40 border-line/60"
+                          }`}
+                        >
+                          <dt className={`font-semibold ${sched ? "text-ink" : "text-muted"}`}>
+                            {WEEKDAYS[wd]}
+                          </dt>
+                          <dd className="sm:text-right">
+                            {sched ? (
+                              <div className="flex flex-wrap items-baseline sm:justify-end gap-x-3 gap-y-0.5">
+                                <span className="font-semibold text-ink tabular-nums">
+                                  {formatRange12(sched.startTime, sched.endTime)}
+                                </span>
+                                <span className="text-[13px] text-muted tabular-nums">
+                                  up to {sched.maxPatients} {sched.maxPatients === 1 ? "patient" : "patients"} · ~{sched.avgMinutes} min each
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[13px] font-medium text-muted">Closed</span>
+                            )}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </div>
+              )}
             </section>
           </div>
 
@@ -347,7 +393,11 @@ const DocDetails = () => {
 
             {!canBook && (
               <p className="app-notice text-[13px] font-medium">
-                This doctor has no open days in the next 7 days.
+                {availability.length === 0
+                  ? "This doctor has no open days available."
+                  : availability.length === 1
+                    ? "This doctor has no open days today."
+                    : `This doctor has no open days in the next ${availability.length} days.`}
               </p>
             )}
 

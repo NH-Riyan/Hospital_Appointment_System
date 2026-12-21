@@ -1,9 +1,10 @@
 import { asc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { departments, doctorDocuments, doctorSchedules, doctors } from "../../db/schema";
+import { departments, doctorDocuments, doctorScheduleChanges, doctorSchedules, doctors } from "../../db/schema";
+import { promoteDueScheduleChanges } from "../doctors/schedules";
 import { missingForSubmission } from "./completeness";
 
-type ScheduleRow = typeof doctorSchedules.$inferSelect;
+type ScheduleRow = Pick<typeof doctorSchedules.$inferSelect, "weekday" | "startTime" | "endTime" | "maxPatients" | "avgMinutes">;
 
 export const scheduleDto = (s: ScheduleRow) => ({
   weekday: s.weekday,
@@ -13,7 +14,18 @@ export const scheduleDto = (s: ScheduleRow) => ({
   avgMinutes: s.avgMinutes,
 });
 
-export async function buildDoctorProfile(db: Db, doctor: typeof doctors.$inferSelect) {
+/** The weekly schedule that will replace the current one, and from which date, if a change is waiting. */
+export async function upcomingSchedule(db: Db, doctorId: string) {
+  const [change] = await db.select().from(doctorScheduleChanges).where(eq(doctorScheduleChanges.doctorId, doctorId));
+  if (!change) return null;
+  return {
+    effectiveFrom: change.effectiveFrom,
+    schedules: [...change.schedules].sort((a, b) => a.weekday - b.weekday).map(scheduleDto),
+  };
+}
+
+export async function buildDoctorProfile(db: Db, doctor: typeof doctors.$inferSelect, today: string) {
+  await promoteDueScheduleChanges(db, today, doctor.id);
   const [dept] = doctor.departmentId
     ? await db.select({ name: departments.name }).from(departments).where(eq(departments.id, doctor.departmentId))
     : [];
@@ -49,14 +61,16 @@ export async function buildDoctorProfile(db: Db, doctor: typeof doctors.$inferSe
     pendingChanges: doctor.pendingChanges ?? null,
     pendingChangesAt: doctor.pendingChangesAt?.toISOString() ?? null,
     changesReviewNote: doctor.changesReviewNote ?? null,
+    bookingDays: doctor.bookingDays,
     ...(pendingDeptId ? { pendingDepartmentName: pendingDept?.name ?? null } : {}),
     schedules: schedules.map(scheduleDto),
+    upcomingSchedule: await upcomingSchedule(db, doctor.id),
     documents: docs,
     missing: missingForSubmission(doctor, schedules, docs),
   };
 }
 
-export async function loadDoctorProfile(db: Db, doctorId: string) {
+export async function loadDoctorProfile(db: Db, doctorId: string, today: string) {
   const [row] = await db.select().from(doctors).where(eq(doctors.id, doctorId));
-  return row ? buildDoctorProfile(db, row) : null;
+  return row ? buildDoctorProfile(db, row, today) : null;
 }

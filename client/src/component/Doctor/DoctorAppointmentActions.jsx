@@ -5,7 +5,7 @@ import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 
 const canCompleteAppointment = (apt) =>
-  Boolean(apt && ["booked", "checked_in", "in_progress"].includes(apt.status));
+  Boolean(apt && ["booked", "checked_in", "in_progress", "no_show"].includes(apt.status));
 
 const DoctorAppointmentActions = ({ appointment, role, doctorStatus }) => {
   const axiosSecure = useAxiosSecure();
@@ -20,6 +20,7 @@ const DoctorAppointmentActions = ({ appointment, role, doctorStatus }) => {
     onSuccess: async () => {
       queryClient.invalidateQueries({ queryKey: ["appointment", appointment.id] });
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+      queryClient.invalidateQueries({ queryKey: ["doctorHistory"] });
       await Swal.fire({
         title: "Completed",
         text: "Appointment marked as completed.",
@@ -30,6 +31,7 @@ const DoctorAppointmentActions = ({ appointment, role, doctorStatus }) => {
     onError: (err) => {
       queryClient.invalidateQueries({ queryKey: ["appointment", appointment.id] });
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+      queryClient.invalidateQueries({ queryKey: ["doctorHistory"] });
       const msg = apiErrorMessage(err, "Failed to complete the appointment.");
       setActionError(msg);
       Swal.fire({

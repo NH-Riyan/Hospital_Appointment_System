@@ -90,6 +90,12 @@ const NextUpCard = ({
           <Fact label={visitTypeLabel(appointment.type)}>{fee || "—"}</Fact>
         </dl>
 
+        {isCancelled && appointment.cancelReason && (
+          <p className="text-[13px] text-muted break-words">
+            Cancelled by the doctor: {appointment.cancelReason}
+          </p>
+        )}
+
         <div className="flex items-center gap-2 pt-1">
           <Link
             to={`/appointment-details/${appointment.id}`}

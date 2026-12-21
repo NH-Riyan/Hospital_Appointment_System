@@ -88,8 +88,8 @@ describe("doctor self-service", () => {
       id: doctor.id, departmentId: null, departmentName: null, specialty: null, degrees: null, bmdcRegNo: null,
       experienceYears: null, consultationFee: null, reportReviewFee: null, bio: null, status: "draft",
       rejectionReason: null, submittedAt: null, approvedAt: null,
-      pendingChanges: null, pendingChangesAt: null, changesReviewNote: null,
-      schedules: [], documents: [],
+      pendingChanges: null, pendingChangesAt: null, changesReviewNote: null, bookingDays: 7,
+      schedules: [], upcomingSchedule: null, documents: [],
       missing: ["departmentId", "specialty", "degrees", "bmdcRegNo", "experienceYears", "consultationFee", "reportReviewFee", "schedule", "certificate"],
     });
   });
@@ -307,11 +307,11 @@ describe("doctor self-service", () => {
       const { h } = await setup();
       const first = await put(h, [sched, { ...sched, weekday: 3 }]);
       expect(first.status).toBe(200);
-      expect(first.body).toEqual([sched, { ...sched, weekday: 3 }]);
+      expect(first.body).toEqual({ schedules: [sched, { ...sched, weekday: 3 }], upcomingSchedule: null });
       const second = await put(h, [{ ...sched, weekday: 5, startTime: "14:30", endTime: "18:00" }]);
-      expect(second.body).toEqual([{ ...sched, weekday: 5, startTime: "14:30", endTime: "18:00" }]);
+      expect(second.body.schedules).toEqual([{ ...sched, weekday: 5, startTime: "14:30", endTime: "18:00" }]);
       expect((await request(app).get("/api/doctor/me/profile").set(h)).body.schedules).toHaveLength(1);
-      expect((await put(h, [])).body).toEqual([]);
+      expect((await put(h, [])).body).toEqual({ schedules: [], upcomingSchedule: null });
     });
 
     it("rejects invalid input and keeps old rows", async () => {

@@ -2,7 +2,7 @@ import request from "supertest";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { appointmentRecords, appointments, departments, doctors, doctorSchedules, medicalRecords, patients } from "../src/db/schema";
+import { appointmentRecords, appointments, departments, doctors, doctorSchedules, medicalRecords, patients, users } from "../src/db/schema";
 import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
 
 const deps = testDeps();
@@ -144,6 +144,7 @@ describe("GET /api/appointments/mine", () => {
         },
       ],
       cancelledAt: null,
+      cancelReason: null,
       completedAt: null,
       createdAt: expect.any(String),
     });
@@ -266,13 +267,31 @@ describe("POST /api/appointments/:id/cancel", () => {
     expect(row.cancelledByUserId).toBe(p.user.id);
   });
 
-  it("today's booking -> 409 cannot_cancel; cancelling twice -> 409", async () => {
+  it("today before the session starts -> 200 (FIXED_NOW 12:00, session 18:00)", async () => {
     const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    const today = await book(p.user.firebaseUid, doctor.id, TODAY);
+    const r = await request(app).post(`/api/appointments/${today}/cancel`).set(auth(p.user.firebaseUid));
+    expect(r.status).toBe(200);
+    expect(r.body.status).toBe("cancelled");
+  });
+
+  it("today once the session has started, or a past date -> 409 cannot_cancel; cancelling twice -> 409", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays({ startTime: "08:00", endTime: "21:00" }) });
     const p = await makePatient(db);
     const today = await book(p.user.firebaseUid, doctor.id, TODAY);
     const r = await request(app).post(`/api/appointments/${today}/cancel`).set(auth(p.user.firebaseUid));
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe("cannot_cancel");
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, today));
+    expect(row.status).toBe("booked");
+    const past = await book((await makePatient(db)).user.firebaseUid, doctor.id, TOMORROW);
+    await db.update(appointments).set({ date: "2026-12-10" }).where(eq(appointments.id, past));
+    const pastOwner = (await db.select({ uid: users.firebaseUid }).from(users)
+      .innerJoin(patients, eq(patients.accountUserId, users.id))
+      .innerJoin(appointments, eq(appointments.patientId, patients.id))
+      .where(eq(appointments.id, past)))[0].uid;
+    expect((await request(app).post(`/api/appointments/${past}/cancel`).set(auth(pastOwner))).status).toBe(409);
     const t = await book(p.user.firebaseUid, doctor.id, TOMORROW);
     await request(app).post(`/api/appointments/${t}/cancel`).set(auth(p.user.firebaseUid));
     const again = await request(app).post(`/api/appointments/${t}/cancel`).set(auth(p.user.firebaseUid));
@@ -323,7 +342,7 @@ describe("GET /api/doctor/me/day", () => {
     const r = await request(app).get(`/api/doctor/me/day?date=${TOMORROW}`).set(auth(dUser.firebaseUid));
     expect(r.status).toBe(200);
     expect(r.body.date).toBe(TOMORROW);
-    expect(r.body.stats).toEqual({ total: 3, completed: 1, waiting: 1, reportReviews: 1, cancelled: 1 });
+    expect(r.body.stats).toEqual({ total: 3, completed: 1, waiting: 1, reportReviews: 1, cancelled: 1, noShow: 0 });
     expect(r.body.items.map((x: { id: string }) => x.id)).toEqual([a1, a2, a3]);
     expect(r.body.items[0].patient.patientCode).toBe(p1.patient.patientCode);
   });
@@ -351,7 +370,7 @@ describe("GET /api/doctor/me/day", () => {
     await book(p.user.firebaseUid, a.doctor.id, TOMORROW);
     const r = await request(app).get(`/api/doctor/me/day?date=${TOMORROW}`).set(auth(b.user.firebaseUid));
     expect(r.body.items).toEqual([]);
-    expect(r.body.stats).toEqual({ total: 0, completed: 0, waiting: 0, reportReviews: 0, cancelled: 0 });
+    expect(r.body.stats).toEqual({ total: 0, completed: 0, waiting: 0, reportReviews: 0, cancelled: 0, noShow: 0 });
   });
 });
 
@@ -404,5 +423,71 @@ describe("POST /api/doctor/appointments/:id/complete", () => {
     expect((await post(a.user.firebaseUid, "garbage")).status).toBe(404);
     const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
     expect(row.status).toBe("booked");
+  });
+});
+
+describe("POST /api/doctor/me/day/no-show", () => {
+  const markDay = (uid: string, body: object) =>
+    request(app).post("/api/doctor/me/day/no-show").set(auth(uid)).send(body);
+
+  it("today before the session ends -> 409 session_not_over and nothing changes", async () => {
+    // FIXED_NOW is 12:00 Dhaka; allDays() sessions end at 21:00.
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const id = await book((await makePatient(db)).user.firebaseUid, doctor.id, TODAY);
+    const day = await request(app).get(`/api/doctor/me/day?date=${TODAY}`).set(auth(dUser.firebaseUid));
+    expect(day.body.noShow).toEqual({ available: false, sessionEnd: "21:00", remaining: 1 });
+    const r = await markDay(dUser.firebaseUid, { date: TODAY });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("session_not_over");
+    expect(r.body.error.message).toContain("21:00");
+    const [row] = await db.select().from(appointments).where(eq(appointments.id, id));
+    expect(row.status).toBe("booked");
+  });
+
+  it("today after the session ended marks only still-booked visits of that doctor and day", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays({ startTime: "08:00", endTime: "11:00" }) });
+    const other = await makeDoctor(db, { schedules: allDays({ startTime: "08:00", endTime: "11:00" }) });
+    const ids = [] as string[];
+    for (let i = 0; i < 4; i++) ids.push(await book((await makePatient(db)).user.firebaseUid, doctor.id, TOMORROW));
+    await db.update(appointments).set({ date: TODAY }).where(eq(appointments.doctorId, doctor.id));
+    await setStatus(ids[1], "completed");
+    await setStatus(ids[2], "checked_in");
+    const otherId = await book((await makePatient(db)).user.firebaseUid, other.doctor.id, TOMORROW);
+    await db.update(appointments).set({ date: TODAY }).where(eq(appointments.id, otherId));
+
+    const day = await request(app).get(`/api/doctor/me/day?date=${TODAY}`).set(auth(dUser.firebaseUid));
+    expect(day.body.noShow).toEqual({ available: true, sessionEnd: "11:00", remaining: 2 });
+
+    const r = await markDay(dUser.firebaseUid, { date: TODAY });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ date: TODAY, marked: 2 });
+    const rows = await db.select().from(appointments);
+    const status = (id: string) => rows.find((x) => x.id === id)!.status;
+    expect([status(ids[0]), status(ids[1]), status(ids[2]), status(ids[3])]).toEqual(["no_show", "completed", "checked_in", "no_show"]);
+    expect(status(otherId)).toBe("booked");
+
+    expect((await markDay(dUser.firebaseUid, { date: TODAY })).body.marked).toBe(0);
+  });
+
+  it("a past date is always available; a future date never; a no-show can still be completed", async () => {
+    const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const id = await book((await makePatient(db)).user.firebaseUid, doctor.id, TOMORROW);
+    const future = await markDay(dUser.firebaseUid, { date: TOMORROW });
+    expect(future.status).toBe(409);
+    await db.update(appointments).set({ date: "2026-12-10" }).where(eq(appointments.id, id));
+    const past = await markDay(dUser.firebaseUid, { date: "2026-12-10" });
+    expect(past.body.marked).toBe(1);
+    const done = await request(app).post(`/api/doctor/appointments/${id}/complete`).set(auth(dUser.firebaseUid));
+    expect(done.status).toBe(200);
+    expect(done.body.status).toBe("completed");
+  });
+
+  it("validation and roles: bad date or extra field -> 400; patient -> 403", async () => {
+    const { user: dUser } = await makeDoctor(db, { schedules: allDays() });
+    const p = await makePatient(db);
+    expect((await markDay(dUser.firebaseUid, {})).status).toBe(400);
+    expect((await markDay(dUser.firebaseUid, { date: "2026-02-30" })).status).toBe(400);
+    expect((await markDay(dUser.firebaseUid, { date: TODAY, extra: 1 })).status).toBe(400);
+    expect((await markDay(p.user.firebaseUid, { date: TODAY })).status).toBe(403);
   });
 });

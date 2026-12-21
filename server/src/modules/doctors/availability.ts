@@ -1,11 +1,13 @@
 import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { appointments, doctorSchedules } from "../../db/schema";
-import { bookingWindow, dhakaNowTime, dhakaToday, estimatedTime, weekdayOf } from "../../lib/time";
+import { appointments, doctorLeaves, doctors } from "../../db/schema";
+import { bookingWindow, dhakaNowTime, dhakaToday, estimatedTime } from "../../lib/time";
+import { loadScheduleState, sessionOn } from "./schedules";
 
 export type DayAvailability = {
   date: string;
   working: boolean;
+  onLeave?: boolean;
   startTime?: string;
   endTime?: string;
   capacity: number;
@@ -25,6 +27,19 @@ function toMinutes(hhmm: string): number {
 /** True when `date` is Dhaka today and the Dhaka clock has reached the schedule's end time ("HH:MM[:SS]"). */
 export function isClosedForToday(date: string, endTime: string, now: Date): boolean {
   return date === dhakaToday(now) && dhakaNowTime(now) >= endTime.slice(0, 5);
+}
+
+/**
+ * A booked visit can be cancelled up to the start of its session: any later date, or
+ * today while the Dhaka clock is before the session start ("HH:MM[:SS]"). Today with
+ * no session on the schedule counts as cancellable.
+ */
+export function isCancellable(p: { status: string; date: string; startTime: string | null; now: Date }): boolean {
+  if (p.status !== "booked") return false;
+  const today = dhakaToday(p.now);
+  if (p.date > today) return true;
+  if (p.date < today) return false;
+  return p.startTime === null || dhakaNowTime(p.now) < p.startTime.slice(0, 5);
 }
 
 /**
@@ -61,6 +76,18 @@ export async function bookedCounts(db: Db, doctorIds: string[], dates: string[])
   return map;
 }
 
+/** Days off per (doctor, date) for the given doctors and dates, as "doctorId|date" keys. */
+export async function leaveKeys(db: Db, doctorIds: string[], dates: string[]) {
+  const set = new Set<string>();
+  if (!doctorIds.length || !dates.length) return set;
+  const rows = await db
+    .select({ doctorId: doctorLeaves.doctorId, date: doctorLeaves.date })
+    .from(doctorLeaves)
+    .where(and(inArray(doctorLeaves.doctorId, doctorIds), inArray(doctorLeaves.date, dates)));
+  for (const r of rows) set.add(`${r.doctorId}|${r.date}`);
+  return set;
+}
+
 /** Highest serial number assigned (including cancelled) per date for a doctor. */
 async function maxSerials(db: Db, doctorId: string, dates: string[]) {
   const map = new Map<string, number>();
@@ -78,17 +105,21 @@ async function maxSerials(db: Db, doctorId: string, dates: string[]) {
 }
 
 export async function getAvailability(db: Db, doctorId: string, now: Date): Promise<DayAvailability[]> {
-  const window = bookingWindow(now);
-  const schedules = await db.select().from(doctorSchedules).where(eq(doctorSchedules.doctorId, doctorId));
-  const byWeekday = new Map(schedules.map((s) => [s.weekday, s]));
-  const [counts, serials] = await Promise.all([
+  const [doc] = await db.select({ bookingDays: doctors.bookingDays }).from(doctors).where(eq(doctors.id, doctorId));
+  const window = bookingWindow(now, doc?.bookingDays);
+  const scheduleState = await loadScheduleState(db, [doctorId]);
+  const [counts, serials, leaves] = await Promise.all([
     bookedCounts(db, [doctorId], window),
     maxSerials(db, doctorId, window),
+    leaveKeys(db, [doctorId], window),
   ]);
 
   return window.map((date) => {
-    const s = byWeekday.get(weekdayOf(date));
+    const s = sessionOn(scheduleState, doctorId, date);
     if (!s) return { date, working: false, capacity: 0, booked: 0, remaining: 0, open: false };
+    if (leaves.has(`${doctorId}|${date}`)) {
+      return { date, working: false, onLeave: true, capacity: 0, booked: 0, remaining: 0, open: false };
+    }
     const booked = counts.get(`${doctorId}|${date}`) ?? 0;
     const nextSerial = (serials.get(date) ?? 0) + 1;
     const startTime = s.startTime.slice(0, 5);

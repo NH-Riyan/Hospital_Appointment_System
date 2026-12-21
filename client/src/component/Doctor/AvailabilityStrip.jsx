@@ -5,7 +5,7 @@ import { formatRange12, formatTime12 } from "../../utils/time12";
 const weekdayShort = (dateStr) => WEEKDAYS[new Date(`${dateStr}T00:00:00Z`).getUTCDay()].slice(0, 3);
 
 /**
- * Shared 7-day availability strip and selected-day serial/time summary
+ * Shared availability strip and selected-day serial/time summary
  * used on MakeAppointment.
  */
 const AvailabilityStrip = ({ availability = [], selectedDate = "", onSelect, disabled = false }) => {
@@ -20,22 +20,24 @@ const AvailabilityStrip = ({ availability = [], selectedDate = "", onSelect, dis
     <div className="space-y-4">
       <ul className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2" role="list">
         {availability.map((day) => {
-          const isSelected = day.open && day.date === selectedDate;
-          const statusLabel = !day.working
-            ? "Off day"
-            : !day.open
-              ? "Closed"
-              : `${day.remaining} of ${day.capacity} left`;
+          const isSelected = day.open && !day.onLeave && day.date === selectedDate;
+          const statusLabel = day.onLeave
+            ? "Unavailable"
+            : !day.working
+              ? "Off day"
+              : !day.open
+                ? "Closed"
+                : `${day.remaining} of ${day.capacity} left`;
 
           return (
             <li key={day.date}>
               <button
                 type="button"
-                disabled={!day.open || disabled}
+                disabled={!day.open || day.onLeave || disabled}
                 aria-pressed={isSelected}
                 onClick={() => onSelect?.(day.date)}
                 className={`w-full h-full min-h-[82px] flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-[10px] border text-center transition-[transform,background-color,border-color] duration-150 ease-out ${
-                  !day.open
+                  !day.open || day.onLeave
                     ? "bg-slate-50 border-line text-muted/75 cursor-not-allowed"
                     : isSelected
                       ? "bg-brand-soft border-brand text-navy ring-1 ring-brand cursor-pointer active:scale-[0.98]"
@@ -50,7 +52,7 @@ const AvailabilityStrip = ({ availability = [], selectedDate = "", onSelect, dis
                 </span>
                 <span
                   className={`text-[11px] font-semibold leading-tight mt-0.5 tabular-nums ${
-                    !day.open ? "text-muted" : isSelected ? "text-brand-strong" : "text-brand"
+                    !day.open || day.onLeave ? "text-muted" : isSelected ? "text-brand-strong" : "text-brand"
                   }`}
                 >
                   {statusLabel}
@@ -114,7 +116,9 @@ const AvailabilityStrip = ({ availability = [], selectedDate = "", onSelect, dis
       ) : (
         !anyOpen && (
           <p className="app-notice app-notice-warning" role="status">
-            This doctor has no open days in the next 7 days.
+            {availability.length === 1
+              ? "This doctor has no open days today."
+              : `This doctor has no open days in the next ${availability.length} days.`}
           </p>
         )
       )}

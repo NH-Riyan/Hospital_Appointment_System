@@ -131,9 +131,14 @@ export const doctors = pgTable(
     pendingChanges: jsonb("pending_changes").$type<DoctorPendingChanges>(),
     pendingChangesAt: timestamp("pending_changes_at", { withTimezone: true }),
     changesReviewNote: text("changes_review_note"),
+    /** How many dates ahead, today included, patients may book (1-7). */
+    bookingDays: smallint("booking_days").notNull().default(7),
     createdAt: createdAt(),
   },
-  (t) => [check("doctors_review_fee_check", sql`${t.reportReviewFee} <= ${t.consultationFee}`)],
+  (t) => [
+    check("doctors_review_fee_check", sql`${t.reportReviewFee} <= ${t.consultationFee}`),
+    check("doctors_booking_days_check", sql`${t.bookingDays} between 1 and 7`),
+  ],
 );
 
 export const doctorSchedules = pgTable(
@@ -170,6 +175,43 @@ export const doctorDocuments = pgTable("doctor_documents", {
   createdAt: createdAt(),
 });
 
+export type ScheduleSpec = {
+  weekday: number;
+  startTime: string;
+  endTime: string;
+  maxPatients: number;
+  avgMinutes: number;
+};
+
+/**
+ * A weekly schedule saved while patients were already booked under the old one. It takes
+ * over from effective_from (the first date after the booking window at the time of saving).
+ */
+export const doctorScheduleChanges = pgTable("doctor_schedule_changes", {
+  doctorId: uuid("doctor_id")
+    .primaryKey()
+    .references(() => doctors.id, { onDelete: "cascade" }),
+  effectiveFrom: date("effective_from").notNull(),
+  schedules: jsonb("schedules").$type<ScheduleSpec[]>().notNull(),
+  createdAt: createdAt(),
+});
+
+export const doctorLeaves = pgTable(
+  "doctor_leaves",
+  {
+    id: id(),
+    doctorId: uuid("doctor_id")
+      .notNull()
+      .references(() => doctors.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    reason: text("reason"),
+    /** Taken inside the booking window, so booked patients had to be cancelled at short notice. */
+    emergency: boolean("emergency").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("doctor_leaves_doctor_date_unique").on(t.doctorId, t.date)],
+);
+
 export const appointments = pgTable(
   "appointments",
   {
@@ -191,6 +233,7 @@ export const appointments = pgTable(
     status: apptStatusEnum("status").notNull().default("booked"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelledByUserId: uuid("cancelled_by_user_id").references(() => users.id),
+    cancelReason: text("cancel_reason"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: createdAt(),
   },

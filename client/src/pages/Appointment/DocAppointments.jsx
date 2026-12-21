@@ -26,11 +26,13 @@ import {
   dhakaToday,
   formatDateLabel,
 } from "../../utils/dhakaDate";
+import { formatTime12 } from "../../utils/time12";
 
 const FILTERS = [
   ["all", "All"],
   ["waiting", "Waiting"],
   ["completed", "Completed"],
+  ["no_show", "No-show"],
   ["cancelled", "Cancelled"],
 ];
 
@@ -48,6 +50,14 @@ const DocAppointments = () => {
     queryKey: ["doctorDay", date],
     queryFn: async () =>
       (await axiosSecure.get("/doctor/me/day", { params: { date } })).data,
+    // On today, poll every 30s so patient cancellations appear live.
+    // Otherwise, while waiting for a session to end, check each minute so the
+    // end-of-session no-show button unlocks without a manual reload.
+    refetchInterval: (query) => {
+      if (query.queryKey[1] === dhakaToday()) return 30_000;
+      const ns = query.state.data?.noShow;
+      return ns && !ns.available && ns.sessionEnd && ns.remaining > 0 ? 60_000 : false;
+    },
   });
 
   const { data: profile } = useQuery({
@@ -65,6 +75,7 @@ const DocAppointments = () => {
     onSuccess: async (_data, id) => {
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
       queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      queryClient.invalidateQueries({ queryKey: ["doctorHistory"] });
       await Swal.fire({
         title: "Completed",
         text: "Appointment marked as completed.",
@@ -75,6 +86,7 @@ const DocAppointments = () => {
     onError: (err, id) => {
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
       queryClient.invalidateQueries({ queryKey: ["appointment", id] });
+      queryClient.invalidateQueries({ queryKey: ["doctorHistory"] });
       const msg = apiErrorMessage(err, "Failed to complete the appointment.");
       setCompleteError(msg);
       Swal.fire({
@@ -85,6 +97,34 @@ const DocAppointments = () => {
       });
     },
     onSettled: () => setCompletingId(null),
+  });
+
+  const dayNoShowMutation = useMutation({
+    mutationFn: async (targetDate) =>
+      (await axiosSecure.post("/doctor/me/day/no-show", { date: targetDate })).data,
+    onMutate: () => setCompleteError(""),
+    onSuccess: async (resData) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+      queryClient.invalidateQueries({ queryKey: ["doctorHistory"] });
+      queryClient.invalidateQueries({ queryKey: ["appointment"] });
+      const marked = resData?.marked ?? 0;
+      await Swal.fire({
+        title: `Marked ${marked} as no-show`,
+        icon: "success",
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onError: (err) => {
+      queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
+      const msg = apiErrorMessage(err, "Could not mark no-shows.");
+      setCompleteError(msg);
+      Swal.fire({
+        title: "Could not mark no-shows",
+        text: msg,
+        icon: "error",
+        confirmButtonColor: "#147d78",
+      });
+    },
   });
 
   const handleMarkCompleted = async (apt) => {
@@ -109,10 +149,37 @@ const DocAppointments = () => {
   const stats = data?.stats;
   const showStats = isSuccess && Boolean(stats);
   const canCompleteForDate = date <= today;
+  const noShowInfo = isSuccess ? data?.noShow : null;
+  const noShowRemaining = noShowInfo?.remaining ?? 0;
+  const showNoShowPanel =
+    Boolean(noShowInfo) &&
+    canCompleteForDate &&
+    noShowRemaining > 0 &&
+    (noShowInfo.available || Boolean(noShowInfo.sessionEnd));
+
+  const handleMarkDayNoShow = async () => {
+    const remaining = noShowRemaining;
+    const patientWord = remaining === 1 ? "patient" : "patients";
+    const targetDate = date;
+    const result = await Swal.fire({
+      title: "Mark absent patients as no-show?",
+      text: `${remaining} ${patientWord} still waiting for ${formatDateLabel(targetDate)} will be marked as no-show. If someone arrives late you can still mark them completed.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#a33d3d",
+      cancelButtonColor: "#52686d",
+      confirmButtonText: "Yes, mark no-show",
+      cancelButtonText: "Cancel",
+    });
+    if (result.isConfirmed) {
+      dayNoShowMutation.mutate(targetDate);
+    }
+  };
 
   const grouped = useMemo(() => {
     const waiting = [];
     const completed = [];
+    const noShow = [];
     const cancelled = [];
 
     for (const apt of items) {
@@ -120,6 +187,8 @@ const DocAppointments = () => {
         waiting.push(apt);
       } else if (apt.status === "completed") {
         completed.push(apt);
+      } else if (apt.status === "no_show") {
+        noShow.push(apt);
       } else {
         cancelled.push(apt);
       }
@@ -128,17 +197,19 @@ const DocAppointments = () => {
     const bySerial = (a, b) => a.serialNo - b.serialNo;
     waiting.sort(bySerial);
     completed.sort(bySerial);
+    noShow.sort(bySerial);
     cancelled.sort(bySerial);
 
     const allSorted = [
       ...waiting,
-      ...[...completed, ...cancelled].sort(bySerial),
+      ...[...completed, ...noShow, ...cancelled].sort(bySerial),
     ];
 
     return {
       all: allSorted,
       waiting,
       completed,
+      no_show: noShow,
       cancelled,
     };
   }, [items]);
@@ -147,6 +218,7 @@ const DocAppointments = () => {
     all: grouped.all.length,
     waiting: grouped.waiting.length,
     completed: grouped.completed.length,
+    no_show: grouped.no_show.length,
     cancelled: grouped.cancelled.length,
   };
 
@@ -280,6 +352,48 @@ const DocAppointments = () => {
           )}
         </div>
 
+        {showNoShowPanel && (
+          <div
+            role="region"
+            aria-label="End-of-session no-show action"
+            className="app-surface max-w-5xl px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-ink tabular-nums">
+                {noShowRemaining} {noShowRemaining === 1 ? "patient" : "patients"}{" "}
+                {noShowInfo.available ? "did not come" : "still waiting"}
+              </p>
+              {!noShowInfo.available && noShowInfo.sessionEnd && (
+                <p className="text-xs text-muted">
+                  Available after your session ends at {formatTime12(noShowInfo.sessionEnd)}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleMarkDayNoShow}
+              disabled={
+                !noShowInfo.available ||
+                isSuspended ||
+                dayNoShowMutation.isPending ||
+                completeMutation.isPending
+              }
+              className="app-action app-action-danger app-action-sm w-full sm:w-auto shrink-0"
+            >
+              {dayNoShowMutation.isPending
+                ? "Marking…"
+                : `Mark ${noShowRemaining} as no-show`}
+            </button>
+          </div>
+        )}
+
+        {data?.leave && (
+          <div role="status" className="app-notice">
+            You marked this day as a day off
+            {data.leave.reason ? `: ${data.leave.reason}` : ""}. Patients cannot book it.
+          </div>
+        )}
+
         {/* Queue list */}
         {isLoading ? (
           <LoadingState label="Loading day schedule" />
@@ -323,6 +437,7 @@ const DocAppointments = () => {
           <ul className="space-y-3 max-w-5xl" role="list">
             {visibleItems.map((apt) => {
               const isMuted = !isWaitingAppointment(apt);
+              const isActionPending = completeMutation.isPending || dayNoShowMutation.isPending;
               const isBusy = completeMutation.isPending && completingId === apt.id;
 
               return (
@@ -334,7 +449,7 @@ const DocAppointments = () => {
                     isSuspended={isSuspended}
                     onComplete={handleMarkCompleted}
                     isCompleting={isBusy}
-                    disableComplete={completeMutation.isPending}
+                    disableComplete={isActionPending}
                     showRecordsDisclosure
                   />
                 </li>

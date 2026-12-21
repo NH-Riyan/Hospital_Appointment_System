@@ -773,12 +773,18 @@ const AppointmentsOverview = () => {
                                     {cancelledOn && (
                                       <p className="text-xs text-muted tabular-nums">{cancelledOn}</p>
                                     )}
+                                    {item.cancelReason && (
+                                      <p className="text-xs text-muted break-words">{item.cancelReason}</p>
+                                    )}
                                   </div>
                                 ) : (
                                   <div className="space-y-0.5">
                                     <span className="text-sm text-muted">Not recorded</span>
                                     {cancelledOn && (
                                       <p className="text-xs text-muted tabular-nums">{cancelledOn}</p>
+                                    )}
+                                    {item.cancelReason && (
+                                      <p className="text-xs text-muted break-words">{item.cancelReason}</p>
                                     )}
                                   </div>
                                 )}
@@ -834,20 +840,27 @@ const AppointmentsOverview = () => {
                                 {formatRoleLabel(item.bookedBy?.role)})
                               </p>
                               {item.status === "cancelled" && (
-                                <p className="tabular-nums">
-                                  Cancelled by{" "}
-                                  {item.cancelledBy ? (
-                                    <>
-                                      <span className="font-medium text-ink">
-                                        {item.cancelledBy.name}
-                                      </span>{" "}
-                                      ({formatRoleLabel(item.cancelledBy.role)})
-                                    </>
-                                  ) : (
-                                    "Not recorded"
+                                <div className="space-y-0.5">
+                                  <p className="tabular-nums">
+                                    Cancelled by{" "}
+                                    {item.cancelledBy ? (
+                                      <>
+                                        <span className="font-medium text-ink">
+                                          {item.cancelledBy.name}
+                                        </span>{" "}
+                                        ({formatRoleLabel(item.cancelledBy.role)})
+                                      </>
+                                    ) : (
+                                      "Not recorded"
+                                    )}
+                                    {cancelledOn ? ` · ${cancelledOn}` : ""}
+                                  </p>
+                                  {item.cancelReason && (
+                                    <p className="text-xs text-muted break-words">
+                                      {item.cancelReason}
+                                    </p>
                                   )}
-                                  {cancelledOn ? ` · ${cancelledOn}` : ""}
-                                </p>
+                                </div>
                               )}
                             </div>
                           </Link>
