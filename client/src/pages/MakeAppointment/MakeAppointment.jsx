@@ -53,7 +53,7 @@ const MakeAppointment = () => {
   const inFlight = useRef(false);
   const stepperRef = useRef(null);
   const stepHeadingRef = useRef(null);
-  const didMount = useRef(false);
+  const lastStep = useRef(null);
 
   // Same key as DocDetails so a doctor_full refetch refreshes both pages.
   const { data: doctor, isLoading, isError, error: loadError, refetch } = useQuery({
@@ -71,10 +71,10 @@ const MakeAppointment = () => {
   const selectedDay = availability.find((d) => d.date === selectedDate) || null;
 
   useEffect(() => {
-    if (!didMount.current) {
-      didMount.current = true;
-      return;
-    }
+    // Scroll only when the step actually changes (StrictMode re-runs effects on mount).
+    const prev = lastStep.current;
+    lastStep.current = currentStep;
+    if (prev === null || prev === currentStep) return;
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;

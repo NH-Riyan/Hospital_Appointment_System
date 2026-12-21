@@ -246,6 +246,32 @@ export const appointments = pgTable(
   ],
 );
 
+export type PrescriptionMedicine = {
+  name: string;
+  /** e.g. "500 mg" */
+  dose: string | null;
+  /** Bangladesh style morning+noon+night, e.g. "1+0+1" */
+  frequency: string;
+  /** e.g. "7 days", "Continue" */
+  duration: string | null;
+  /** e.g. "After meal" */
+  instructions: string | null;
+};
+
+/** One prescription per visit, written by the visit's doctor. */
+export const prescriptions = pgTable("prescriptions", {
+  appointmentId: uuid("appointment_id")
+    .primaryKey()
+    .references(() => appointments.id, { onDelete: "cascade" }),
+  diagnosis: text("diagnosis"),
+  medicines: jsonb("medicines").$type<PrescriptionMedicine[]>().notNull(),
+  tests: jsonb("tests").$type<string[]>().notNull(),
+  advice: text("advice"),
+  followUpDate: date("follow_up_date"),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const labOrders = pgTable("lab_orders", {
   id: id(),
   patientId: uuid("patient_id")

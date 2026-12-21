@@ -705,3 +705,11 @@ input[type="file"].app-input::file-selector-button:hover {
   padding-left: 2.5rem;
   padding-right: 2.75rem;
 }
+
+/* Prescriptions print on their own: everything but the slip is hidden. */
+@media print {
+  body * { visibility: hidden; }
+  .app-print-area, .app-print-area * { visibility: visible; }
+  .app-print-area { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; border: 0; }
+  .app-no-print { display: none !important; }
+}

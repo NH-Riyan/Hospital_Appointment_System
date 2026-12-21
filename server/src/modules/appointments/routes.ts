@@ -3,16 +3,22 @@ import { and, asc, desc, eq, gt, gte, ilike, inArray, lt, lte, notInArray, or, s
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { appointments, doctorLeaves, doctors, patients } from "../../db/schema";
+import { appointments, doctorLeaves, doctors, patients, prescriptions } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
-import { dhakaToday, isDateString } from "../../lib/time";
+import { addDays, dhakaToday, isDateString } from "../../lib/time";
 import { isCancellable, isClosedForToday } from "../doctors/availability";
 import { parse } from "../../lib/validate";
 import { bookAppointment } from "./booking";
 import { sessionFor } from "../doctors/schedules";
 import { loadAppointments } from "./load";
+import {
+  MAX_FOLLOW_UP_DAYS,
+  PRESCRIPTION_EDIT_HOURS,
+  isEmptyPrescription,
+  prescriptionBodySchema,
+} from "./prescription";
 
 const bookSchema = z
   .object({
@@ -338,6 +344,7 @@ export function appointmentsRouter(deps: AppDeps): Router {
         date: appointments.date,
         status: appointments.status,
         serialNo: appointments.serialNo,
+        completedAt: appointments.completedAt,
       })
       .from(appointments)
       .innerJoin(doctors, eq(doctors.id, appointments.doctorId))
@@ -418,6 +425,60 @@ export function appointmentsRouter(deps: AppDeps): Router {
     if (updated.length === 0) {
       throw new HttpError(409, "invalid_transition", "This patient is not with you right now");
     }
+    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
+    res.json(dto);
+  });
+
+  // Writes or replaces the visit's prescription: while the patient is with the doctor, or
+  // up to PRESCRIPTION_EDIT_HOURS after the visit was completed (for corrections).
+  router.put("/doctor/appointments/:id/prescription", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const id = String(req.params.id);
+    const row = await ownAppointment(id, req.user!.id);
+    const body = parse(prescriptionBodySchema, req.body);
+    const now = deps.now();
+
+    if (row.status === "completed") {
+      const editableUntil = row.completedAt
+        ? row.completedAt.getTime() + PRESCRIPTION_EDIT_HOURS * 3600_000
+        : 0;
+      if (now.getTime() > editableUntil) {
+        throw new HttpError(
+          409,
+          "prescription_locked",
+          `A prescription can be changed for ${PRESCRIPTION_EDIT_HOURS} hours after the visit`,
+          { hours: PRESCRIPTION_EDIT_HOURS },
+        );
+      }
+    } else if (row.status !== "in_progress") {
+      throw new HttpError(409, "visit_not_started", "Call the patient in before writing a prescription", {
+        status: row.status,
+      });
+    }
+
+    if (isEmptyPrescription(body)) {
+      throw new HttpError(422, "empty_prescription", "Add a diagnosis, a medicine, a test or advice");
+    }
+    if (body.followUpDate && (body.followUpDate <= row.date || body.followUpDate > addDays(row.date, MAX_FOLLOW_UP_DAYS))) {
+      throw new HttpError(
+        422,
+        "invalid_follow_up",
+        `The follow-up date must be after the visit and within ${MAX_FOLLOW_UP_DAYS} days`,
+        { maxDays: MAX_FOLLOW_UP_DAYS },
+      );
+    }
+
+    const values = {
+      diagnosis: body.diagnosis,
+      medicines: body.medicines,
+      tests: body.tests,
+      advice: body.advice,
+      followUpDate: body.followUpDate,
+    };
+    await db
+      .insert(prescriptions)
+      .values({ appointmentId: id, ...values, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({ target: prescriptions.appointmentId, set: { ...values, updatedAt: now } });
+
     const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
     res.json(dto);
   });

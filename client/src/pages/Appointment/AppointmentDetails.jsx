@@ -19,6 +19,7 @@ import DoctorAvatar from "../../component/Appointment/DoctorAvatar";
 import StatusTimeline from "../../component/Appointment/StatusTimeline";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
+import PrescriptionSection from "../../component/Prescription/PrescriptionSection";
 import { apiErrorMessage, dhakaToday, formatTaka } from "../../utils/dhakaDate";
 import {
   STATUS_LABEL,
@@ -254,6 +255,8 @@ const AppointmentDetails = () => {
             </div>
           </section>
 
+          <PrescriptionSection appointment={appointment} role={role} />
+
           {/* 3. Notes + 4. Attached records */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 space-y-6">
@@ -446,6 +449,8 @@ const AppointmentDetails = () => {
             </p>
           )}
         </section>
+
+        <PrescriptionSection appointment={appointment} role={role} />
 
         {/* 2. Status timeline + 3. Doctor */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

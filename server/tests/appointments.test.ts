@@ -143,6 +143,7 @@ describe("GET /api/appointments/mine", () => {
           createdAt: expect.any(String),
         },
       ],
+      prescription: null,
       cancelledAt: null,
       cancelReason: null,
       completedAt: null,

@@ -129,6 +129,14 @@ const NextUpCard = ({
           >
             View details
           </Link>
+          {appointment.prescription && (
+            <Link
+              to={`/appointment-details/${appointment.id}#prescription`}
+              className="app-action app-action-secondary app-action-sm relative z-10"
+            >
+              Prescription
+            </Link>
+          )}
           {showCancel && (
             <button
               type="button"

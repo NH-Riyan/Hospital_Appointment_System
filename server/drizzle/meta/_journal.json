@@ -57,6 +57,13 @@
       "when": 1797857986541,
       "tag": "0007_superb_caretaker",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797862909792,
+      "tag": "0008_dapper_toad",
+      "breakpoints": true
     }
   ]
 }

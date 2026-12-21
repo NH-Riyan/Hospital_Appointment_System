@@ -273,6 +273,17 @@ const PatientSlipCard = ({
               {isSkipping ? "Skipping…" : "Skip"}
             </button>
           )}
+          {isInProgress && (
+            <Link
+              to={`/appointment-details/${appointment.id}#prescription`}
+              className="app-action app-action-sm"
+            >
+              {appointment.prescription ? "Edit prescription" : "Write prescription"}
+            </Link>
+          )}
+          {appointment.prescription && !isInProgress && (
+            <StatusBadge tone="success">Prescription added</StatusBadge>
+          )}
           <Link
             to={`/appointment-details/${appointment.id}`}
             className="app-action app-action-secondary app-action-sm"
