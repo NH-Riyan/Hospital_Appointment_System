@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { and, asc, desc, eq, gt, gte, ilike, inArray, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { appointments, doctorLeaves, doctors, patients, prescriptions } from "../../db/schema";
+import { appointments, doctorLeaves, doctorReviews, doctors, patients, prescriptions } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
@@ -13,6 +13,9 @@ import { parse } from "../../lib/validate";
 import { bookAppointment } from "./booking";
 import { sessionFor } from "../doctors/schedules";
 import { loadAppointments } from "./load";
+import { notify, visitDateLabel } from "../notifications/notify";
+import { REVIEW_WINDOW_DAYS, reviewBodySchema } from "./review";
+import { auditDoctorName } from "../../lib/audit";
 import {
   MAX_FOLLOW_UP_DAYS,
   PRESCRIPTION_EDIT_HOURS,
@@ -43,6 +46,8 @@ const historyQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
+/** How many earlier visits the doctor sees beside the current one. */
+const PREVIOUS_VISITS_LIMIT = 10;
 const notFound = () => new HttpError(404, "not_found", "Appointment not found");
 
 export function appointmentsRouter(deps: AppDeps): Router {
@@ -165,6 +170,67 @@ export function appointmentsRouter(deps: AppDeps): Router {
     if (updated.length === 0) throw cannotCancel;
     const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
     res.json(dto);
+  });
+
+  // The booking account's own completed visit, for rating it.
+  async function reviewableVisit(id: string, userId: string) {
+    if (!isUuid(id)) throw notFound();
+    const [row] = await db
+      .select({
+        accountUserId: patients.accountUserId,
+        status: appointments.status,
+        date: appointments.date,
+        doctorId: appointments.doctorId,
+        removedAt: doctorReviews.removedAt,
+        hasReview: doctorReviews.appointmentId,
+      })
+      .from(appointments)
+      .innerJoin(patients, eq(patients.id, appointments.patientId))
+      .leftJoin(doctorReviews, eq(doctorReviews.appointmentId, appointments.id))
+      .where(eq(appointments.id, id));
+    if (!row) throw notFound();
+    if (row.accountUserId !== userId) throw new HttpError(403, "forbidden", "You cannot review this appointment");
+    if (row.status !== "completed") {
+      throw new HttpError(409, "visit_not_completed", "Only a completed visit can be rated");
+    }
+    if (addDays(row.date, REVIEW_WINDOW_DAYS) < dhakaToday(deps.now())) {
+      throw new HttpError(
+        409,
+        "review_window_closed",
+        `A visit can be rated for ${REVIEW_WINDOW_DAYS} days after it`,
+        { days: REVIEW_WINDOW_DAYS },
+      );
+    }
+    if (row.removedAt) {
+      throw new HttpError(409, "review_removed", "This review was removed by the hospital and cannot be changed");
+    }
+    return row;
+  }
+
+  router.put("/appointments/:id/review", authenticate(deps), requireRole("patient"), async (req, res) => {
+    const id = String(req.params.id);
+    const visit = await reviewableVisit(id, req.user!.id);
+    const body = parse(reviewBodySchema, req.body);
+    const now = deps.now();
+    await db
+      .insert(doctorReviews)
+      .values({ appointmentId: id, doctorId: visit.doctorId, rating: body.rating, comment: body.comment, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({
+        target: doctorReviews.appointmentId,
+        set: { rating: body.rating, comment: body.comment, updatedAt: now },
+        // A review removed while this request was in flight stays removed.
+        setWhere: sql`${doctorReviews.removedAt} is null`,
+      });
+    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
+    res.json(dto);
+  });
+
+  router.delete("/appointments/:id/review", authenticate(deps), requireRole("patient"), async (req, res) => {
+    const id = String(req.params.id);
+    const visit = await reviewableVisit(id, req.user!.id);
+    if (!visit.hasReview) throw new HttpError(404, "not_found", "No review to delete");
+    await db.delete(doctorReviews).where(and(eq(doctorReviews.appointmentId, id), isNull(doctorReviews.removedAt)));
+    res.status(204).end();
   });
 
   // "Mark everyone who did not come as no-show" opens only once the day's session is over:
@@ -429,6 +495,27 @@ export function appointmentsRouter(deps: AppDeps): Router {
     res.json(dto);
   });
 
+  // The same patient's earlier completed visits with this doctor, newest first, for continuity of care.
+  router.get("/doctor/appointments/:id/previous-visits", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const id = String(req.params.id);
+    const own = await ownAppointment(id, req.user!.id);
+    const [cur] = await db
+      .select({ patientId: appointments.patientId })
+      .from(appointments)
+      .where(eq(appointments.id, id));
+    const items = await loadAppointments(
+      db,
+      and(
+        eq(appointments.doctorId, own.doctorId),
+        eq(appointments.patientId, cur!.patientId),
+        eq(appointments.status, "completed"),
+        or(lt(appointments.date, own.date), and(eq(appointments.date, own.date), lt(appointments.serialNo, own.serialNo))),
+      ),
+      [desc(appointments.date), desc(appointments.serialNo)],
+    );
+    res.json({ items: items.slice(0, PREVIOUS_VISITS_LIMIT) });
+  });
+
   // Writes or replaces the visit's prescription: while the patient is with the doctor, or
   // up to PRESCRIPTION_EDIT_HOURS after the visit was completed (for corrections).
   router.put("/doctor/appointments/:id/prescription", authenticate(deps), requireRole("doctor"), async (req, res) => {
@@ -474,12 +561,35 @@ export function appointmentsRouter(deps: AppDeps): Router {
       advice: body.advice,
       followUpDate: body.followUpDate,
     };
-    await db
-      .insert(prescriptions)
-      .values({ appointmentId: id, ...values, createdAt: now, updatedAt: now })
-      .onConflictDoUpdate({ target: prescriptions.appointmentId, set: { ...values, updatedAt: now } });
+    const isNew = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: prescriptions.appointmentId })
+        .from(prescriptions)
+        .where(eq(prescriptions.appointmentId, id));
+      await tx
+        .insert(prescriptions)
+        .values({ appointmentId: id, ...values, createdAt: now, updatedAt: now })
+        .onConflictDoUpdate({ target: prescriptions.appointmentId, set: { ...values, updatedAt: now } });
+      return !existing;
+    });
 
     const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
+    if (isNew) {
+      // Only the first save is news to the patient; later corrections update it quietly.
+      const [owner] = await db
+        .select({ userId: patients.accountUserId })
+        .from(patients)
+        .where(eq(patients.id, dto.patient.id));
+      await notify(db, [
+        {
+          userId: owner.userId,
+          kind: "prescription_added",
+          title: `${auditDoctorName(dto.doctor.name)} added a prescription for ${dto.patient.fullName}`,
+          body: `Visit on ${visitDateLabel(dto.date)}`,
+          link: `/appointment-details/${id}#prescription`,
+        },
+      ]);
+    }
     res.json(dto);
   });
 

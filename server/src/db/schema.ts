@@ -272,6 +272,54 @@ export const prescriptions = pgTable("prescriptions", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** A patient's rating of one completed visit. Hidden from everyone once an admin removes it. */
+export const doctorReviews = pgTable(
+  "doctor_reviews",
+  {
+    appointmentId: uuid("appointment_id")
+      .primaryKey()
+      .references(() => appointments.id, { onDelete: "cascade" }),
+    doctorId: uuid("doctor_id")
+      .notNull()
+      .references(() => doctors.id, { onDelete: "cascade" }),
+    rating: smallint("rating").notNull(),
+    comment: text("comment"),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("doctor_reviews_rating_check", sql`${t.rating} BETWEEN 1 AND 5`),
+    index("doctor_reviews_doctor_idx").on(t.doctorId, t.createdAt),
+  ],
+);
+
+export const notificationKindEnum = pgEnum("notification_kind", [
+  "appointment_cancelled",
+  "prescription_added",
+  "lab_report_ready",
+  "lab_order_cancelled",
+]);
+
+/** In-app messages to a user about something that happened to their bookings or orders. */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: notificationKindEnum("kind").notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    /** Client path to open, e.g. /appointment-details/<id> */
+    link: text("link"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_created_idx").on(t.userId, t.createdAt)],
+);
+
 export const labOrders = pgTable("lab_orders", {
   id: id(),
   patientId: uuid("patient_id")

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { MdVerified } from "react-icons/md";
 import { Link } from "react-router";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
+import { RatingSummary } from "../Rating/Stars";
 
 function formatFee(amount) {
   if (amount == null || amount === "") return "Not listed";
@@ -72,6 +73,12 @@ const DoctorCard = ({ doctor }) => {
             >
               {doctor?.degrees || "Qualifications on profile"}
             </p>
+
+            <RatingSummary
+              average={doctor?.ratingAverage}
+              count={doctor?.ratingCount}
+              className="mt-1.5"
+            />
           </div>
         </div>
 

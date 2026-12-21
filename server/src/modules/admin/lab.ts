@@ -13,6 +13,7 @@ import { parse } from "../../lib/validate";
 import { CATEGORIES, selectRecordDtos, toRecordDto } from "../records/dto";
 import { deriveLabReportCategory, deriveLabReportTitle, LAB_REPORT_MAX_TITLE_LENGTH } from "../lab-orders/catalog";
 import { orderDto } from "../lab-orders/routes";
+import { notify } from "../notifications/notify";
 
 const STATUSES = ["pending", "completed", "cancelled"] as const;
 const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
@@ -181,6 +182,7 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
         tests: labOrders.tests,
         patientName: patients.fullName,
         patientCode: patients.patientCode,
+        accountUserId: patients.accountUserId,
       })
       .from(labOrders)
       .innerJoin(patients, eq(patients.id, labOrders.patientId))
@@ -206,6 +208,15 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
           .insert(medicalRecords)
           .values({ ...recordValues(order.patientId, resolved, f, userId), labOrderId: id })
           .returning({ id: medicalRecords.id });
+        await notify(tx, [
+          {
+            userId: order.accountUserId,
+            kind: "lab_report_ready",
+            title: `${order.patientName}'s lab report is ready`,
+            body: resolved.title,
+            link: "/dashboard/records",
+          },
+        ]);
         return rec.id;
       }),
     );
@@ -229,7 +240,7 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     if (!isUuid(id)) throw notFound;
     const { reason } = parse(cancelBody, req.body ?? {});
     const [order] = await db
-      .select({ patientName: patients.fullName, patientCode: patients.patientCode })
+      .select({ patientName: patients.fullName, patientCode: patients.patientCode, accountUserId: patients.accountUserId })
       .from(labOrders)
       .innerJoin(patients, eq(patients.id, labOrders.patientId))
       .where(eq(labOrders.id, id));
@@ -240,6 +251,15 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
       .where(and(eq(labOrders.id, id), eq(labOrders.status, "pending")))
       .returning({ id: labOrders.id });
     if (!updated) throw new HttpError(409, "order_not_pending", "Only pending lab orders can be cancelled");
+    await notify(db, [
+      {
+        userId: order.accountUserId,
+        kind: "lab_order_cancelled",
+        title: `${order.patientName}'s lab order was cancelled by the hospital`,
+        body: reason ?? null,
+        link: "/user-reports",
+      },
+    ]);
     await recordAudit(db, req, {
       action: "lab_order.cancel",
       targetType: "lab_order",

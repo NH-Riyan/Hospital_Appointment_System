@@ -16,6 +16,7 @@ import { WEEKDAYS, apiErrorMessage } from "../../utils/dhakaDate";
 import { formatLongDate } from "../../utils/appointmentDisplay";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
 import { formatRange12 } from "../../utils/time12";
+import DoctorReviews from "../../component/Rating/DoctorReviews";
 
 // Bangladesh week: Saturday (6) through Friday (5).
 const BANGLADESH_WEEK = [6, 0, 1, 2, 3, 4, 5];
@@ -137,6 +138,13 @@ const DocDetails = () => {
       value: formatFee(doctor.reportReviewFee),
       sub: "Follow-up review",
     },
+    {
+      label: "Patient rating",
+      value: doctor.ratingCount ? `${Number(doctor.ratingAverage).toFixed(1)} / 5` : "New",
+      sub: doctor.ratingCount
+        ? `${doctor.ratingCount} ${doctor.ratingCount === 1 ? "review" : "reviews"}`
+        : "No reviews yet",
+    },
     workingDays.length > 0 && {
       label: "Working days",
       value: `${workingDays.length} ${workingDays.length === 1 ? "day" : "days"}`,
@@ -237,7 +245,7 @@ const DocDetails = () => {
             </div>
           </div>
 
-          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <dl className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             {keyFacts.map((fact) => (
               <div
                 key={fact.label}
@@ -352,6 +360,8 @@ const DocDetails = () => {
                 </div>
               )}
             </section>
+
+            <DoctorReviews doctorId={doctor.id} average={doctor.ratingAverage} count={doctor.ratingCount} />
           </div>
 
           {/* Consultation card */}

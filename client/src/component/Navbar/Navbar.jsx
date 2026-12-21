@@ -20,6 +20,7 @@ import {
 } from "react-icons/fa";
 import { getInitials } from "../../utils/doctorName";
 import Logo from "../Brand/Logo";
+import NotificationBell from "./NotificationBell";
 
 const iconProps = { size: 16, className: "w-4 h-4 shrink-0", "aria-hidden": true };
 
@@ -156,6 +157,7 @@ const Navbar = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {!loading && user && me && <NotificationBell />}
           {loading ? (
             <span className="text-xs text-muted" role="status">
               Loading account

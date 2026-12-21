@@ -17,6 +17,7 @@ const SORT_OPTIONS = [
   { value: "fee_asc", label: "Fee: low to high" },
   { value: "fee_desc", label: "Fee: high to low" },
   { value: "experience_desc", label: "Experience: most first" },
+  { value: "rating_desc", label: "Top rated" },
 ];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

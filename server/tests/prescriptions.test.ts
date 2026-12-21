@@ -1,6 +1,7 @@
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { appointments, prescriptions } from "../src/db/schema";
 import { FIXED_NOW, auth, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
 
 // FIXED_NOW = Fri 2026-12-18 12:00 Dhaka
@@ -31,7 +32,7 @@ async function setup(date = TODAY) {
   return { h: auth(user.firebaseUid), doctor, patient, id: r.body.id as string };
 }
 
-const write = (h: Record<string, string>, id: string, body: unknown) =>
+const write = (h: Record<string, string>, id: string, body: object) =>
   request(app).put(`/api/doctor/appointments/${id}/prescription`).set(h).send(body);
 const start = (h: Record<string, string>, id: string) => request(app).post(`/api/doctor/appointments/${id}/start`).set(h);
 const complete = (h: Record<string, string>, id: string) =>
@@ -143,5 +144,39 @@ describe("prescriptions", () => {
     const stranger = await makePatient(db);
     expect((await request(app).get(`/api/appointments/${id}`).set(auth(stranger.user.firebaseUid))).status).toBe(403);
     expect((await write(h, "not-a-uuid", FULL)).status).toBe(404);
+  });
+});
+
+describe("previous visits", () => {
+  it("lists the patient's earlier completed visits with this doctor, newest first, with prescriptions", async () => {
+    const { h, doctor, patient, id } = await setup();
+    const other = await makeDoctor(db, { schedules: allDays() });
+    const past = (date: string, serialNo: number, status: "completed" | "cancelled" | "no_show", doctorId = doctor.id) =>
+      db
+        .insert(appointments)
+        .values({ patientId: patient.patient.id, doctorId, bookedByUserId: patient.user.id, date, serialNo, type: "consultation", fee: 500, status })
+        .returning({ id: appointments.id });
+    const [old] = await past("2026-11-01", 1, "completed");
+    const [recent] = await past("2026-12-10", 2, "completed");
+    await past("2026-12-12", 1, "cancelled");
+    await past("2026-12-13", 1, "no_show");
+    await past("2026-12-14", 1, "completed", other.doctor.id);
+    await db.insert(prescriptions).values({ appointmentId: recent.id, diagnosis: "Eczema", medicines: [], tests: [], advice: null });
+
+    const res = await request(app).get(`/api/doctor/appointments/${id}/previous-visits`).set(h);
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((v: { id: string }) => v.id)).toEqual([recent.id, old.id]);
+    expect(res.body.items[0].prescription.diagnosis).toBe("Eczema");
+    expect(res.body.items[1].prescription).toBeNull();
+
+    // Viewed from the older visit, the newer one is not "previous".
+    const fromOld = await request(app).get(`/api/doctor/appointments/${old.id}/previous-visits`).set(h);
+    expect(fromOld.body.items).toEqual([]);
+  });
+
+  it("is only for the visit's own doctor", async () => {
+    const { id } = await setup();
+    const other = await makeDoctor(db, { schedules: allDays() });
+    expect((await request(app).get(`/api/doctor/appointments/${id}/previous-visits`).set(auth(other.user.firebaseUid))).status).toBe(403);
   });
 });

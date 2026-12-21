@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { HiOutlineClipboardDocumentList } from "react-icons/hi2";
 import PrescriptionEditor from "./PrescriptionEditor";
 import PrescriptionView from "./PrescriptionView";
+import usePreviousVisits from "./usePreviousVisits";
+import { dhakaToday } from "../../utils/dhakaDate";
 import { formatTimestamp12 } from "../../utils/appointmentDisplay";
 
 const EDIT_HOURS = 24;
@@ -25,11 +27,14 @@ const PrescriptionSection = ({ appointment, role }) => {
   const isDoctor = role === "doctor";
   // A saved prescription opens as the printable slip; the doctor switches to the form to change it.
   const [editing, setEditing] = useState(false);
+  const until = isDoctor ? editableUntil(appointment) : null;
+  // Only fetched while the doctor can write: the newest earlier visit is offered to copy from.
+  const { data: previous } = usePreviousVisits(appointment.id, until !== null);
+  const lastVisit = previous?.find((v) => v.prescription?.medicines?.length) ?? null;
 
   let body = null;
   let note = "";
   if (isDoctor) {
-    const until = editableUntil(appointment);
     if (until !== null) {
       body =
         prescription && !editing ? (
@@ -44,6 +49,7 @@ const PrescriptionSection = ({ appointment, role }) => {
         ) : (
           <PrescriptionEditor
             appointment={appointment}
+            lastVisit={lastVisit}
             onSaved={() => setEditing(false)}
             onCancel={prescription ? () => setEditing(false) : undefined}
           />
@@ -59,7 +65,23 @@ const PrescriptionSection = ({ appointment, role }) => {
       note = "Call the patient in to write a prescription.";
     }
   } else if (prescription) {
-    body = <PrescriptionView appointment={appointment} />;
+    const followUp = prescription.followUpDate;
+    const canBookFollowUp = role === "patient" && followUp && followUp >= dhakaToday() && appointment.doctor?.id;
+    body = (
+      <PrescriptionView
+        appointment={appointment}
+        actions={
+          canBookFollowUp ? (
+            <Link
+              to={`/makeappointment/${appointment.doctor.id}?date=${followUp}`}
+              className="app-action app-action-sm"
+            >
+              Book follow-up
+            </Link>
+          ) : null
+        }
+      />
+    );
   } else if (status === "completed") {
     note = "The doctor did not add a prescription to this visit.";
   }

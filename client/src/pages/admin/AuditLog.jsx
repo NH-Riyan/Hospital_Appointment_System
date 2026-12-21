@@ -36,6 +36,7 @@ const ACTION_LABELS = {
   "doctor.emergency_leave": "Emergency day off",
   "doctor.leave_by_admin": "Day off added by admin",
   "doctor.leave_removed_by_admin": "Day off removed by admin",
+  "doctor.review_removed": "Patient review removed",
   "user.activate": "User activated",
   "user.deactivate": "User deactivated",
   "department.create": "Department created",

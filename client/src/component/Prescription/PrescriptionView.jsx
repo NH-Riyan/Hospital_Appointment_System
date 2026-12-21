@@ -2,14 +2,15 @@ import { doctorDisplayName } from "../../utils/doctorName";
 import { formatLongDate, formatTimestamp12 } from "../../utils/appointmentDisplay";
 
 /** Read-only prescription laid out like the printed slip; prints on its own via `.app-print-area`. */
-const PrescriptionView = ({ appointment, actions = null }) => {
+/** `printable` false: a compact read-only copy (e.g. an earlier visit) that never prints and has no actions. */
+const PrescriptionView = ({ appointment, actions = null, printable = true }) => {
   const rx = appointment?.prescription;
   if (!rx) return null;
   const { doctor, patient, date } = appointment;
 
   return (
     <div className="space-y-4">
-      <article className="app-print-area rounded-[12px] border border-line bg-white p-5 sm:p-6 space-y-5">
+      <article className={`${printable ? "app-print-area " : ""}rounded-[12px] border border-line bg-white p-5 sm:p-6 space-y-5`}>
         <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pb-4 border-b border-line">
           <div className="min-w-0">
             <p className="font-display text-sm font-bold text-brand-strong">MediCare</p>
@@ -85,6 +86,7 @@ const PrescriptionView = ({ appointment, actions = null }) => {
         </p>
       </article>
 
+      {printable && (
       <div className="app-no-print flex flex-wrap items-center gap-2">
         {actions}
         <button
@@ -95,6 +97,7 @@ const PrescriptionView = ({ appointment, actions = null }) => {
           Print
         </button>
       </div>
+      )}
     </div>
   );
 };

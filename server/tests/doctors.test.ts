@@ -102,6 +102,8 @@ describe("public doctors", () => {
       experienceYears: 7,
       consultationFee: 900,
       reportReviewFee: 400,
+      ratingAverage: null,
+      ratingCount: 0,
     });
   });
 

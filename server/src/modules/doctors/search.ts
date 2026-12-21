@@ -1,12 +1,16 @@
 import { and, asc, desc, eq, ilike, gte, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../../db/client";
-import { departments, doctors, users } from "../../db/schema";
+import { departments, doctorReviews, doctors, users } from "../../db/schema";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
 import { bookingWindow, isDateString } from "../../lib/time";
 import { bookedCounts, isOpen, leaveKeys } from "./availability";
 import { loadScheduleState, sessionOn } from "./schedules";
+
+/** Visible reviews only (an admin-removed review never counts). */
+const ratingAverage = sql<number | null>`(select round(avg(${doctorReviews.rating})::numeric, 1)::float8 from ${doctorReviews} where ${doctorReviews.doctorId} = ${doctors.id} and ${doctorReviews.removedAt} is null)`;
+const ratingCount = sql<number>`(select count(*)::int from ${doctorReviews} where ${doctorReviews.doctorId} = ${doctors.id} and ${doctorReviews.removedAt} is null)`;
 
 export const cardColumns = {
   id: doctors.id,
@@ -18,6 +22,8 @@ export const cardColumns = {
   experienceYears: doctors.experienceYears,
   consultationFee: doctors.consultationFee,
   reportReviewFee: doctors.reportReviewFee,
+  ratingAverage,
+  ratingCount,
 };
 
 export type DoctorCardDto = {
@@ -30,9 +36,12 @@ export type DoctorCardDto = {
   experienceYears: number | null;
   consultationFee: number | null;
   reportReviewFee: number | null;
+  /** One decimal, null until the first review. */
+  ratingAverage: number | null;
+  ratingCount: number;
 };
 
-const SORTS = ["name_asc", "fee_asc", "fee_desc", "experience_desc"] as const;
+const SORTS = ["name_asc", "fee_asc", "fee_desc", "experience_desc", "rating_desc"] as const;
 const intMin0 = z.coerce.number().int().min(0);
 
 export function searchQuerySchema(window: string[]) {
@@ -62,6 +71,7 @@ function orderBy(sort: SearchQuery["sort"]) {
   if (sort === "fee_asc") return [sql`${doctors.consultationFee} asc nulls last`, ...tail];
   if (sort === "fee_desc") return [sql`${doctors.consultationFee} desc nulls last`, ...tail];
   if (sort === "experience_desc") return [sql`${doctors.experienceYears} desc nulls last`, ...tail];
+  if (sort === "rating_desc") return [sql`${ratingAverage} desc nulls last`, sql`${ratingCount} desc`, ...tail];
   return tail;
 }
 

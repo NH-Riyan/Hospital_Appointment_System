@@ -5,6 +5,7 @@ import Swal from "sweetalert2";
 import { HiOutlineXMark } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import Pagination from "../../component/Admin/Pagination";
+import AdminDoctorReviews from "../../component/Admin/AdminDoctorReviews";
 import { formatOrderDateSummary } from "../../component/Admin/adminTime";
 import {
   EmptyState,
@@ -1255,6 +1256,10 @@ const DocList = () => {
                 {/* Days off (approved doctors only) */}
                 {detail.status === "approved" && (
                   <AdminDoctorLeaves key={detail.id} doctorId={detail.id} />
+                )}
+
+                {detail.status === "approved" && (
+                  <AdminDoctorReviews key={`reviews-${detail.id}`} doctorId={detail.id} />
                 )}
 
                 {/* Documents */}

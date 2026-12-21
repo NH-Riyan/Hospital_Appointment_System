@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { addDays, apiErrorMessage } from "../../utils/dhakaDate";
+import { formatLongDate } from "../../utils/appointmentDisplay";
 
 const MAX_MEDICINES = 20;
 const MAX_TESTS = 20;
@@ -44,7 +45,8 @@ const QuickPick = ({ options, onPick, label }) => (
 );
 
 /** The doctor's prescription form for one visit; saves with PUT and refreshes the visit. */
-const PrescriptionEditor = ({ appointment, onSaved, onCancel }) => {
+/** `lastVisit`: the patient's previous visit with this doctor, offered as a source to copy medicines from. */
+const PrescriptionEditor = ({ appointment, lastVisit, onSaved, onCancel }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(() => fromPrescription(appointment.prescription));
@@ -67,6 +69,17 @@ const PrescriptionEditor = ({ appointment, onSaved, onCancel }) => {
     const next = form.medicines.filter((_, i) => i !== index);
     setField("medicines", next.length ? next : [emptyMedicine()]);
   };
+  const lastMedicines = lastVisit?.prescription?.medicines ?? [];
+  const copyLastMedicines = () => {
+    const kept = form.medicines.filter((m) => !isBlankRow(m));
+    const have = new Set(kept.map((m) => m.name.trim().toLowerCase()));
+    const copied = fromPrescription({ medicines: lastMedicines }).medicines.filter(
+      (m) => !have.has(m.name.trim().toLowerCase()),
+    );
+    const next = [...kept, ...copied].slice(0, MAX_MEDICINES);
+    setField("medicines", next.length ? next : [emptyMedicine()]);
+  };
+
   const addTest = () => {
     const t = testDraft.trim();
     if (!t) return;
@@ -145,6 +158,21 @@ const PrescriptionEditor = ({ appointment, onSaved, onCancel }) => {
 
       <fieldset className="space-y-3">
         <legend className="font-display text-lg font-bold text-ink">Rx</legend>
+        {lastMedicines.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-[10px] bg-brand-soft px-3 py-2">
+            <p className="text-sm text-ink">
+              Last visit on {formatLongDate(lastVisit.date)}: {lastMedicines.length}{" "}
+              {lastMedicines.length === 1 ? "medicine" : "medicines"}
+            </p>
+            <button
+              type="button"
+              onClick={copyLastMedicines}
+              className="app-action app-action-secondary app-action-sm sm:ml-auto"
+            >
+              Copy medicines
+            </button>
+          </div>
+        )}
         <ol className="space-y-3">
           {form.medicines.map((m, i) => {
             const n = i + 1;

@@ -69,6 +69,14 @@ const MakeAppointment = () => {
   const pickedOpen = availability.find((d) => d.date === pickedDate && d.open)?.date || "";
   const selectedDate = needPick ? pickedOpen : pickedOpen || requestedOpen || firstOpen;
   const selectedDay = availability.find((d) => d.date === selectedDate) || null;
+  // A follow-up link can ask for a date past the doctor's booking window.
+  const lastBookable = availability.length ? availability[availability.length - 1].date : "";
+  const requestedNotOpenYet = Boolean(requestedDate && lastBookable && requestedDate > lastBookable);
+  const requestedLabel = requestedNotOpenYet
+    ? new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(
+        new Date(`${requestedDate}T00:00:00Z`),
+      )
+    : "";
 
   useEffect(() => {
     // Scroll only when the step actually changes (StrictMode re-runs effects on mount).
@@ -277,6 +285,12 @@ const MakeAppointment = () => {
                       </span>
                     )}
                   </div>
+
+                  {requestedNotOpenYet && (
+                    <p className="app-notice app-notice-warning" role="status">
+                      Booking for {requestedLabel} hasn&apos;t opened yet.
+                    </p>
+                  )}
 
                   <div className="booking-date-strip">
                     <AvailabilityStrip

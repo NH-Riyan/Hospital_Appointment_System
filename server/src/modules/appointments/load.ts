@@ -14,6 +14,7 @@ import { estimatedTime } from "../../lib/time";
 import { loadScheduleState, sessionOn } from "../doctors/schedules";
 import { selectRecordDtos, toRecordDto, type RecordDto } from "../records/dto";
 import { loadPrescriptions, type PrescriptionDto } from "./prescription";
+import { loadReviews, type ReviewDto } from "./review";
 
 export type AppointmentDto = {
   id: string;
@@ -43,6 +44,8 @@ export type AppointmentDto = {
   records: RecordDto[];
   /** Written by the doctor during or after the visit; null until then. */
   prescription: PrescriptionDto | null;
+  /** The patient's rating of this visit, if they left one. */
+  review: ReviewDto | null;
   cancelledAt: string | null;
   cancelReason: string | null;
   completedAt: string | null;
@@ -139,6 +142,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
     recordsOf.set(l.appointmentId, list);
   }
   const prescriptionOf = await loadPrescriptions(db, rows.map((r) => r.id));
+  const reviewOf = await loadReviews(db, rows.map((r) => r.id));
 
   for (const list of recordsOf.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
@@ -172,6 +176,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       patient: { id: r.patientId, fullName: r.patientName, patientCode: r.patientCode },
       records: recordsOf.get(r.id) ?? [],
       prescription: prescriptionOf.get(r.id) ?? null,
+      review: reviewOf.get(r.id) ?? null,
       cancelledAt: r.cancelledAt ? r.cancelledAt.toISOString() : null,
       cancelReason: r.cancelReason ?? null,
       completedAt: r.completedAt ? r.completedAt.toISOString() : null,

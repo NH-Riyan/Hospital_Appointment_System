@@ -2,7 +2,8 @@ import type { Request } from "express";
 import { and, count, eq, gte, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../../db/client";
-import { appointments, auditLogs, doctorLeaves } from "../../db/schema";
+import { appointments, auditLogs, doctorLeaves, patients } from "../../db/schema";
+import { notify, visitDateLabel } from "../notifications/notify";
 import { auditDoctorName, recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { addDays, dhakaToday, isDateString } from "../../lib/time";
@@ -59,8 +60,9 @@ export async function addLeave(
   const insideWindow = body.date < firstPlannedDate;
   const reason = body.reason || null;
   const affected = await db
-    .select({ id: appointments.id })
+    .select({ id: appointments.id, accountUserId: patients.accountUserId, patientName: patients.fullName })
     .from(appointments)
+    .innerJoin(patients, eq(patients.id, appointments.patientId))
     .where(and(eq(appointments.doctorId, doctor.id), eq(appointments.date, body.date), eq(appointments.status, "booked")));
   // Closing a day that patients already booked is short notice for them, wherever the
   // booking window stands now (it may have been shortened after they booked).
@@ -122,15 +124,31 @@ export async function addLeave(
       .returning();
     if (!row) throw new HttpError(409, "leave_exists", "That day is already marked as a day off");
     if (affected.length) {
-      await tx
+      const cancelReason = emergency ? EMERGENCY_CANCEL_REASON : LEAVE_CANCEL_REASON;
+      const cancelled = await tx
         .update(appointments)
         .set({
           status: "cancelled",
           cancelledAt: now,
           cancelledByUserId: req.user!.id,
-          cancelReason: emergency ? EMERGENCY_CANCEL_REASON : LEAVE_CANCEL_REASON,
+          cancelReason,
         })
-        .where(and(inArray(appointments.id, affected.map((a) => a.id)), eq(appointments.status, "booked")));
+        .where(and(inArray(appointments.id, affected.map((a) => a.id)), eq(appointments.status, "booked")))
+        .returning({ id: appointments.id });
+      const done = new Set(cancelled.map((c) => c.id));
+      const doctorLabel = auditDoctorName(p.doctorName);
+      await notify(
+        tx,
+        affected
+          .filter((a) => done.has(a.id))
+          .map((a) => ({
+            userId: a.accountUserId,
+            kind: "appointment_cancelled" as const,
+            title: `${doctorLabel} cancelled ${a.patientName}'s visit on ${visitDateLabel(body.date)}`,
+            body: `${cancelReason}. You can book another day.`,
+            link: `/appointment-details/${a.id}`,
+          })),
+      );
     }
     return row;
   });

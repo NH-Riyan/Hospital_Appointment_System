@@ -16,6 +16,7 @@ import { recordsRouter } from "./modules/records/routes";
 import { labOrdersRouter } from "./modules/lab-orders/routes";
 import { appointmentsRouter } from "./modules/appointments/routes";
 import { siteReviewsRouter } from "./modules/site-reviews/routes";
+import { notificationsRouter } from "./modules/notifications/routes";
 import { errorHandler, notFoundHandler } from "./lib/errors";
 
 export type RateLimits = {
@@ -81,6 +82,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(appointmentsRouter(deps));
   api.use(labOrdersRouter(deps));
   api.use(siteReviewsRouter(deps));
+  api.use(notificationsRouter(deps));
   // Module routers are mounted here by later tasks.
   app.use("/api", api);
 

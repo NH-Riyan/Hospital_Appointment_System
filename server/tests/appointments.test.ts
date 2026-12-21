@@ -144,6 +144,7 @@ describe("GET /api/appointments/mine", () => {
         },
       ],
       prescription: null,
+      review: null,
       cancelledAt: null,
       cancelReason: null,
       completedAt: null,

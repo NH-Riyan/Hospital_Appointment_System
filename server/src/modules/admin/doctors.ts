@@ -1,8 +1,8 @@
 import { Router, type RequestHandler } from "express";
-import { and, asc, eq, ilike, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
-import { departments, doctorDocuments, doctors, users } from "../../db/schema";
+import { appointments, departments, doctorDocuments, doctorReviews, doctors, patients, users } from "../../db/schema";
 import { auditDoctorName, recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
@@ -224,6 +224,68 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
       targetId: doctor.id,
       summary: `Reopened ${removed.date} for ${auditDoctorName(doctor.name)}`,
       metadata: { date: removed.date },
+    });
+    res.status(204).end();
+  });
+
+  // Every review of a doctor, removed ones included, with who wrote it, for moderation.
+  router.get("/admin/doctors/:id/reviews", ...guard, async (req, res) => {
+    const doctor = await doctorForLeave(req.params.id);
+    const rows = await db
+      .select({
+        appointmentId: doctorReviews.appointmentId,
+        rating: doctorReviews.rating,
+        comment: doctorReviews.comment,
+        removedAt: doctorReviews.removedAt,
+        createdAt: doctorReviews.createdAt,
+        visitDate: appointments.date,
+        patientName: patients.fullName,
+        patientCode: patients.patientCode,
+      })
+      .from(doctorReviews)
+      .innerJoin(appointments, eq(appointments.id, doctorReviews.appointmentId))
+      .innerJoin(patients, eq(patients.id, appointments.patientId))
+      .where(eq(doctorReviews.doctorId, doctor.id))
+      .orderBy(desc(doctorReviews.createdAt))
+      .limit(100);
+    res.json(
+      rows.map((r) => ({
+        appointmentId: r.appointmentId,
+        rating: r.rating,
+        comment: r.comment,
+        removed: r.removedAt !== null,
+        createdAt: r.createdAt.toISOString(),
+        visitDate: r.visitDate,
+        patient: { fullName: r.patientName, patientCode: r.patientCode },
+      })),
+    );
+  });
+
+  const removeReviewBody = z.object({ reason: z.string().trim().max(200).optional() }).strict();
+  router.post("/admin/doctors/:id/reviews/:appointmentId/remove", ...guard, async (req, res) => {
+    const doctor = await doctorForLeave(req.params.id);
+    const appointmentId = String(req.params.appointmentId);
+    const missing = new HttpError(404, "not_found", "Review not found");
+    if (!isUuid(appointmentId)) throw missing;
+    const { reason } = parse(removeReviewBody, req.body ?? {});
+    const [removed] = await db
+      .update(doctorReviews)
+      .set({ removedAt: deps.now() })
+      .where(
+        and(
+          eq(doctorReviews.appointmentId, appointmentId),
+          eq(doctorReviews.doctorId, doctor.id),
+          isNull(doctorReviews.removedAt),
+        ),
+      )
+      .returning({ rating: doctorReviews.rating, comment: doctorReviews.comment });
+    if (!removed) throw missing;
+    await recordAudit(db, req, {
+      action: "doctor.review_removed",
+      targetType: "doctor",
+      targetId: doctor.id,
+      summary: `Removed a ${removed.rating}-star review of ${auditDoctorName(doctor.name)}`,
+      metadata: { appointmentId, rating: removed.rating, comment: removed.comment, reason: reason || null },
     });
     res.status(204).end();
   });
