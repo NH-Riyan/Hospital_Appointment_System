@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { labOrders, medicalRecords, patients, users } from "../src/db/schema";
+import { auditLogs, labOrders, medicalRecords, patients, users } from "../src/db/schema";
 import { LAB_TESTS } from "../src/modules/lab-orders/catalog";
 import { CATEGORIES } from "../src/modules/records/dto";
 import { auth, fakeStorage, makeAdmin, makePatient, resetDb, testDeps } from "./helpers";
@@ -326,23 +326,155 @@ describe("GET /api/admin/lab-orders", () => {
 
     const all = await request(app).get("/api/admin/lab-orders").set(auth(ad.uid));
     expect(all.status).toBe(200);
-    expect(all.body.map((o: { id: string }) => o.id)).toEqual([o2.body.id, o1.body.id]);
-    expect(all.body[0].patient).toEqual({ id: a.patient.id, fullName: a.patient.fullName, patientCode: a.patient.patientCode });
+    expect(all.body).toMatchObject({
+      total: 2,
+      page: 1,
+      limit: 20,
+      counts: { pending: 1, completed: 1, cancelled: 0 },
+    });
+    expect(all.body.items.map((o: { id: string }) => o.id)).toEqual([o2.body.id, o1.body.id]);
+    expect(all.body.items[0].patient).toEqual({ id: a.patient.id, fullName: a.patient.fullName, patientCode: a.patient.patientCode });
 
     const pending = await request(app).get("/api/admin/lab-orders?status=pending").set(auth(ad.uid));
-    expect(pending.body.map((o: { id: string }) => o.id)).toEqual([o2.body.id]);
+    expect(pending.body.items.map((o: { id: string }) => o.id)).toEqual([o2.body.id]);
+    expect(pending.body.total).toBe(1);
+    expect(pending.body.counts).toEqual({ pending: 1, completed: 1, cancelled: 0 });
     const done = await request(app).get("/api/admin/lab-orders?status=completed").set(auth(ad.uid));
-    expect(done.body.map((o: { id: string }) => o.id)).toEqual([o1.body.id]);
+    expect(done.body.items.map((o: { id: string }) => o.id)).toEqual([o1.body.id]);
+    expect(done.body.counts).toEqual({ pending: 1, completed: 1, cancelled: 0 });
 
     const o3 = await order(a.uid, { testCodes: ["crp"] });
     const pend2 = await request(app).get("/api/admin/lab-orders?status=pending").set(auth(ad.uid));
-    expect(pend2.body.map((o: { id: string }) => o.id)).toEqual([o2.body.id, o3.body.id]);
+    expect(pend2.body.items.map((o: { id: string }) => o.id)).toEqual([o2.body.id, o3.body.id]);
+  });
+
+  it("paginates with totals, filters by q (escaped), and keeps counts unaffected", async () => {
+    const a = await patientSetup();
+    const b = await patientSetup();
+    await db.update(patients).set({ fullName: "Ayesha Rahman" }).where(eq(patients.id, a.patient.id));
+    await db.update(patients).set({ fullName: "100%_Patient" }).where(eq(patients.id, b.patient.id));
+    const ad = await admin();
+
+    const o1 = await order(a.uid, { testCodes: ["cbc"] });
+    const o2 = await order(b.uid, { testCodes: ["ecg"] });
+    const o3 = await order(a.uid, { testCodes: ["crp"] });
+    const o4 = await order(b.uid, { testCodes: ["lft"] });
+    await report(ad.uid, o1.body.id);
+    await db.update(labOrders).set({ status: "cancelled" }).where(eq(labOrders.id, o4.body.id));
+
+    const expectedCounts = { pending: 2, completed: 1, cancelled: 1 };
+
+    const p1 = await request(app).get("/api/admin/lab-orders?page=1&limit=2").set(auth(ad.uid));
+    expect(p1.status).toBe(200);
+    expect(p1.body).toMatchObject({ total: 4, page: 1, limit: 2, counts: expectedCounts });
+    expect(p1.body.items).toHaveLength(2);
+
+    const p2 = await request(app).get("/api/admin/lab-orders?page=2&limit=2").set(auth(ad.uid));
+    expect(p2.body).toMatchObject({ total: 4, page: 2, limit: 2, counts: expectedCounts });
+    expect(p2.body.items).toHaveLength(2);
+
+    const byName = await request(app).get("/api/admin/lab-orders?q=ayesha").set(auth(ad.uid));
+    expect(byName.status).toBe(200);
+    expect(byName.body.total).toBe(2);
+    expect(byName.body.items.map((o: { id: string }) => o.id)).toEqual([o3.body.id, o1.body.id]);
+    expect(byName.body.counts).toEqual(expectedCounts);
+
+    const byCode = await request(app).get(`/api/admin/lab-orders?q=${b.patient.patientCode}`).set(auth(ad.uid));
+    expect(byCode.body.total).toBe(2);
+    expect(byCode.body.items.map((o: { id: string }) => o.id)).toEqual([o4.body.id, o2.body.id]);
+
+    const literalPct = await request(app).get(`/api/admin/lab-orders?q=${encodeURIComponent("%_")}`).set(auth(ad.uid));
+    expect(literalPct.body.total).toBe(2);
+    expect(literalPct.body.items.map((o: { id: string }) => o.id)).toEqual([o4.body.id, o2.body.id]);
+    expect(literalPct.body.counts).toEqual(expectedCounts);
+
+    expect((await request(app).get("/api/admin/lab-orders?page=0").set(auth(ad.uid))).status).toBe(400);
+    expect((await request(app).get("/api/admin/lab-orders?limit=101").set(auth(ad.uid))).status).toBe(400);
+  });
+
+  it("GET /api/admin/lab-orders/:id returns a single order in item shape", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const s = await makeStaff();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+
+    const pendingRes = await request(app).get(`/api/admin/lab-orders/${o.body.id}`).set(auth(s.uid));
+    expect(pendingRes.status).toBe(200);
+    expect(pendingRes.body).toMatchObject({
+      id: o.body.id,
+      status: "pending",
+      completedAt: null,
+      reportRecordId: null,
+      patient: { id: a.patient.id, fullName: a.patient.fullName, patientCode: a.patient.patientCode },
+    });
+
+    const rep = await report(ad.uid, o.body.id);
+    const doneRes = await request(app).get(`/api/admin/lab-orders/${o.body.id}`).set(auth(ad.uid));
+    expect(doneRes.status).toBe(200);
+    expect(doneRes.body).toMatchObject({
+      id: o.body.id,
+      status: "completed",
+      reportRecordId: rep.body.id,
+    });
+    expect(doneRes.body.completedAt).toBeTruthy();
+
+    expect((await request(app).get(`/api/admin/lab-orders/${randomUUID()}`).set(auth(ad.uid))).status).toBe(404);
+    expect((await request(app).get("/api/admin/lab-orders/not-a-uuid").set(auth(ad.uid))).status).toBe(404);
+    expect((await request(app).get(`/api/admin/lab-orders/${o.body.id}`).set(auth(a.uid))).status).toBe(403);
+    expect((await request(app).get(`/api/admin/lab-orders/${o.body.id}`)).status).toBe(401);
   });
 
   it("400 for an invalid status; staff allowed", async () => {
     const s = await makeStaff();
     expect((await request(app).get("/api/admin/lab-orders?status=bogus").set(auth(s.uid))).status).toBe(400);
     expect((await request(app).get("/api/admin/lab-orders").set(auth(s.uid))).status).toBe(200);
+  });
+});
+
+describe("POST /api/admin/lab-orders/:id/cancel", () => {
+  const cancel = (uid: string, id: string, body: Record<string, unknown> = {}) =>
+    request(app).post(`/api/admin/lab-orders/${id}/cancel`).set(auth(uid)).send(body);
+
+  it("cancels a pending order, records an audit entry, and refuses a second cancel or a report", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+
+    const r = await cancel(ad.uid, o.body.id, { reason: "Patient did not come" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ id: o.body.id, status: "cancelled", reportRecordId: null });
+
+    const [log] = await db.select().from(auditLogs).where(eq(auditLogs.targetId, o.body.id));
+    expect(log).toMatchObject({ action: "lab_order.cancel", targetType: "lab_order", actorUserId: ad.user.id });
+    expect(log.metadata).toEqual({ reason: "Patient did not come" });
+
+    const again = await cancel(ad.uid, o.body.id);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("order_not_pending");
+    expect((await report(ad.uid, o.body.id)).status).toBe(409);
+  });
+
+  it("will not cancel a completed order", async () => {
+    const a = await patientSetup();
+    const ad = await admin();
+    const o = await order(a.uid, { testCodes: ["ecg"] });
+    await report(ad.uid, o.body.id);
+    const r = await cancel(ad.uid, o.body.id);
+    expect(r.status).toBe(409);
+    const [row] = await db.select().from(labOrders).where(eq(labOrders.id, o.body.id));
+    expect(row.status).toBe("completed");
+  });
+
+  it("404 unknown or malformed id; 400 unknown field or long reason; staff allowed; patient 403", async () => {
+    const a = await patientSetup();
+    const s = await makeStaff();
+    expect((await cancel(s.uid, randomUUID())).status).toBe(404);
+    expect((await cancel(s.uid, "not-a-uuid")).status).toBe(404);
+    const o = await order(a.uid, { testCodes: ["cbc"] });
+    expect((await cancel(s.uid, o.body.id, { extra: 1 })).status).toBe(400);
+    expect((await cancel(s.uid, o.body.id, { reason: "x".repeat(201) })).status).toBe(400);
+    expect((await cancel(a.uid, o.body.id)).status).toBe(403);
+    expect((await cancel(s.uid, o.body.id)).status).toBe(200);
   });
 });
 

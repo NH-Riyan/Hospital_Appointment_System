@@ -1,11 +1,10 @@
-/* eslint-disable react/prop-types */
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import DoctorAvatar from "../Appointment/DoctorAvatar";
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from "../UI";
 import { apiErrorMessage, formatDateLabel, formatTaka } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 import { visitTypeLabel } from "../../utils/appointmentDisplay";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { formatTime12 } from "../../utils/time12";
@@ -133,8 +132,8 @@ const DayScheduleSection = ({ date }) => {
                             {formatTaka(apt.fee)}
                           </td>
                           <td className="py-3 px-4">
-                            <StatusBadge tone={STATUS_TONE[apt.status]}>
-                              {STATUS_LABEL[apt.status] || apt.status}
+                            <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
+                              {STATUS_LABEL[displayStatus(apt)] || apt.status}
                             </StatusBadge>
                           </td>
                         </tr>
@@ -165,8 +164,8 @@ const DayScheduleSection = ({ date }) => {
                             )}
                           </div>
                         </div>
-                        <StatusBadge tone={STATUS_TONE[apt.status]}>
-                          {STATUS_LABEL[apt.status] || apt.status}
+                        <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
+                          {STATUS_LABEL[displayStatus(apt)] || apt.status}
                         </StatusBadge>
                       </div>
                       <p className="text-[13px] text-muted tabular-nums">

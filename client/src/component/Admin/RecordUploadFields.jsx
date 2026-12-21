@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useId } from "react";
 import { dhakaToday } from "../../utils/dhakaDate";
 import {
@@ -126,7 +125,7 @@ const RecordUploadFields = ({
 
       <div className="app-field">
         <label htmlFor={fileId} className="app-label">
-          Report file (PDF, JPEG, PNG &middot; max 10 MB)
+          Report file (PDF, JPEG, PNG &middot; max 4 MB)
         </label>
         <input
           id={fileId}

@@ -1,5 +1,3 @@
-import React from "react";
-
 /**
  * MediCare brand mark and wordmark.
  * Renders a geometric medical cross tile paired with Plus Jakarta Sans lettering.

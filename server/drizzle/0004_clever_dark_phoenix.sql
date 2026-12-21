@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "medical_records_one_report_per_lab_order" ON "medical_records" USING btree ("lab_order_id") WHERE "medical_records"."lab_order_id" is not null;

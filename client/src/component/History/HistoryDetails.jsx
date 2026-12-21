@@ -6,7 +6,7 @@ import { RiStethoscopeLine } from "react-icons/ri";
 import { ErrorState, LoadingState, PageHeader, StatusBadge } from "../UI";
 import OpenRecordButton from "../Records/OpenRecordButton";
 import { apiErrorMessage, formatDateLabel, formatTaka } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 import { categoryLabel } from "../../utils/records";
 import { formatTime12 } from "../../utils/time12";
 
@@ -50,6 +50,7 @@ const HistoryDetails = () => {
   }
 
   const { date, status, notes, fee, estimatedTime, serialNo, doctor, records } = appointment;
+  const shownStatus = displayStatus(appointment);
 
   return (
     <div className="bg-canvas min-h-screen">
@@ -59,7 +60,7 @@ const HistoryDetails = () => {
           <PageHeader
             title="History details"
             description="Summary of your appointment."
-            action={<StatusBadge tone={STATUS_TONE[status]}>{STATUS_LABEL[status] || status}</StatusBadge>}
+            action={<StatusBadge tone={STATUS_TONE[shownStatus]}>{STATUS_LABEL[shownStatus] || status}</StatusBadge>}
           />
         </div>
 

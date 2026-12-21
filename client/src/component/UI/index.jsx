@@ -1,5 +1,3 @@
-import React from "react";
-
 export function PageHeader({ title, description, action }) {
   return (
     <header className="app-page-header">

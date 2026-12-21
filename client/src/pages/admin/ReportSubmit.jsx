@@ -45,19 +45,22 @@ const ReportSubmit = () => {
   const [formError, setFormError] = useState("");
 
   const {
-    data: pendingOrders = [],
+    data: order = null,
     isLoading,
     isError,
     error,
     refetch,
   } = useQuery({
-    queryKey: ["adminLabOrders", "pending"],
-    queryFn: async () =>
-      (
-        await axiosSecure.get("/admin/lab-orders", {
-          params: { status: "pending" },
-        })
-      ).data,
+    queryKey: ["adminLabOrder", id],
+    enabled: Boolean(id),
+    queryFn: async () => {
+      try {
+        return (await axiosSecure.get(`/admin/lab-orders/${id}`)).data;
+      } catch (err) {
+        if (err?.response?.status === 404) return null;
+        throw err;
+      }
+    },
   });
 
   const { data: catalog = [], isLoading: catalogLoading } = useQuery({
@@ -66,10 +69,7 @@ const ReportSubmit = () => {
     staleTime: 5 * 60 * 1000,
   });
 
-  const order = useMemo(
-    () => pendingOrders.find((o) => o.id === id) || null,
-    [pendingOrders, id],
-  );
+  const isPendingOrder = order?.status === "pending";
 
   const derivedCategory = useMemo(
     () => deriveLabReportCategory(order?.tests, catalog),
@@ -92,6 +92,7 @@ const ReportSubmit = () => {
       (await axiosSecure.post(`/admin/lab-orders/${id}/report`, formData)).data,
     onSuccess: async () => {
       queryClient.invalidateQueries({ queryKey: ["adminLabOrders"] });
+      queryClient.invalidateQueries({ queryKey: ["adminLabOrder", id] });
       await Swal.fire({
         icon: "success",
         title: "Report submitted",
@@ -109,6 +110,7 @@ const ReportSubmit = () => {
           confirmButtonColor: "#147d78",
         });
         queryClient.invalidateQueries({ queryKey: ["adminLabOrders"] });
+        queryClient.invalidateQueries({ queryKey: ["adminLabOrder", id] });
         navigate("/reports");
         return;
       }
@@ -140,7 +142,7 @@ const ReportSubmit = () => {
     submitMutation.mutate(formData);
   };
 
-  if (isLoading || (order && catalogLoading)) {
+  if (isLoading || (isPendingOrder && catalogLoading)) {
     return (
       <div className="bg-canvas min-h-screen">
         <div className="app-content">
@@ -167,7 +169,7 @@ const ReportSubmit = () => {
     );
   }
 
-  if (!order) {
+  if (!isPendingOrder) {
     return (
       <div className="bg-canvas min-h-screen">
         <div className="app-content">

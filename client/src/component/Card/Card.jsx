@@ -1,4 +1,3 @@
-import React from 'react'
 import CountUp from 'react-countup';
 
 export const Card = ({ title, value , icon: Icon }) => {

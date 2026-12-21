@@ -40,6 +40,6 @@ export function firebaseVerifier(cfg: FirebaseConfig): TokenVerifier {
   return async (token) => {
     const decoded = await (await getAuthLazy()).verifyIdToken(token);
     if (!decoded.email) throw new Error("Token has no email");
-    return { uid: decoded.uid, email: decoded.email, emailVerified: decoded.email_verified === true };
+    return { uid: decoded.uid, email: decoded.email.trim().toLowerCase(), emailVerified: decoded.email_verified === true };
   };
 }

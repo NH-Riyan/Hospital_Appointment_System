@@ -1,9 +1,8 @@
-/* eslint-disable react/prop-types */
 import { Link } from "react-router";
 import { HiOutlineDocumentText } from "react-icons/hi2";
 import { StatusBadge } from "../UI";
 import DoctorAvatar from "./DoctorAvatar";
-import { STATUS_LABEL, STATUS_TONE, canCancelAppointment } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus, canCancelAppointment } from "../../utils/appointments";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { formatTime12 } from "../../utils/time12";
 import { relativeDay } from "../../utils/relativeDay";
@@ -79,8 +78,8 @@ const NextUpCard = ({
             {isNextUp && !isCancelled && (
               <span className="hidden sm:inline text-[12px] font-semibold text-brand-strong">Next up</span>
             )}
-            <StatusBadge tone={STATUS_TONE[appointment.status]}>
-              {STATUS_LABEL[appointment.status] || appointment.status}
+            <StatusBadge tone={STATUS_TONE[displayStatus(appointment)]}>
+              {STATUS_LABEL[displayStatus(appointment)] || appointment.status}
             </StatusBadge>
           </div>
         </div>

@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
@@ -112,7 +111,7 @@ const DoctorDocumentsSection = ({ documents = [], id = "section-certificates" })
             Certificates
           </h2>
           <p className="text-sm text-muted mt-0.5">
-            Upload your medical degree, BMDC certificate, or supporting credentials (PDF, JPEG, PNG; max 10 MB; up to {MAX_DOCUMENTS} files).
+            Upload your medical degree, BMDC certificate, or supporting credentials (PDF, JPEG, PNG; max 4 MB; up to {MAX_DOCUMENTS} files).
           </p>
         </div>
         <StatusBadge tone="neutral">
@@ -146,7 +145,7 @@ const DoctorDocumentsSection = ({ documents = [], id = "section-certificates" })
 
         <div className="app-field">
           <label htmlFor="doc-upload-file" className="app-label">
-            File (PDF, JPEG, PNG &middot; max 10 MB)
+            File (PDF, JPEG, PNG &middot; max 4 MB)
           </label>
           <input
             id="doc-upload-file"

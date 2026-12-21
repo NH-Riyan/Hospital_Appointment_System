@@ -48,7 +48,7 @@ describe("GET /api/appointments/mine", () => {
     await setStatus(a3, "no_show");
     await setStatus(a4, "cancelled");
     await setStatus(a5, "in_progress");
-    // an old booked row in the past does not count as upcoming
+    // an old booked row in the past is not upcoming; it is listed under the past tab
     await db.update(appointments).set({ date: "2026-12-10" }).where(eq(appointments.id, a1));
 
     const ids = async (qs: string) => {
@@ -58,7 +58,7 @@ describe("GET /api/appointments/mine", () => {
     };
     expect(await ids("")).toEqual([a5]);
     expect(await ids("?tab=upcoming")).toEqual([a5]);
-    expect(await ids("?tab=completed")).toEqual([a3, a2]);
+    expect(await ids("?tab=completed")).toEqual([a3, a2, a1]);
     expect(await ids("?tab=cancelled")).toEqual([a4]);
   });
 

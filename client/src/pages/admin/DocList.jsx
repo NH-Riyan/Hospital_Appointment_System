@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import { HiOutlineXMark } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import Pagination from "../../component/Admin/Pagination";
 import { formatOrderDateSummary } from "../../component/Admin/adminTime";
 import {
   EmptyState,
@@ -20,6 +21,7 @@ import {
   formatTaka,
 } from "../../utils/dhakaDate";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
+import { POPUP_BLOCKED_MESSAGE } from "../../utils/records";
 import { formatRange12 } from "../../utils/time12";
 
 const STATUS_TABS = [
@@ -29,6 +31,8 @@ const STATUS_TABS = [
   ["suspended", "Suspended"],
   ["draft", "Draft"],
 ];
+
+const PAGE_LIMIT = 20;
 
 const VALID_TABS = new Set([...STATUS_TABS.map(([v]) => v), "changes"]);
 
@@ -157,6 +161,7 @@ const DocList = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const statusFilter = VALID_TABS.has(tabParam) ? tabParam : "pending";
+  const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
 
   const [selectedId, setSelectedId] = useState(null);
   const [openingDocId, setOpeningDocId] = useState(null);
@@ -178,43 +183,57 @@ const DocList = () => {
     });
   };
 
-  const { data: allDoctors = [] } = useQuery({
-    queryKey: ["adminDoctors", "all"],
-    queryFn: async () => (await axiosSecure.get("/admin/doctors")).data,
-  });
-
-  const statusCounts = useMemo(() => {
-    const counts = {
-      pending: 0,
-      approved: 0,
-      rejected: 0,
-      suspended: 0,
-      draft: 0,
-    };
-    for (const d of allDoctors) {
-      if (d?.status && counts[d.status] !== undefined) {
-        counts[d.status] += 1;
-      }
-    }
-    return counts;
-  }, [allDoctors]);
+  const setPage = (nextPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextPage <= 1) next.delete("page");
+    else next.set("page", String(nextPage));
+    setSearchParams(next, { replace: true });
+  };
 
   const {
-    data: doctors = [],
+    data: doctorsData,
     isLoading,
     isError,
     error,
     refetch,
   } = useQuery({
-    queryKey: ["adminDoctors", statusFilter],
+    queryKey: ["adminDoctors", statusFilter, page],
     enabled: statusFilter !== "changes",
     queryFn: async () =>
       (
         await axiosSecure.get("/admin/doctors", {
-          params: { status: statusFilter },
+          params: { status: statusFilter, page, limit: PAGE_LIMIT },
         })
       ).data,
   });
+
+  const { data: countsFallback } = useQuery({
+    queryKey: ["adminDoctorCounts"],
+    enabled: statusFilter === "changes",
+    queryFn: async () =>
+      (
+        await axiosSecure.get("/admin/doctors", {
+          params: { limit: 1 },
+        })
+      ).data.counts,
+  });
+
+  const doctors = doctorsData?.items || [];
+  const counts = doctorsData?.counts ?? countsFallback ?? {};
+  const statusCounts = {
+    pending: counts.pending ?? 0,
+    approved: counts.approved ?? 0,
+    rejected: counts.rejected ?? 0,
+    suspended: counts.suspended ?? 0,
+    draft: Math.max(
+      0,
+      (counts.all ?? 0) -
+        (counts.pending ?? 0) -
+        (counts.approved ?? 0) -
+        (counts.rejected ?? 0) -
+        (counts.suspended ?? 0),
+    ),
+  };
 
   const {
     data: changeRequests = [],
@@ -253,6 +272,7 @@ const DocList = () => {
     onMutate: ({ id, action }) => setActingKey(`${id}:${action}`),
     onSuccess: async (updated, { action }) => {
       queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+      queryClient.invalidateQueries({ queryKey: ["adminDoctorCounts"] });
       queryClient.invalidateQueries({ queryKey: ["adminDoctor", updated.id] });
       queryClient.invalidateQueries({ queryKey: ["adminStats"] });
       const pastTense = {
@@ -271,6 +291,7 @@ const DocList = () => {
     onError: (err, { id }) => {
       if (err?.response?.status === 409) {
         queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+        queryClient.invalidateQueries({ queryKey: ["adminDoctorCounts"] });
         queryClient.invalidateQueries({ queryKey: ["adminDoctor", id] });
       }
       Swal.fire({
@@ -300,6 +321,7 @@ const DocList = () => {
     onSuccess: async (updated, { action }) => {
       queryClient.invalidateQueries({ queryKey: ["adminDoctorChangeRequests"] });
       queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+      queryClient.invalidateQueries({ queryKey: ["adminDoctorCounts"] });
       queryClient.invalidateQueries({ queryKey: ["adminDoctor", updated.id] });
       queryClient.invalidateQueries({ queryKey: ["adminStats"] });
       await Swal.fire({
@@ -316,6 +338,7 @@ const DocList = () => {
       if (err?.response?.status === 409) {
         queryClient.invalidateQueries({ queryKey: ["adminDoctorChangeRequests"] });
         queryClient.invalidateQueries({ queryKey: ["adminDoctors"] });
+        queryClient.invalidateQueries({ queryKey: ["adminDoctorCounts"] });
         queryClient.invalidateQueries({ queryKey: ["adminDoctor", id] });
       }
       Swal.fire({
@@ -460,7 +483,17 @@ const DocList = () => {
     if (openingDocId) return;
     setOpeningDocId(docId);
     const win = window.open("about:blank", "_blank");
-    if (win) win.opener = null;
+    if (!win) {
+      setOpeningDocId(null);
+      Swal.fire({
+        icon: "error",
+        title: "Could not open document",
+        text: POPUP_BLOCKED_MESSAGE,
+        confirmButtonColor: "#147d78",
+      });
+      return;
+    }
+    win.opener = null;
     try {
       const { data } = await axiosSecure.get(
         `/admin/doctors/${doctorId}/documents/${docId}/url`,
@@ -468,10 +501,9 @@ const DocList = () => {
       if (typeof data?.url !== "string" || !/^https:\/\//.test(data.url)) {
         throw new Error("Invalid document URL.");
       }
-      if (win) win.location.href = data.url;
-      else window.open(data.url, "_blank", "noopener");
+      win.location.href = data.url;
     } catch (err) {
-      if (win) win.close();
+      win.close();
       Swal.fire({
         icon: "error",
         title: "Could not open document",
@@ -708,58 +740,67 @@ const DocList = () => {
             description="Select another status tab to review other doctor accounts."
           />
         ) : (
-          <ul className="app-surface divide-y divide-line" role="list">
-            {doctors.map((doc) => {
-              const submitted = formatSubmittedLabel(doc.submittedAt);
-              const specialtyText = [doc.specialty, doc.departmentName]
-                .filter(Boolean)
-                .join(" · ");
+          <>
+            <ul className="app-surface divide-y divide-line" role="list">
+              {doctors.map((doc) => {
+                const submitted = formatSubmittedLabel(doc.submittedAt);
+                const specialtyText = [doc.specialty, doc.departmentName]
+                  .filter(Boolean)
+                  .join(" · ");
 
-              return (
-                <li
-                  key={doc.id}
-                  className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                >
-                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    <DoctorAvatarTile name={doc.name} photoUrl={doc.photoUrl} />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-[16px] font-semibold text-ink truncate">
-                          {doctorDisplayName(doc.name)}
-                        </h2>
-                        <StatusBadge tone={STATUS_TONE[doc.status]}>
-                          {STATUS_LABEL[doc.status] || doc.status}
-                        </StatusBadge>
-                      </div>
-                      <p className="text-[14px] text-ink">
-                        {specialtyText || "Specialty not set"}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted tabular-nums">
-                        <span className="font-mono">
-                          BMDC: {doc.bmdcRegNo || "Not provided"}
-                        </span>
-                        <span>Submitted: {submitted}</span>
-                        {doc.email && (
-                          <span className="break-all">{doc.email}</span>
-                        )}
+                return (
+                  <li
+                    key={doc.id}
+                    className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                      <DoctorAvatarTile name={doc.name} photoUrl={doc.photoUrl} />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-[16px] font-semibold text-ink truncate">
+                            {doctorDisplayName(doc.name)}
+                          </h2>
+                          <StatusBadge tone={STATUS_TONE[doc.status]}>
+                            {STATUS_LABEL[doc.status] || doc.status}
+                          </StatusBadge>
+                        </div>
+                        <p className="text-[14px] text-ink">
+                          {specialtyText || "Specialty not set"}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted tabular-nums">
+                          <span className="font-mono">
+                            BMDC: {doc.bmdcRegNo || "Not provided"}
+                          </span>
+                          <span>Submitted: {submitted}</span>
+                          {doc.email && (
+                            <span className="break-all">{doc.email}</span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(doc.id)}
-                      className="app-action app-action-secondary app-action-sm"
-                    >
-                      Review
-                    </button>
-                    {renderActions(doc, true)}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(doc.id)}
+                        className="app-action app-action-secondary app-action-sm"
+                      >
+                        Review
+                      </button>
+                      {renderActions(doc, true)}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <Pagination
+              page={doctorsData?.page ?? page}
+              limit={doctorsData?.limit ?? PAGE_LIMIT}
+              total={doctorsData?.total ?? 0}
+              onPageChange={setPage}
+            />
+          </>
         )}
       </div>
 

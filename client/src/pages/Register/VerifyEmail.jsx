@@ -1,14 +1,25 @@
-import React, { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
 import useMe from "../../component/Hooks/useMe";
 import { Spinner } from "../../component/PrivateRoutes/AccountGuard";
 import Logo from "../../component/Brand/Logo";
+import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+
+const readPendingRegistration = () => {
+  try {
+    const raw = sessionStorage.getItem("pendingRegistration");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
 
 const VerifyEmail = () => {
   const { user, loading, sendVerificationEmail, reloadUser, logOut } =
     useContext(AuthContext);
   const { refetch } = useMe();
+  const axiosSecure = useAxiosSecure();
   const navigate = useNavigate();
 
   const [checking, setChecking] = useState(false);
@@ -43,10 +54,32 @@ const VerifyEmail = () => {
         return;
       }
       if (result.data?.notRegistered) {
-        navigate("/dashboard/profile", { replace: true });
-      } else {
-        navigate("/", { replace: true });
+        // Create the server account from the details saved at sign-up, so the
+        // user never sees the Finish registration form after verifying.
+        const pending = readPendingRegistration();
+        if (pending) {
+          try {
+            await axiosSecure.post("/auth/register", {
+              role: pending.role === "doctor" ? "doctor" : "patient",
+              name: pending.name || user.displayName || undefined,
+              phone: pending.phone || undefined,
+              photoUrl: pending.photoUrl || user.photoURL || undefined,
+            });
+          } catch (err) {
+            if (err?.response?.data?.error?.code !== "already_registered") {
+              setError(
+                err?.response?.data?.error?.message ||
+                  "Could not create your account. Please try again."
+              );
+              return;
+            }
+          }
+          sessionStorage.removeItem("pendingRegistration");
+          await refetch();
+        }
+        // Without saved details the account guard shows Finish registration as a fallback.
       }
+      navigate("/", { replace: true });
     } catch (err) {
       console.error("Verification check error:", err);
       setError("Could not check your verification status. Please try again.");

@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -200,28 +199,22 @@ const AdminHome = () => {
   });
 
   const {
-    data: rawPendingOrders = [],
+    data: pendingOrdersData,
     isLoading: ordersLoading,
     isError: ordersError,
     dataUpdatedAt: ordersUpdatedAt,
     refetch: refetchOrders,
   } = useQuery({
-    queryKey: ["adminLabOrders", "pending"],
+    queryKey: ["adminLabOrders", "pending", "count"],
     queryFn: async () =>
       (
         await axiosSecure.get("/admin/lab-orders", {
-          params: { status: "pending" },
+          params: { status: "pending", limit: 1 },
         })
       ).data,
   });
 
-  const pendingOrdersCount = useMemo(() => {
-    const ids = new Set();
-    for (const order of rawPendingOrders) {
-      if (order?.id) ids.add(order.id);
-    }
-    return ids.size;
-  }, [rawPendingOrders]);
+  const pendingOrdersCount = pendingOrdersData?.counts?.pending ?? 0;
 
   const doctorsTotal = stats?.doctors?.total ?? 0;
   const approvedDoctors = stats?.doctors?.approved ?? 0;

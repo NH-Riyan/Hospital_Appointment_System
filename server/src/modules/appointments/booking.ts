@@ -92,7 +92,11 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
       }
 
       const serialNo = maxSerial + 1;
-      const fee = (input.type === "consultation" ? doctor.consultationFee : doctor.reportReviewFee) ?? 0;
+      const fee = input.type === "consultation" ? doctor.consultationFee : doctor.reportReviewFee;
+      // A doctor without a fee for this visit type must not be booked for free.
+      if (fee === null || fee === undefined) {
+        throw new HttpError(409, "fee_not_set", "This doctor has not set a fee for this visit type yet");
+      }
       const [appt] = await tx
         .insert(appointments)
         .values({

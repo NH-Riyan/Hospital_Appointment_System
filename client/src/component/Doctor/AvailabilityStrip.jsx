@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { HiOutlineCalendar, HiOutlineClock, HiOutlineUsers } from "react-icons/hi2";
 import { WEEKDAYS, formatDateLabel } from "../../utils/dhakaDate";
 import { formatRange12, formatTime12 } from "../../utils/time12";

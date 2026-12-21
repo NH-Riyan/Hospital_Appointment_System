@@ -39,6 +39,7 @@ const ACTION_LABELS = {
   "department.rename": "Department renamed",
   "department.delete": "Department deleted",
   "lab_order.report": "Lab report submitted",
+  "lab_order.cancel": "Lab order cancelled",
   "record.upload": "Record uploaded",
   "appointment.cancel": "Appointment cancelled",
 };

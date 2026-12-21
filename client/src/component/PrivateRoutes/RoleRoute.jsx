@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { Link } from "react-router";
 import useMe from "../Hooks/useMe";
 import { RetryView, Spinner } from "./AccountGuard";

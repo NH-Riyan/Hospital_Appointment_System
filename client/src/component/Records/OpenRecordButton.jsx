@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useState } from "react";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
@@ -16,7 +15,13 @@ const OpenRecordButton = ({ recordId, className = "app-action app-action-seconda
     try {
       await openRecordFile(axiosSecure, recordId);
     } catch (err) {
-      Swal.fire({ icon: "error", title: "Could not open file", text: apiErrorMessage(err, "The file could not be opened."), confirmButtonColor: "#147d78" });
+      const text =
+        err?.response?.data?.error?.message
+          ? apiErrorMessage(err)
+          : !err?.isAxiosError && err?.message
+            ? err.message
+            : apiErrorMessage(err, "The file could not be opened.");
+      Swal.fire({ icon: "error", title: "Could not open file", text, confirmButtonColor: "#147d78" });
     } finally {
       setBusy(false);
     }

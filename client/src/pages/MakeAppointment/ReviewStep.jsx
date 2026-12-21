@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { MdVerified } from "react-icons/md";
 import { formatDateLabel } from "../../utils/dhakaDate";
 import { doctorDisplayName } from "../../utils/doctorName";

@@ -18,6 +18,8 @@ const schema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   // Off by default so demo emails work while testing; set to "true" to enforce inbox verification.
   REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  // On by default; set to "false" to disable API rate limiting.
+  RATE_LIMIT: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
 });
 
 export type Config = z.infer<typeof schema>;

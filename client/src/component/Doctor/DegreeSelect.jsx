@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { HiOutlineChevronDown, HiOutlineXMark } from "react-icons/hi2";
 

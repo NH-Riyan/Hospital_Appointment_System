@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +13,7 @@ import {
   PageHeader,
   StatusBadge,
 } from "../UI";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 import { visitTypeLabel } from "../../utils/appointmentDisplay";
 import {
   apiErrorMessage,
@@ -362,8 +361,8 @@ const DoctorHistory = () => {
                               {formatTaka(apt.fee)}
                             </td>
                             <td>
-                              <StatusBadge tone={STATUS_TONE[apt.status]}>
-                                {STATUS_LABEL[apt.status] || apt.status}
+                              <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
+                                {STATUS_LABEL[displayStatus(apt)] || apt.status}
                               </StatusBadge>
                             </td>
                           </tr>
@@ -396,8 +395,8 @@ const DoctorHistory = () => {
                                 </p>
                               )}
                             </div>
-                            <StatusBadge tone={STATUS_TONE[apt.status]}>
-                              {STATUS_LABEL[apt.status] || apt.status}
+                            <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
+                              {STATUS_LABEL[displayStatus(apt)] || apt.status}
                             </StatusBadge>
                           </div>
 

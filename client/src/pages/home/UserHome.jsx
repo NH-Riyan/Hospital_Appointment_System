@@ -1,4 +1,3 @@
-import React from "react";
 import { FaArrowRight } from "react-icons/fa6";
 import { HiOutlineCalendarDays, HiOutlineClock, HiOutlineDocumentText } from "react-icons/hi2";
 import Banner from "../../component/Banner/Banner";

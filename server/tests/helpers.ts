@@ -58,6 +58,7 @@ export function testDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     verifyToken: fakeVerifier,
     storage: fakeStorage(),
     now: () => FIXED_NOW,
+    rateLimit: false,
     ...overrides,
   };
 }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { appointments, doctorSchedules, users } from "../src/db/schema";
+import { appointments, doctorSchedules, patients, users } from "../src/db/schema";
 import { weekdayOf } from "../src/lib/time";
 import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps } from "./helpers";
 
@@ -106,6 +106,22 @@ describe("GET /api/admin/users", () => {
     expect(res.body).toEqual([
       { id: p.user.id, email: p.user.email, name: p.user.name, role: "patient", patientCode: p.patient.patientCode, isActive: true },
     ]);
+  });
+
+  it("finds the account holder by a family member's patient code or name", async () => {
+    const a = await admin();
+    const p = await makePatient(db);
+    const [child] = await db
+      .insert(patients)
+      .values({ accountUserId: p.user.id, relation: "child", fullName: "Nabila Quorra" })
+      .returning();
+    const byCode = await request(app).get(`/api/admin/users?q=${child.patientCode}`).set(auth(a.uid));
+    expect(byCode.status).toBe(200);
+    expect(byCode.body.map((u: { id: string; patientCode?: string }) => [u.id, u.patientCode])).toEqual([
+      [p.user.id, p.patient.patientCode],
+    ]);
+    const byName = await request(app).get("/api/admin/users?q=quorra").set(auth(a.uid));
+    expect(byName.body.map((u: { id: string }) => u.id)).toEqual([p.user.id]);
   });
 
   it("finds by email and name case-insensitively, includes doctorStatus, omits inapplicable keys", async () => {

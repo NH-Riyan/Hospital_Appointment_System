@@ -1,4 +1,4 @@
-import React, { useContext, useState } from "react";
+import { useContext, useState } from "react";
 import { REQUIRE_EMAIL_VERIFICATION } from "../../utils/authFlags";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router";

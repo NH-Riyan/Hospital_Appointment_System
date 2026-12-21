@@ -55,6 +55,22 @@ npm run make-admin --prefix server -- you@example.com
 | `npm run build` | Builds the server and the client |
 | `npm start` | Starts the built server |
 
+## Deploying to Vercel
+
+Client and server deploy as two Vercel projects from this one repository.
+
+1. **Database.** Run migrations against Neon from your machine first: `npm run db:migrate --prefix server`. In Vercel, use Neon's **pooled** connection string (host contains `-pooler`).
+2. **Server project.** Import the repo, set **Root Directory** to `server`, framework preset **Other**. `server/vercel.json` type-checks on build and sends every request to `server/api/index.ts`. Environment variables:
+   - `DATABASE_URL`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+   - `CLIENT_ORIGIN` = the client's Vercel URL (comma-separate several, e.g. a custom domain too)
+   - `TRUST_PROXY=1`, `RATE_LIMIT=true`, `REQUIRE_EMAIL_VERIFICATION` as wanted
+   - In Project Settings → Functions, pick the region closest to your Neon database.
+3. **Client project.** Import the same repo again, **Root Directory** `client`, preset **Vite**. `client/vercel.json` sends every path to `index.html` so page refreshes work. Environment variables: every `VITE_*` key from `client/.env.example`, with `VITE_API_URL` = the server's Vercel URL (no `/api`).
+4. **Firebase.** Console → Authentication → Settings → Authorized domains: add the client's Vercel domain.
+5. **Check.** Open `https://<server>/api/health` (expects `{"ok":true}`), then sign in on the client.
+
+Limits on Vercel: uploads are capped at 4 MB (Vercel accepts at most 4.5 MB per request), and rate limits are counted per running instance, so they are looser than on a single server.
+
 ## API overview
 
 All routes are under `/api`. Every route needs a Firebase ID token in `Authorization: Bearer <token>`, except health, departments, doctor browsing, the lab test catalog and reading site reviews. Errors look like `{ "error": { "code", "message", "details"? } }`.

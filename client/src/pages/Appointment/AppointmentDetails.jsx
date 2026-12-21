@@ -20,7 +20,7 @@ import StatusTimeline from "../../component/Appointment/StatusTimeline";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import DoctorAppointmentActions from "../../component/Doctor/DoctorAppointmentActions";
 import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE, canCancelAppointment } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus, canCancelAppointment } from "../../utils/appointments";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
 import { categoryLabel, formatSize } from "../../utils/records";
 import { formatRange12, formatTime12 } from "../../utils/time12";
@@ -132,6 +132,7 @@ const AppointmentDetails = () => {
   const estTime12 = estimatedTime ? formatTime12(estimatedTime) : "";
   const sessionRange12 = session ? formatRange12(session.startTime, session.endTime) : "";
   const guidance = STATUS_GUIDANCE[status] || "";
+  const shownStatus = displayStatus(appointment);
 
   if (isDoctor) {
     const patientName = patient?.fullName || "Patient";
@@ -196,8 +197,8 @@ const AppointmentDetails = () => {
                     {relLabel}
                   </span>
                 )}
-                <StatusBadge tone={STATUS_TONE[status]}>
-                  {STATUS_LABEL[status] || status}
+                <StatusBadge tone={STATUS_TONE[shownStatus]}>
+                  {STATUS_LABEL[shownStatus] || status}
                 </StatusBadge>
               </div>
             </div>
@@ -359,8 +360,8 @@ const AppointmentDetails = () => {
                   {relLabel}
                 </span>
               )}
-              <StatusBadge tone={STATUS_TONE[status]}>
-                {STATUS_LABEL[status] || status}
+              <StatusBadge tone={STATUS_TONE[shownStatus]}>
+                {STATUS_LABEL[shownStatus] || status}
               </StatusBadge>
             </div>
           </div>

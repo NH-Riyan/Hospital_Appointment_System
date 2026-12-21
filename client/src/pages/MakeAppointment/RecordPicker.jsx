@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HiOutlineDocumentText, HiOutlineUpload } from "react-icons/hi";
@@ -160,7 +159,7 @@ const RecordPicker = ({ selectedIds, onChange }) => {
           </div>
           <div className="app-field">
             <label htmlFor="record-file" className="app-label">
-              File <span className="font-normal text-muted ml-1">PDF, JPEG or PNG, up to 10 MB</span>
+              File <span className="font-normal text-muted ml-1">PDF, JPEG or PNG, up to 4 MB</span>
             </label>
             <input
               id="record-file"

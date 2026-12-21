@@ -61,18 +61,73 @@ describe("admin doctor verification", () => {
 
     const all = await request(app).get("/api/admin/doctors").set(h);
     expect(all.status).toBe(200);
-    expect(all.body.map((d: { id: string }) => d.id)).toEqual([b.doctor.id, a.doctor.id, c.doctor.id]);
-    expect(all.body[0]).toEqual({
+    expect(all.body.total).toBe(3);
+    expect(all.body.page).toBe(1);
+    expect(all.body.limit).toBe(20);
+    expect(all.body.counts).toEqual({ all: 3, pending: 2, approved: 0, rejected: 0, suspended: 0 });
+    expect(all.body.items.map((d: { id: string }) => d.id)).toEqual([b.doctor.id, a.doctor.id, c.doctor.id]);
+    expect(all.body.items[0]).toEqual({
       id: b.doctor.id, name: b.user.name, email: b.user.email, specialty: "Heart", departmentName: "Cardiology",
       bmdcRegNo: "A-1", status: "pending", submittedAt: "2026-12-10T00:00:00.000Z",
     });
-    expect(all.body[2].submittedAt).toBeNull();
+    expect(all.body.items[2].submittedAt).toBeNull();
 
     const pending = await request(app).get("/api/admin/doctors?status=pending").set(h);
-    expect(pending.body).toHaveLength(2);
+    expect(pending.body.items).toHaveLength(2);
+    expect(pending.body.total).toBe(2);
+    expect(pending.body.counts).toEqual({ all: 3, pending: 2, approved: 0, rejected: 0, suspended: 0 });
     const draft = await request(app).get("/api/admin/doctors?status=draft").set(h);
-    expect(draft.body.map((d: { id: string }) => d.id)).toEqual([c.doctor.id]);
+    expect(draft.body.items.map((d: { id: string }) => d.id)).toEqual([c.doctor.id]);
+    expect(draft.body.total).toBe(1);
+    expect(draft.body.counts).toEqual({ all: 3, pending: 2, approved: 0, rejected: 0, suspended: 0 });
     expect((await request(app).get("/api/admin/doctors?status=bogus").set(h)).status).toBe(400);
+  });
+
+  it("paginates with totals and keeps counts unaffected by status, page and q", async () => {
+    const h = await admin();
+    const p1 = await makeDoctor(db, { status: "pending" });
+    const p2 = await makeDoctor(db, { status: "pending" });
+    const ap = await makeDoctor(db, { status: "approved" });
+    const rej = await makeDoctor(db, { status: "rejected" });
+    const sus = await makeDoctor(db, { status: "suspended" });
+    await db.update(users).set({ name: "Dr Alpha" }).where(eq(users.id, p1.user.id));
+    await db.update(users).set({ name: "Dr Beta" }).where(eq(users.id, p2.user.id));
+    await db.update(users).set({ name: "Dr Gamma", email: "gamma@clinic.test" }).where(eq(users.id, ap.user.id));
+    await db.update(doctors).set({ bmdcRegNo: "BMDC-900" }).where(eq(doctors.id, ap.doctor.id));
+    await db.update(doctors).set({ bmdcRegNo: "100%_real" }).where(eq(doctors.id, sus.doctor.id));
+    expect(rej.doctor.id).toBeTruthy();
+
+    const expectedCounts = { all: 5, pending: 2, approved: 1, rejected: 1, suspended: 1 };
+
+    const page1 = await request(app).get("/api/admin/doctors?page=1&limit=2").set(h);
+    expect(page1.status).toBe(200);
+    expect(page1.body).toMatchObject({ total: 5, page: 1, limit: 2, counts: expectedCounts });
+    expect(page1.body.items).toHaveLength(2);
+
+    const page3 = await request(app).get("/api/admin/doctors?page=3&limit=2").set(h);
+    expect(page3.status).toBe(200);
+    expect(page3.body).toMatchObject({ total: 5, page: 3, limit: 2, counts: expectedCounts });
+    expect(page3.body.items).toHaveLength(1);
+
+    const byName = await request(app).get("/api/admin/doctors?q=beta").set(h);
+    expect(byName.status).toBe(200);
+    expect(byName.body.total).toBe(1);
+    expect(byName.body.items.map((d: { id: string }) => d.id)).toEqual([p2.doctor.id]);
+    expect(byName.body.counts).toEqual(expectedCounts);
+
+    const byEmail = await request(app).get("/api/admin/doctors?q=GAMMA@clinic").set(h);
+    expect(byEmail.body.items.map((d: { id: string }) => d.id)).toEqual([ap.doctor.id]);
+
+    const byBmdc = await request(app).get("/api/admin/doctors?q=bmdc-900").set(h);
+    expect(byBmdc.body.items.map((d: { id: string }) => d.id)).toEqual([ap.doctor.id]);
+
+    const literalPct = await request(app).get(`/api/admin/doctors?q=${encodeURIComponent("%_")}`).set(h);
+    expect(literalPct.status).toBe(200);
+    expect(literalPct.body.items.map((d: { id: string }) => d.id)).toEqual([sus.doctor.id]);
+    expect(literalPct.body.counts).toEqual(expectedCounts);
+
+    expect((await request(app).get("/api/admin/doctors?page=0").set(h)).status).toBe(400);
+    expect((await request(app).get("/api/admin/doctors?limit=101").set(h)).status).toBe(400);
   });
 
   it("detail returns the profile plus user info; unknown or malformed id is 404", async () => {

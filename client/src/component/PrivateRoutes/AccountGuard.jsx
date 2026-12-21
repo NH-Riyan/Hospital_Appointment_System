@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useContext } from "react";
 import { Navigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";

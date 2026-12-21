@@ -81,7 +81,15 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
     const { q } = parse(searchQuery, req.query);
     const pat = `%${escapeLike(q)}%`;
     const rows = await userQuery()
-      .where(or(ilike(users.email, pat), ilike(users.name, pat), ilike(patients.patientCode, pat)))
+      .where(
+        or(
+          ilike(users.email, pat),
+          ilike(users.name, pat),
+          // Any profile on the account counts: a family member's code or name finds the account holder.
+          sql`exists (select 1 from ${patients} p2 where p2.account_user_id = ${users.id}
+                and (p2.patient_code ilike ${pat} or p2.full_name ilike ${pat}))`,
+        ),
+      )
       .orderBy(asc(users.name), asc(users.id))
       .limit(20);
     res.json(rows.map(userDto));

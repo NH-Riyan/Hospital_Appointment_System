@@ -81,8 +81,18 @@ export function appointmentsRouter(deps: AppDeps): Router {
       );
       return void res.json(await loadAppointments(db, where, [asc(appointments.date), asc(appointments.serialNo)]));
     }
-    const statuses = tab === "completed" ? (["completed", "no_show"] as const) : (["cancelled"] as const);
-    const where = and(mine, inArray(appointments.status, [...statuses]));
+    // "Past" also holds visits whose day has gone by without the doctor closing
+    // them; otherwise they would sit in no tab at all.
+    const where =
+      tab === "completed"
+        ? and(
+            mine,
+            or(
+              inArray(appointments.status, ["completed", "no_show"]),
+              and(inArray(appointments.status, ["booked", "checked_in", "in_progress"]), lt(appointments.date, today)),
+            ),
+          )
+        : and(mine, eq(appointments.status, "cancelled"));
     res.json(await loadAppointments(db, where, [desc(appointments.date), desc(appointments.serialNo)]));
   });
 

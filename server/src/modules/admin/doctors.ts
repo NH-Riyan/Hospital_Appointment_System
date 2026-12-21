@@ -1,18 +1,25 @@
 import { Router, type RequestHandler } from "express";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { departments, doctorDocuments, doctors, users } from "../../db/schema";
 import { auditDoctorName, recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
+import { escapeLike } from "../../lib/like";
 import { parse } from "../../lib/validate";
 import { loadDoctorProfile } from "../doctor-self/profile";
 
 const STATUSES = ["draft", "pending", "approved", "rejected", "suspended"] as const;
 const DOC_URL_TTL_SECONDS = 300;
+const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
-const listQuery = z.object({ status: z.enum(STATUSES).optional() });
+const listQuery = z.object({
+  status: z.preprocess(blankToUndefined, z.enum(STATUSES).optional()),
+  q: z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
 const rejectSchema = z.object({ reason: z.string().trim().min(5).max(500) }).strict();
 const suspendSchema = z.object({ reason: z.string().trim().min(1).max(500).optional() }).strict();
 const rejectChangesSchema = z.object({ note: z.string().trim().min(1).max(500) }).strict();
@@ -57,7 +64,31 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
   }
 
   router.get("/admin/doctors", ...guard, async (req, res) => {
-    const { status } = parse(listQuery, req.query);
+    const { status, q, page, limit } = parse(listQuery, req.query);
+    const conditions: SQL[] = [];
+    if (status) conditions.push(eq(doctors.status, status));
+    if (q) {
+      const pat = `%${escapeLike(q)}%`;
+      conditions.push(or(ilike(users.name, pat), ilike(users.email, pat), ilike(doctors.bmdcRegNo, pat))!);
+    }
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(doctors)
+      .innerJoin(users, eq(users.id, doctors.userId))
+      .where(where);
+
+    const [counts] = await db
+      .select({
+        all: sql<number>`count(*)::int`,
+        pending: sql<number>`(count(*) filter (where ${doctors.status} = 'pending'))::int`,
+        approved: sql<number>`(count(*) filter (where ${doctors.status} = 'approved'))::int`,
+        rejected: sql<number>`(count(*) filter (where ${doctors.status} = 'rejected'))::int`,
+        suspended: sql<number>`(count(*) filter (where ${doctors.status} = 'suspended'))::int`,
+      })
+      .from(doctors);
+
     const rows = await db
       .select({
         id: doctors.id,
@@ -72,9 +103,18 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
       .from(doctors)
       .innerJoin(users, eq(users.id, doctors.userId))
       .leftJoin(departments, eq(departments.id, doctors.departmentId))
-      .where(status ? eq(doctors.status, status) : undefined)
-      .orderBy(sql`${doctors.submittedAt} asc nulls last`, asc(users.name));
-    res.json(rows.map((r) => ({ ...r, submittedAt: r.submittedAt?.toISOString() ?? null })));
+      .where(where)
+      .orderBy(sql`${doctors.submittedAt} asc nulls last`, asc(users.name), asc(doctors.id))
+      .limit(limit)
+      .offset((page - 1) * limit);
+
+    res.json({
+      items: rows.map((r) => ({ ...r, submittedAt: r.submittedAt?.toISOString() ?? null })),
+      total,
+      page,
+      limit,
+      counts,
+    });
   });
 
   router.get("/admin/doctors/change-requests", ...guard, async (_req, res) => {

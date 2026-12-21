@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useId } from "react";
 import { HiOutlineMagnifyingGlass, HiOutlineXMark } from "react-icons/hi2";
 

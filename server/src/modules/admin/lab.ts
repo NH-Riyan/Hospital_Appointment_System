@@ -1,11 +1,12 @@
 import { Router, type RequestHandler } from "express";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { labOrders, medicalRecords, patients } from "../../db/schema";
 import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
+import { escapeLike } from "../../lib/like";
 import { dhakaToday, isDateString } from "../../lib/time";
 import { uploadSingle } from "../../lib/upload";
 import { parse } from "../../lib/validate";
@@ -39,7 +40,12 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     testDate: testDateField,
   });
   const createRecordSchema = recordFields.extend({ patientId: z.string().uuid() });
-  const listQuery = z.object({ status: z.enum(STATUSES).optional() });
+  const listQuery = z.object({
+    status: z.preprocess(blankToUndefined, z.enum(STATUSES).optional()),
+    q: z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  });
   const lookupQuery = z.object({ code: z.string().regex(/^P-\d{6}$/, "code must look like P-000123") });
 
   type RecordInput = z.infer<typeof recordFields>;
@@ -84,8 +90,41 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     return toRecordDto(dto);
   }
 
+  const labOrderItemDto = (r: {
+    order: typeof labOrders.$inferSelect;
+    patient: { id: string; fullName: string; patientCode: string };
+    reportRecordId: string | null;
+  }) => ({
+    ...orderDto(r.order),
+    completedAt: r.order.completedAt?.toISOString() ?? null,
+    reportRecordId: r.reportRecordId ?? null,
+    patient: r.patient,
+  });
+
   router.get("/admin/lab-orders", ...guard, async (req, res) => {
-    const { status } = parse(listQuery, req.query);
+    const { status, q, page, limit } = parse(listQuery, req.query);
+    const conditions: SQL[] = [];
+    if (status) conditions.push(eq(labOrders.status, status));
+    if (q) {
+      const pat = `%${escapeLike(q)}%`;
+      conditions.push(or(ilike(patients.fullName, pat), ilike(patients.patientCode, pat))!);
+    }
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .where(where);
+
+    const [counts] = await db
+      .select({
+        pending: sql<number>`(count(*) filter (where ${labOrders.status} = 'pending'))::int`,
+        completed: sql<number>`(count(*) filter (where ${labOrders.status} = 'completed'))::int`,
+        cancelled: sql<number>`(count(*) filter (where ${labOrders.status} = 'cancelled'))::int`,
+      })
+      .from(labOrders);
+
     const rows = await db
       .select({
         order: labOrders,
@@ -95,16 +134,40 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
       .from(labOrders)
       .innerJoin(patients, eq(patients.id, labOrders.patientId))
       .leftJoin(medicalRecords, eq(medicalRecords.labOrderId, labOrders.id))
-      .where(status ? eq(labOrders.status, status) : undefined)
-      .orderBy(...(status === "pending" ? [asc(labOrders.createdAt), asc(labOrders.id)] : [desc(labOrders.createdAt), desc(labOrders.id)]));
-    res.json(
-      rows.map((r) => ({
-        ...orderDto(r.order),
-        completedAt: r.order.completedAt?.toISOString() ?? null,
-        reportRecordId: r.reportRecordId ?? null,
-        patient: r.patient,
-      })),
-    );
+      .where(where)
+      .orderBy(
+        ...(status === "pending"
+          ? [asc(labOrders.createdAt), asc(labOrders.id)]
+          : [desc(labOrders.createdAt), desc(labOrders.id)]),
+      )
+      .limit(limit)
+      .offset((page - 1) * limit);
+
+    res.json({
+      items: rows.map(labOrderItemDto),
+      total,
+      page,
+      limit,
+      counts,
+    });
+  });
+
+  router.get("/admin/lab-orders/:id", ...guard, async (req, res) => {
+    const notFound = new HttpError(404, "not_found", "Lab order not found");
+    const id = String(req.params.id);
+    if (!isUuid(id)) throw notFound;
+    const [row] = await db
+      .select({
+        order: labOrders,
+        patient: { id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode },
+        reportRecordId: medicalRecords.id,
+      })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .leftJoin(medicalRecords, eq(medicalRecords.labOrderId, labOrders.id))
+      .where(eq(labOrders.id, id));
+    if (!row) throw notFound;
+    res.json(labOrderItemDto(row));
   });
 
   router.post("/admin/lab-orders/:id/report", ...guard, uploadSingle("file"), async (req, res) => {
@@ -154,6 +217,47 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
       metadata: { recordId, category: resolved.category, title: resolved.title },
     });
     res.status(201).json(await recordDto(recordId));
+  });
+
+  // Clears an order the patient never came in for. Only pending orders can be cancelled.
+  const cancelBody = z
+    .object({ reason: z.preprocess(blankToUndefined, z.string().trim().max(200).optional()) })
+    .strict();
+  router.post("/admin/lab-orders/:id/cancel", ...guard, async (req, res) => {
+    const notFound = new HttpError(404, "not_found", "Lab order not found");
+    const id = String(req.params.id);
+    if (!isUuid(id)) throw notFound;
+    const { reason } = parse(cancelBody, req.body ?? {});
+    const [order] = await db
+      .select({ patientName: patients.fullName, patientCode: patients.patientCode })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .where(eq(labOrders.id, id));
+    if (!order) throw notFound;
+    const [updated] = await db
+      .update(labOrders)
+      .set({ status: "cancelled" })
+      .where(and(eq(labOrders.id, id), eq(labOrders.status, "pending")))
+      .returning({ id: labOrders.id });
+    if (!updated) throw new HttpError(409, "order_not_pending", "Only pending lab orders can be cancelled");
+    await recordAudit(db, req, {
+      action: "lab_order.cancel",
+      targetType: "lab_order",
+      targetId: id,
+      summary: `Cancelled lab order for ${order.patientName} (${order.patientCode})`,
+      metadata: reason ? { reason } : null,
+    });
+    const [row] = await db
+      .select({
+        order: labOrders,
+        patient: { id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode },
+        reportRecordId: medicalRecords.id,
+      })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .leftJoin(medicalRecords, eq(medicalRecords.labOrderId, labOrders.id))
+      .where(eq(labOrders.id, id));
+    res.json(labOrderItemDto(row));
   });
 
   router.get("/admin/patients/lookup", ...guard, async (req, res) => {

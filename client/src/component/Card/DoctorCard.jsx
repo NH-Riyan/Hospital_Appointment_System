@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useEffect, useState } from "react";
 import { MdVerified } from "react-icons/md";
 import { Link } from "react-router";

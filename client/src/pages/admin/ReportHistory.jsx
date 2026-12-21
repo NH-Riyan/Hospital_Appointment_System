@@ -1,7 +1,8 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import Pagination from "../../component/Admin/Pagination";
 import SearchField from "../../component/Admin/SearchField";
 import { formatOrderDateSummary } from "../../component/Admin/adminTime";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
@@ -14,52 +15,70 @@ import {
 } from "../../component/UI";
 import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
 
+const PAGE_LIMIT = 20;
+
 const ReportHistory = () => {
   const axiosSecure = useAxiosSecure();
-  const [filterText, setFilterText] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const timerRef = useRef(null);
   const filterId = useId();
 
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleSearchChange = (value) => {
+    setSearchInput(value);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setQ(value.trim());
+      setPage(1);
+    }, 300);
+  };
+
+  const handleClearSearch = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setSearchInput("");
+    setQ("");
+    setPage(1);
+  };
+
   const {
-    data: rawOrders = [],
+    data: ordersData,
     isLoading,
     isError,
     error,
     refetch,
   } = useQuery({
-    queryKey: ["adminLabOrders", "completed"],
-    queryFn: async () =>
-      (
-        await axiosSecure.get("/admin/lab-orders", {
-          params: { status: "completed" },
-        })
-      ).data,
+    queryKey: ["adminLabOrders", "completed", q, page],
+    queryFn: async () => {
+      const params = { status: "completed", page, limit: PAGE_LIMIT };
+      if (q) params.q = q;
+      return (await axiosSecure.get("/admin/lab-orders", { params })).data;
+    },
   });
 
   const completedOrders = useMemo(() => {
     const seen = new Set();
     const list = [];
-    for (const order of rawOrders) {
+    for (const order of ordersData?.items || []) {
       if (!order?.id || seen.has(order.id)) continue;
       seen.add(order.id);
       list.push(order);
     }
-    list.sort((a, b) =>
-      String(b.completedAt || b.createdAt || "").localeCompare(
-        String(a.completedAt || a.createdAt || ""),
-      ),
-    );
     return list;
-  }, [rawOrders]);
+  }, [ordersData?.items]);
 
-  const filteredOrders = useMemo(() => {
-    const q = filterText.trim().toLowerCase();
-    if (!q) return completedOrders;
-    return completedOrders.filter((order) => {
-      const name = String(order.patient?.fullName || "").toLowerCase();
-      const code = String(order.patient?.patientCode || "").toLowerCase();
-      return name.includes(q) || code.includes(q);
-    });
-  }, [completedOrders, filterText]);
+  const totalMatched = ordersData?.total ?? 0;
+  const totalCompleted = ordersData?.counts?.completed ?? totalMatched;
 
   return (
     <div className="bg-canvas min-h-screen">
@@ -80,16 +99,18 @@ const ReportHistory = () => {
             id={filterId}
             label="Filter by patient name or code"
             hideLabel
-            value={filterText}
-            onChange={setFilterText}
-            onClear={() => setFilterText("")}
+            value={searchInput}
+            maxLength={100}
+            onChange={handleSearchChange}
+            onClear={handleClearSearch}
             placeholder="Filter by patient name or code…"
             className="w-full sm:max-w-sm"
           />
           {!isLoading && !isError && (
             <p className="text-[13px] text-muted tabular-nums">
-              {filteredOrders.length} of {completedOrders.length} completed{" "}
-              {completedOrders.length === 1 ? "order" : "orders"}
+              {q
+                ? `${totalMatched} of ${totalCompleted} completed ${totalCompleted === 1 ? "order" : "orders"}`
+                : `${totalCompleted} completed ${totalCompleted === 1 ? "order" : "orders"}`}
             </p>
           )}
         </div>
@@ -106,19 +127,19 @@ const ReportHistory = () => {
             )}
             onRetry={refetch}
           />
-        ) : filteredOrders.length === 0 ? (
+        ) : completedOrders.length === 0 ? (
           <EmptyState
             title="No completed reports found"
             description={
-              filterText.trim()
+              q || searchInput.trim()
                 ? "Try clearing or changing your patient filter."
                 : "Completed lab orders will appear here."
             }
             action={
-              filterText.trim() ? (
+              q || searchInput.trim() ? (
                 <button
                   type="button"
-                  onClick={() => setFilterText("")}
+                  onClick={handleClearSearch}
                   className="app-action app-action-secondary"
                 >
                   Clear filter
@@ -141,7 +162,7 @@ const ReportHistory = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredOrders.map((order) => {
+                  {completedOrders.map((order) => {
                     const completed = formatOrderDateSummary(
                       order.completedAt || order.createdAt,
                     );
@@ -202,7 +223,7 @@ const ReportHistory = () => {
             </div>
 
             <ul className="md:hidden app-surface divide-y divide-line" role="list">
-              {filteredOrders.map((order) => {
+              {completedOrders.map((order) => {
                 const completed = formatOrderDateSummary(
                   order.completedAt || order.createdAt,
                 );
@@ -258,6 +279,13 @@ const ReportHistory = () => {
                 );
               })}
             </ul>
+
+            <Pagination
+              page={ordersData?.page ?? page}
+              limit={ordersData?.limit ?? PAGE_LIMIT}
+              total={totalMatched}
+              onPageChange={setPage}
+            />
           </>
         )}
       </div>

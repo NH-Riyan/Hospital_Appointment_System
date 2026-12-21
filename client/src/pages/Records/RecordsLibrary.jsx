@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
@@ -75,7 +76,7 @@ const UploadForm = () => {
       </div>
       <div className="app-field sm:col-span-2">
         <label htmlFor="record-file" className="app-label">
-          File <span className="font-normal text-muted ml-1">PDF, JPEG or PNG, up to 10 MB</span>
+          File <span className="font-normal text-muted ml-1">PDF, JPEG or PNG, up to 4 MB</span>
         </label>
         <input
           id="record-file"
@@ -96,10 +97,25 @@ const UploadForm = () => {
   );
 };
 
+const VALID_CATEGORIES = new Set(CATEGORIES.map(([v]) => v));
+
 const RecordsLibrary = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
-  const [category, setCategory] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawCategory = searchParams.get("category") || "";
+  const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : "";
+  const [deletingIds, setDeletingIds] = useState(() => new Set());
+
+  const handleCategoryChange = (nextCategory) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextCategory && VALID_CATEGORIES.has(nextCategory)) {
+      next.set("category", nextCategory);
+    } else {
+      next.delete("category");
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const { data: records = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["records", "mine", category],
@@ -108,9 +124,21 @@ const RecordsLibrary = () => {
 
   const remove = useMutation({
     mutationFn: async (id) => axiosSecure.delete(`/records/${id}`),
+    onMutate: (id) =>
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["records"] }),
     onError: (err) =>
       Swal.fire({ icon: "error", title: "Could not delete", text: apiErrorMessage(err, "The record could not be deleted."), confirmButtonColor: "#147d78" }),
+    onSettled: (_data, _err, id) =>
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      }),
   });
 
   const confirmDelete = async (record) => {
@@ -144,7 +172,7 @@ const RecordsLibrary = () => {
                 id="records-filter-category"
                 className="app-select w-auto min-w-[180px]"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => handleCategoryChange(e.target.value)}
               >
                 <option value="">All categories</option>
                 {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -206,10 +234,10 @@ const RecordsLibrary = () => {
                               <button
                                 type="button"
                                 className="app-action app-action-danger app-action-sm"
-                                disabled={remove.isPending}
+                                disabled={deletingIds.has(r.id)}
                                 onClick={() => confirmDelete(r)}
                               >
-                                Delete
+                                {deletingIds.has(r.id) ? "Deleting…" : "Delete"}
                               </button>
                             )}
                           </div>
@@ -245,10 +273,10 @@ const RecordsLibrary = () => {
                         <button
                           type="button"
                           className="app-action app-action-danger app-action-sm"
-                          disabled={remove.isPending}
+                          disabled={deletingIds.has(r.id)}
                           onClick={() => confirmDelete(r)}
                         >
-                          Delete
+                          {deletingIds.has(r.id) ? "Deleting…" : "Delete"}
                         </button>
                       )}
                     </div>

@@ -208,6 +208,13 @@ describe("promoteToAdmin", () => {
     expect(row.role).toBe("admin");
   });
 
+  it("matches the email regardless of case and spaces", async () => {
+    const { user } = await makePatient(db, "boss");
+    expect(await promoteToAdmin(db, `  ${user.email.toUpperCase()} `)).toBe(true);
+    const [row] = await db.select().from(users).where(eq(users.id, user.id));
+    expect(row.role).toBe("admin");
+  });
+
   it("returns false when the user does not exist", async () => {
     expect(await promoteToAdmin(db, "nobody@test.local")).toBe(false);
   });

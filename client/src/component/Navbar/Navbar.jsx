@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
 import useMe from "../Hooks/useMe";
@@ -40,25 +40,25 @@ const Navbar = () => {
     loading || (user && meLoading)
       ? []
       : !user || !role
-        ? [["/", "Home", <FaHospital {...iconProps} />]]
+        ? [["/", "Home", FaHospital]]
         : role === "admin"
           ? [
-              ["/", "Overview", <FaHospital {...iconProps} />],
-              ["/admin/appointments", "Appointments", <FaCalendarCheck {...iconProps} />],
-              ["/docList", "Doctors", <FaUserMd {...iconProps} />],
-              ["/reports", "Lab orders", <FaClipboardList {...iconProps} />],
-              ["/admin/users", "Users", <FaUsers {...iconProps} />],
+              ["/", "Overview", FaHospital],
+              ["/admin/appointments", "Appointments", FaCalendarCheck],
+              ["/docList", "Doctors", FaUserMd],
+              ["/reports", "Lab orders", FaClipboardList],
+              ["/admin/users", "Users", FaUsers],
             ]
           : role === "doctor"
             ? [
-                ["/", "Today", <FaHospital {...iconProps} />],
-                ["/appointments", "Appointments", <FaCalendarCheck {...iconProps} />],
+                ["/", "Today", FaHospital],
+                ["/appointments", "Appointments", FaCalendarCheck],
               ]
             : [
-                ["/", "Home", <FaHospital {...iconProps} />],
-                ["/appointments", "Appointments", <FaCalendarCheck {...iconProps} />],
-                ["/tests", "Lab tests", <FaFlask {...iconProps} />],
-                ["/user-reports", "Lab orders", <FaClipboardList {...iconProps} />],
+                ["/", "Home", FaHospital],
+                ["/appointments", "Appointments", FaCalendarCheck],
+                ["/tests", "Lab tests", FaFlask],
+                ["/user-reports", "Lab orders", FaClipboardList],
               ];
 
   // Secondary admin & patient pages: in the account menu on desktop, listed in the mobile panel.
@@ -66,12 +66,12 @@ const Navbar = () => {
     role === "admin"
       ? [
           // Report history and Direct upload live on Lab orders; Departments on Doctors.
-          ["/admin/audit-log", "Audit log", <FaShieldAlt {...iconProps} />],
+          ["/admin/audit-log", "Audit log", FaShieldAlt],
         ]
       : role === "patient"
         ? [
-            ["/dashboard/records", "My records", <FaFileMedical {...iconProps} />],
-            ["/dashboard/myhistory", "Visit history", <FaHistory {...iconProps} />],
+            ["/dashboard/records", "My records", FaFileMedical],
+            ["/dashboard/myhistory", "Visit history", FaHistory],
           ]
         : [];
 
@@ -146,9 +146,9 @@ const Navbar = () => {
 
         <div className="min-w-0 flex justify-center">
           <nav className={`${links.length > 1 ? "hidden lg:flex" : "hidden"} items-center gap-1.5`} aria-label="Main navigation">
-            {links.map(([to, label, icon]) => (
+            {links.map(([to, label, Icon]) => (
               <NavLink key={to} to={to} end={to === "/"} className={navLinkClass}>
-                {icon}
+                <Icon {...iconProps} />
                 <span>{label}</span>
               </NavLink>
             ))}
@@ -219,7 +219,7 @@ const Navbar = () => {
                       Profile
                     </Link>
                   )}
-                  {accountLinks.map(([to, label, icon]) => (
+                  {accountLinks.map(([to, label, Icon]) => (
                     <Link
                       key={to}
                       role="menuitem"
@@ -228,7 +228,7 @@ const Navbar = () => {
                       className="flex items-center gap-2.5 w-full min-h-[44px] px-3 py-2 rounded-[10px] text-sm font-medium text-ink hover:bg-canvas transition-colors"
                     >
                       <span className="text-muted inline-flex items-center shrink-0">
-                        {icon}
+                        <Icon {...iconProps} />
                       </span>
                       {label}
                     </Link>
@@ -281,7 +281,7 @@ const Navbar = () => {
           className="lg:hidden border-t border-line bg-white px-4 py-3 space-y-1.5 shadow-[0_8px_20px_rgb(16_42_46/0.08)]"
         >
           <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
-            {[...links, ...accountLinks].map(([to, label, icon]) => (
+            {[...links, ...accountLinks].map(([to, label, Icon]) => (
               <NavLink
                 key={to}
                 to={to}
@@ -295,7 +295,7 @@ const Navbar = () => {
                   }`
                 }
               >
-                {icon}
+                <Icon {...iconProps} />
                 <span>{label}</span>
               </NavLink>
             ))}

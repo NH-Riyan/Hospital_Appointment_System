@@ -180,6 +180,16 @@ describe("POST /api/appointments", () => {
     }
   });
 
+  it("doctor without a fee for the visit type -> 409 fee_not_set and nothing is booked", async () => {
+    const { doctor } = await makeDoctor(db, { schedules: allDays() });
+    await db.update(doctors).set({ reportReviewFee: null }).where(eq(doctors.id, doctor.id));
+    const a = await makePatient(db);
+    const r = await book(a.user.firebaseUid, { doctorId: doctor.id, date: TOMORROW, type: "report_review" });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("fee_not_set");
+    expect(await db.select().from(appointments)).toHaveLength(0);
+  });
+
   it("deactivated doctor (users.isActive=false) -> 404 doctor_not_found", async () => {
     const { doctor, user } = await makeDoctor(db, { schedules: allDays() });
     await db.update(users).set({ isActive: false }).where(eq(users.id, user.id));

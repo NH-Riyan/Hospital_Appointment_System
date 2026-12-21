@@ -1,9 +1,9 @@
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
 import * as schema from "./schema";
 
-export function createDb(url: string) {
-  const pool = new Pool({ connectionString: url });
+export function createDb(url: string, options: Omit<PoolConfig, "connectionString"> = {}) {
+  const pool = new Pool({ ...options, connectionString: url });
   // Idle clients can emit errors (e.g. the server closing connections); log, don't crash.
   pool.on("error", (err) => {
     console.error("unexpected pg pool error:", err.message);

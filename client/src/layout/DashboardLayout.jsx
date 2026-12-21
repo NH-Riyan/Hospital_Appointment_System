@@ -1,4 +1,3 @@
-import React from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import Navbar from "../component/Navbar/Navbar";
 import Logo from "../component/Brand/Logo";
@@ -9,14 +8,14 @@ const DashboardLayout = () => {
   const { me, isLoading: meLoading } = useMe();
   const role = me?.role;
   const navItems = [
-    ["/dashboard/profile", "Profile", <HiOutlineUserCircle size={16} />],
+    ["/dashboard/profile", "Profile", HiOutlineUserCircle],
     ...(!meLoading && role === "doctor" ? [
-      ["/dashboard/myhistory", "History", <HiOutlineClipboardDocumentList size={16} />],
+      ["/dashboard/myhistory", "History", HiOutlineClipboardDocumentList],
     ] : []),
     ...(!meLoading && role === "patient" ? [
-      ["/dashboard/reviews", "Reviews", <HiOutlineStar size={16} />],
-      ["/dashboard/records", "My records", <HiOutlineFolderOpen size={16} />],
-      ["/dashboard/myhistory", "Visit history", <HiOutlineClipboardDocumentList size={16} />],
+      ["/dashboard/reviews", "Reviews", HiOutlineStar],
+      ["/dashboard/records", "My records", HiOutlineFolderOpen],
+      ["/dashboard/myhistory", "Visit history", HiOutlineClipboardDocumentList],
     ] : []),
   ];
   return <div className="app-page">
@@ -29,8 +28,8 @@ const DashboardLayout = () => {
           </Link>
         </div>
         <p className="app-dashboard-label">My account</p>
-        <nav>{navItems.map(([to, label, icon]) => <NavLink key={to} to={to} className={({ isActive }) => `app-dashboard-link${isActive ? " is-active" : ""}`}>
-          <span className="app-dashboard-icon" aria-hidden="true">{icon}</span>{label}
+        <nav>{navItems.map(([to, label, Icon]) => <NavLink key={to} to={to} className={({ isActive }) => `app-dashboard-link${isActive ? " is-active" : ""}`}>
+          <span className="app-dashboard-icon" aria-hidden="true"><Icon size={16} /></span>{label}
         </NavLink>)}</nav>
       </aside>
       <main className="app-dashboard-main"><Outlet /></main>

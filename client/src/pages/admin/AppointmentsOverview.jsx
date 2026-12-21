@@ -22,7 +22,7 @@ import {
   dhakaToday,
   formatDateLabel,
 } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 import { doctorDisplayName } from "../../utils/doctorName";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -743,8 +743,8 @@ const AppointmentsOverview = () => {
                                 )}
                               </td>
                               <td>
-                                <StatusBadge tone={STATUS_TONE[item.status]}>
-                                  {STATUS_LABEL[item.status] || item.status}
+                                <StatusBadge tone={STATUS_TONE[displayStatus(item)]}>
+                                  {STATUS_LABEL[displayStatus(item)] || item.status}
                                 </StatusBadge>
                               </td>
                               <td>
@@ -809,8 +809,8 @@ const AppointmentsOverview = () => {
                                   Booked {bookedOn}
                                 </p>
                               </div>
-                              <StatusBadge tone={STATUS_TONE[item.status]}>
-                                {STATUS_LABEL[item.status] || item.status}
+                              <StatusBadge tone={STATUS_TONE[displayStatus(item)]}>
+                                {STATUS_LABEL[displayStatus(item)] || item.status}
                               </StatusBadge>
                             </div>
 

@@ -1,9 +1,11 @@
 import express, { type Express } from "express";
 import cors from "cors";
+import helmet from "helmet";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import type { TokenVerifier } from "./auth/verify";
 import type { FileStorage } from "./storage/storage";
+import { apiLimiter, registerLimiter } from "./lib/rateLimit";
 import { usersRouter } from "./modules/users/routes";
 import { patientsRouter } from "./modules/patients/routes";
 import { departmentsRouter } from "./modules/departments/routes";
@@ -16,23 +18,59 @@ import { appointmentsRouter } from "./modules/appointments/routes";
 import { siteReviewsRouter } from "./modules/site-reviews/routes";
 import { errorHandler, notFoundHandler } from "./lib/errors";
 
+export type RateLimits = {
+  api?: number;
+  register?: number;
+  upload?: number;
+};
+
 export type AppDeps = {
   db: Db;
   verifyToken: TokenVerifier;
   storage: FileStorage;
   now: () => Date;
+  rateLimit?: boolean;
+  rateLimits?: RateLimits;
 };
+
+// CLIENT_ORIGIN may list several origins separated by commas (for example the
+// live domain and a preview domain). Trailing slashes are ignored.
+export function parseOrigins(value: string): string | string[] {
+  const list = value
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  return list.length === 1 ? list[0] : list;
+}
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
+  const rateLimitEnabled = deps.rateLimit ?? config.RATE_LIMIT;
+  app.locals.rateLimit = rateLimitEnabled;
+  app.locals.rateLimits = deps.rateLimits;
+
+  app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY);
-  app.use(cors({ origin: config.CLIENT_ORIGIN }));
+  app.use(helmet());
+  app.use(cors({ origin: parseOrigins(config.CLIENT_ORIGIN) }));
   app.use(express.json());
 
   const api = express.Router();
+  // API responses carry personal and medical data and signed file links:
+  // never let a browser or proxy cache them (react-query caches on the client).
+  api.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  if (rateLimitEnabled) {
+    api.use(apiLimiter(deps.rateLimits?.api));
+  }
   api.get("/health", (_req, res) => {
     res.json({ ok: true });
   });
+  if (rateLimitEnabled) {
+    api.post("/auth/register", registerLimiter(deps.rateLimits?.register));
+  }
   api.use(usersRouter(deps));
   api.use(patientsRouter(deps));
   api.use(departmentsRouter(deps));

@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { HiCheck } from "react-icons/hi2";
 
 export const WIZARD_STEPS = [

@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { formatLongDate, formatTimestamp12 } from "../../utils/appointmentDisplay";
 import { formatTime12 } from "../../utils/time12";
 

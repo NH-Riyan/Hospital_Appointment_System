@@ -1,5 +1,3 @@
-/* eslint-disable react/prop-types */
-
 /**
  * Accessible pagination bar showing item range and 44px Previous/Next controls.
  */

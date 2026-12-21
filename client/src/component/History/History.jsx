@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
@@ -9,7 +8,7 @@ import { MdVerified } from "react-icons/md";
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../UI";
 import DoctorHistory from "../Doctor/DoctorHistory";
 import { formatDateLabel, formatTaka } from "../../utils/dhakaDate";
-import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
+import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 
 const DoctorIdentity = ({ doctor }) => (
   <div className="flex items-center gap-3.5 min-w-0">
@@ -117,8 +116,8 @@ const PatientHistory = () => {
                             {formatTaka(apt.fee)}
                           </td>
                           <td>
-                            <StatusBadge tone={STATUS_TONE[apt.status]}>
-                              {STATUS_LABEL[apt.status] || apt.status}
+                            <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
+                              {STATUS_LABEL[displayStatus(apt)] || apt.status}
                             </StatusBadge>
                           </td>
                           <td className="text-right">
@@ -141,8 +140,8 @@ const PatientHistory = () => {
                     <li key={apt.id} className="p-5 space-y-3.5">
                       <div className="flex items-start justify-between gap-3">
                         <DoctorIdentity doctor={apt.doctor} />
-                        <StatusBadge tone={STATUS_TONE[apt.status]}>
-                          {STATUS_LABEL[apt.status] || apt.status}
+                        <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
+                          {STATUS_LABEL[displayStatus(apt)] || apt.status}
                         </StatusBadge>
                       </div>
                       <dl className="app-panel-soft p-3 grid grid-cols-2 gap-3 text-sm">

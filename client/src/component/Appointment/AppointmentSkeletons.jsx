@@ -1,4 +1,3 @@
-/* eslint-disable react/prop-types */
 const Bar = ({ className = "" }) => (
   <div className={`animate-pulse rounded-[8px] bg-[#e5ecea] ${className}`} aria-hidden="true" />
 );

@@ -233,7 +233,10 @@ export const medicalRecords = pgTable("medical_records", {
   relatedDoctorId: uuid("related_doctor_id").references(() => doctors.id),
   labOrderId: uuid("lab_order_id").references((): AnyPgColumn => labOrders.id),
   createdAt: createdAt(),
-});
+}, (t) => [
+  // A lab order gets exactly one report.
+  uniqueIndex("medical_records_one_report_per_lab_order").on(t.labOrderId).where(sql`${t.labOrderId} is not null`),
+]);
 
 export const appointmentRecords = pgTable(
   "appointment_records",

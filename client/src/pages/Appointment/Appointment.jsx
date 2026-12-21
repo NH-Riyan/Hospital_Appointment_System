@@ -1,4 +1,3 @@
-import React from 'react';
 import useMe from '../../component/Hooks/useMe';
 import DocAppointments from './DocAppointments';
 import PatientAppointments from './PatientAppointments';

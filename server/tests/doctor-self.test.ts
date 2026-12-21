@@ -356,7 +356,7 @@ describe("doctor self-service", () => {
 
     it("11 MB -> 413, .exe type -> 415, missing file -> 400, bad label -> 400", async () => {
       const { h } = await setup();
-      const big = await upload(h, "x", Buffer.alloc(11 * 1024 * 1024, 1), "application/pdf");
+      const big = await upload(h, "x", Buffer.alloc(5 * 1024 * 1024, 1), "application/pdf");
       expect(big.status).toBe(413);
       expect(big.body.error.code).toBe("file_too_large");
       const exe = await upload(h, "x", Buffer.from("MZ"), "application/x-msdownload", "a.exe");
