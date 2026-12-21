@@ -9,6 +9,8 @@ import { FaUser, FaUserMd, FaCheckCircle } from "react-icons/fa";
 import { HiOutlineEye, HiEyeSlash } from "react-icons/hi2";
 import Logo from "../../component/Brand/Logo";
 
+const API_BASE = `${import.meta.env.VITE_API_URL || "http://localhost:3000"}/api`;
+
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -35,7 +37,7 @@ const Register = () => {
 
   const passwordValue = watch("password");
   const role = watch("role");
-  const { createUser, updateUserProfile, sendVerificationEmail } = useContext(AuthContext);
+  const { createUser, updateUserProfile, sendVerificationEmail, logOut } = useContext(AuthContext);
   const [dp, setDP] = useState("");
   const [uploading, setUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -73,8 +75,29 @@ const Register = () => {
         await sendVerificationEmail();
         navigate("/auth/verify-email");
       } else {
-        // Verification is off: go straight on; AccountGuard shows FinishRegistration.
-        navigate("/");
+        // Verification is off: create the server account now, then send the
+        // user to sign in. FinishRegistration stays only as a fallback.
+        let serverReady = false;
+        try {
+          const token = await result.user.getIdToken();
+          await axios.post(
+            `${API_BASE}/auth/register`,
+            { role, name, phone: phone || undefined, photoUrl: dp || undefined },
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          serverReady = true;
+        } catch (err) {
+          serverReady = err?.response?.data?.error?.code === "already_registered";
+        }
+
+        if (serverReady) {
+          sessionStorage.removeItem("pendingRegistration");
+          await logOut();
+          navigate("/auth/login", { replace: true, state: { registered: true, email } });
+        } else {
+          // Server unreachable: the account guard shows FinishRegistration to retry.
+          navigate("/");
+        }
       }
     } catch (error) {
       // If Firebase sign-up succeeded before sending failed, let the user resend from /auth/verify-email.
@@ -134,22 +157,84 @@ const Register = () => {
   };
 
   return (
-    <div className="min-h-screen bg-canvas flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-[460px] app-surface p-6 sm:p-8">
-        <div className="mb-7">
-          <Link to="/" className="inline-flex items-center rounded-[10px]">
-            <Logo size={32} />
+    <div className="min-h-screen bg-canvas flex items-center justify-center px-4 py-6">
+      <div className="w-full max-w-[760px] app-surface p-6 sm:p-8">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div>
+            <h1 className="app-heading">Create account</h1>
+            <p className="text-[15px] text-muted mt-1">
+              Fill in your details to get started.
+            </p>
+          </div>
+          <Link to="/" className="inline-flex items-center rounded-[10px]" aria-label="MediCare home">
+            <Logo size={28} />
           </Link>
         </div>
 
-        <div className="mb-6">
-          <h1 className="app-heading">Create account</h1>
-          <p className="text-[15px] text-muted mt-1.5">
-            Fill in your details to get started.
-          </p>
-        </div>
+        {/* Two columns on wider screens so the whole form fits without scrolling. */}
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4"
+        >
+          {/* Role Selection */}
+          <div className="app-field sm:col-span-2">
+            <span className="app-label">Account type</span>
+            <div className="grid grid-cols-2 gap-3">
+              <label
+                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-4 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
+                  role === "doctor"
+                    ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
+                    : "border-line bg-white text-muted hover:bg-canvas"
+                }`}
+              >
+                <input
+                  type="radio"
+                  value="doctor"
+                  className="sr-only"
+                  {...register("role", { required: "Select type" })}
+                />
+                <FaUserMd
+                  className={`text-lg shrink-0 ${
+                    role === "doctor" ? "text-brand" : "text-muted"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="flex flex-col leading-tight"><span className="font-semibold text-sm text-ink">Doctor</span><span className="text-xs text-muted mt-0.5">Offer consultations</span></span>
+                {role === "doctor" && (
+                  <FaCheckCircle className="ml-auto text-brand text-sm" aria-hidden="true" />
+                )}
+              </label>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              <label
+                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-4 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
+                  role === "patient"
+                    ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
+                    : "border-line bg-white text-muted hover:bg-canvas"
+                }`}
+              >
+                <input
+                  type="radio"
+                  value="patient"
+                  className="sr-only"
+                  {...register("role", { required: "Select type" })}
+                />
+                <FaUser
+                  className={`text-lg shrink-0 ${
+                    role === "patient" ? "text-brand" : "text-muted"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="flex flex-col leading-tight"><span className="font-semibold text-sm text-ink">Patient</span><span className="text-xs text-muted mt-0.5">Book and track visits</span></span>
+                {role === "patient" && (
+                  <FaCheckCircle className="ml-auto text-brand text-sm" aria-hidden="true" />
+                )}
+              </label>
+            </div>
+            {errors.role && (
+              <p className="app-error-text">{errors.role.message}</p>
+            )}
+          </div>
+
           {/* Name & Phone */}
           <div className="app-field">
             <label htmlFor="reg-name" className="app-label">
@@ -345,67 +430,8 @@ const Register = () => {
             )}
           </div>
 
-          {/* Role Selection */}
-          <div className="app-field pt-1">
-            <span className="app-label">Account type</span>
-            <div className="grid grid-cols-2 gap-3">
-              <label
-                className={`relative min-h-[68px] flex flex-col items-center justify-center py-3 px-4 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
-                  role === "doctor"
-                    ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
-                    : "border-line bg-white text-muted hover:bg-canvas"
-                }`}
-              >
-                <input
-                  type="radio"
-                  value="doctor"
-                  className="sr-only"
-                  {...register("role", { required: "Select type" })}
-                />
-                <FaUserMd
-                  className={`text-lg mb-1 ${
-                    role === "doctor" ? "text-brand" : "text-muted"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="font-semibold text-sm text-ink">Doctor</span>
-                {role === "doctor" && (
-                  <FaCheckCircle className="absolute top-2.5 right-2.5 text-brand text-xs" aria-hidden="true" />
-                )}
-              </label>
-
-              <label
-                className={`relative min-h-[68px] flex flex-col items-center justify-center py-3 px-4 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
-                  role === "patient"
-                    ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
-                    : "border-line bg-white text-muted hover:bg-canvas"
-                }`}
-              >
-                <input
-                  type="radio"
-                  value="patient"
-                  className="sr-only"
-                  {...register("role", { required: "Select type" })}
-                />
-                <FaUser
-                  className={`text-lg mb-1 ${
-                    role === "patient" ? "text-brand" : "text-muted"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="font-semibold text-sm text-ink">Patient</span>
-                {role === "patient" && (
-                  <FaCheckCircle className="absolute top-2.5 right-2.5 text-brand text-xs" aria-hidden="true" />
-                )}
-              </label>
-            </div>
-            {errors.role && (
-              <p className="app-error-text">{errors.role.message}</p>
-            )}
-          </div>
-
           {submitError && (
-            <div className="app-notice app-notice-danger" role="alert">
+            <div className="app-notice app-notice-danger sm:col-span-2" role="alert">
               {submitError}
             </div>
           )}
@@ -414,7 +440,7 @@ const Register = () => {
           <button
             type="submit"
             disabled={isSubmitting || uploading}
-            className="app-action w-full mt-2"
+            className="app-action w-full mt-1 sm:col-span-2"
           >
             {isSubmitting ? (
               <>
@@ -427,7 +453,7 @@ const Register = () => {
           </button>
         </form>
 
-        <p className="text-center mt-6 text-sm text-muted">
+        <p className="text-center mt-5 text-sm text-muted">
           Already have an account?{" "}
           <Link to="/auth/login" className="app-link">
             Sign in here

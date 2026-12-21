@@ -60,12 +60,11 @@ const STATUS_BANNER = {
 };
 
 const SECTION_NAV = [
-  { id: "section-status", label: "Status & checklist" },
-  { id: "section-professional", label: "Professional details" },
-  { id: "section-fees", label: "Fees" },
+  { id: "section-status", label: "Status" },
+  { id: "section-profile", label: "Profile details" },
   { id: "section-schedule", label: "Weekly schedule" },
   { id: "section-certificates", label: "Certificates" },
-  { id: "section-photo", label: "Photo" },
+  { id: "section-checklist", label: "Submission checklist", checklistOnly: true },
 ];
 
 const ERROR_FIELD_IDS = {
@@ -352,6 +351,8 @@ const DocProfile = () => {
   }, [serverMissing]);
 
   const isReady = Boolean(profile && form);
+  const canSubmitForReview =
+    profile?.status === "draft" || profile?.status === "rejected";
   useEffect(() => {
     if (!isReady || typeof IntersectionObserver === "undefined") return undefined;
     const sections = SECTION_NAV.map((s) => document.getElementById(s.id)).filter(Boolean);
@@ -370,7 +371,7 @@ const DocProfile = () => {
     );
     for (const sec of sections) observer.observe(sec);
     return () => observer.disconnect();
-  }, [isReady]);
+  }, [isReady, canSubmitForReview]);
 
   const saveProfileMutation = useMutation({
     mutationFn: async (payload) =>
@@ -511,8 +512,6 @@ const DocProfile = () => {
   };
 
   const banner = STATUS_BANNER[profile.status] || STATUS_BANNER.draft;
-  const canSubmitForReview =
-    profile.status === "draft" || profile.status === "rejected";
   const checklist = getChecklistState(profile.missing);
   const missingCount = checklist.filter((item) => item.isMissing).length;
   const completedCount = checklist.length - missingCount;
@@ -544,7 +543,7 @@ const DocProfile = () => {
         {/* Sticky desktop section index */}
         <aside className="hidden lg:block lg:sticky lg:top-24" aria-label="Section index">
           <nav className="app-surface p-2.5 space-y-1" aria-label="Profile sections">
-            {SECTION_NAV.map((item) => {
+            {SECTION_NAV.filter((item) => !item.checklistOnly || canSubmitForReview).map((item) => {
               const isActive = activeSection === item.id;
               return (
                 <a
@@ -554,7 +553,7 @@ const DocProfile = () => {
                   className={`app-section-nav-link ${isActive ? "is-active" : ""}`}
                 >
                   <span>{item.label}</span>
-                  {item.id === "section-status" && canSubmitForReview && missingCount > 0 && (
+                  {item.id === "section-checklist" && missingCount > 0 && (
                     <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-warn-soft text-warn text-xs font-semibold tabular-nums">
                       {missingCount}
                     </span>
@@ -565,9 +564,9 @@ const DocProfile = () => {
           </nav>
         </aside>
 
-        {/* Main 6-section stack */}
+        {/* Main 5-section stack */}
         <div className="space-y-6 min-w-0">
-          {/* 1. Status and submission checklist */}
+          {/* 1. Status */}
           <section
             id="section-status"
             className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24"
@@ -646,293 +645,203 @@ const DocProfile = () => {
               </div>
             )}
 
-            {/* Submission checklist for draft / rejected */}
             {canSubmitForReview && (
-              <div className="space-y-4 pt-1 border-t border-line">
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
-                  <div>
-                    <h3 className="text-base font-semibold text-ink">
-                      Submission checklist
-                    </h3>
-                    <p className="text-sm text-muted mt-0.5 tabular-nums">
-                      {completedCount} of {checklist.length} completed
-                      {missingCount > 0
-                        ? " — select any missing item to jump to its field."
-                        : " — ready to submit for verification."}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={submitReviewMutation.isPending}
-                    onClick={() => {
-                      setSubmitError("");
-                      setSubmitMissing([]);
-                      submitReviewMutation.mutate();
-                    }}
-                    className="app-action"
-                  >
-                    {submitReviewMutation.isPending
-                      ? "Submitting…"
-                      : "Submit for review"}
-                  </button>
-                </div>
-
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="list">
-                  {checklist.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() => jumpToField(item.sectionId, item.focusId)}
-                        className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                          item.isMissing
-                            ? "bg-warn-soft/70 border-[#f0d7ac] text-ink hover:bg-warn-soft"
-                            : "bg-canvas/60 border-line text-ink hover:bg-canvas"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          {item.isMissing ? (
-                            <HiOutlineExclamationCircle
-                              className="w-5 h-5 text-warn shrink-0"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <HiOutlineCheckCircle
-                              className="w-5 h-5 text-[#1f6f4a] shrink-0"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span className="text-sm font-medium truncate">
-                            {item.label}
-                          </span>
-                        </span>
-                        <span
-                          className={`text-xs font-semibold shrink-0 ${
-                            item.isMissing ? "text-warn" : "text-[#1f6f4a]"
-                          }`}
-                        >
-                          {item.isMissing ? "Missing" : "Done"}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-
-                {submitError && (
-                  <div role="alert" className="app-notice app-notice-danger space-y-2">
-                    <p className="font-semibold">{submitError}</p>
-                    {dedupedSubmitMissing.length > 0 && (
-                      <div>
-                        <p className="text-xs font-semibold mb-1">
-                          Missing required items:
-                        </p>
-                        <ul className="list-disc list-inside space-y-0.5">
-                          {dedupedSubmitMissing.map((label) => (
-                            <li key={label}>{label}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
+              <div className="pt-3 border-t border-line">
+                <p className="text-sm">
+                  <a href="#section-checklist" className="app-link">
+                    Complete the checklist at the bottom of this page, then submit for review.
+                  </a>
+                </p>
               </div>
             )}
           </section>
 
-          {/* 2. Professional details + 3. Fees (shared profile form) */}
-          <form onSubmit={handleSaveProfile} className="space-y-6" noValidate>
-            {/* 2. Professional details */}
-            <section
-              id="section-professional"
-              className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24"
-            >
-              <div>
-                <h2 className="app-section-title">Professional details</h2>
-                <p className="text-sm text-muted mt-0.5">
-                  Your specialty, qualifications, BMDC registration, and clinical bio shown to patients.
-                </p>
-              </div>
+          {/* 2. Profile details (Photo + Professional details + Fees) */}
+          <section
+            id="section-profile"
+            className="app-surface p-5 sm:p-6 space-y-6 scroll-mt-24"
+          >
+            <div>
+              <h2 className="app-section-title">Profile details</h2>
+              <p className="text-sm text-muted mt-0.5">
+                Your photo, specialty, qualifications, fees, and clinical bio shown to patients.
+              </p>
+            </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <Field
-                  id="doc-department"
-                  label="Specialty"
-                  error={fieldErrors.departmentId}
-                  hint={
-                    deptsError
-                      ? "Could not load specialties."
-                      : !deptsLoading && departments.length === 0
-                        ? "No specialties are available yet."
-                        : undefined
-                  }
-                >
-                  <select
+            <div id="section-photo" className="scroll-mt-24 pb-6 border-b border-line">
+              <ProfilePhotoEditor embedded />
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="space-y-6" noValidate>
+              <div id="section-professional" className="space-y-5 scroll-mt-24">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <Field
                     id="doc-department"
-                    className="app-input"
-                    value={form.departmentId}
-                    aria-invalid={fieldErrors.departmentId ? "true" : undefined}
-                    disabled={saveProfileMutation.isPending || deptsLoading}
-                    onChange={(e) => updateField("departmentId", e.target.value)}
+                    label="Specialty"
+                    error={fieldErrors.departmentId}
+                    hint={
+                      deptsError
+                        ? "Could not load specialties."
+                        : !deptsLoading && departments.length === 0
+                          ? "No specialties are available yet."
+                          : undefined
+                    }
                   >
-                    <option value="">
-                      {deptsLoading ? "Loading specialties…" : "Select specialty"}
-                    </option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                  {deptsError && (
-                    <button
-                      type="button"
-                      onClick={() => refetchDepts()}
-                      className="app-link text-xs mt-1 justify-self-start"
+                    <select
+                      id="doc-department"
+                      className="app-input"
+                      value={form.departmentId}
+                      aria-invalid={fieldErrors.departmentId ? "true" : undefined}
+                      disabled={saveProfileMutation.isPending || deptsLoading}
+                      onChange={(e) => updateField("departmentId", e.target.value)}
                     >
-                      Retry loading specialties
-                    </button>
-                  )}
-                </Field>
+                      <option value="">
+                        {deptsLoading ? "Loading specialties…" : "Select specialty"}
+                      </option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                    {deptsError && (
+                      <button
+                        type="button"
+                        onClick={() => refetchDepts()}
+                        className="app-link text-xs mt-1 justify-self-start"
+                      >
+                        Retry loading specialties
+                      </button>
+                    )}
+                  </Field>
 
-                <Field
-                  id="doc-degrees"
-                  label="Degrees"
-                  hint="Select one or more degrees or add a custom qualification"
-                  error={fieldErrors.degrees}
-                >
-                  <DegreeSelect
+                  <Field
                     id="doc-degrees"
-                    value={form.degrees}
-                    invalid={Boolean(fieldErrors.degrees)}
-                    disabled={saveProfileMutation.isPending}
-                    onChange={(next) => updateField("degrees", next)}
-                  />
-                </Field>
+                    label="Degrees"
+                    hint="Select one or more degrees or add a custom qualification"
+                    error={fieldErrors.degrees}
+                  >
+                    <DegreeSelect
+                      id="doc-degrees"
+                      value={form.degrees}
+                      invalid={Boolean(fieldErrors.degrees)}
+                      disabled={saveProfileMutation.isPending}
+                      onChange={(next) => updateField("degrees", next)}
+                    />
+                  </Field>
 
-                <Field
-                  id="doc-bmdc"
-                  label="BMDC registration number"
-                  hint="3–20 letters, digits, or hyphens"
-                  error={fieldErrors.bmdcRegNo}
-                >
-                  <input
+                  <Field
                     id="doc-bmdc"
-                    type="text"
-                    maxLength={20}
-                    className="app-input"
-                    placeholder="e.g. A-12345"
-                    value={form.bmdcRegNo}
-                    aria-invalid={fieldErrors.bmdcRegNo ? "true" : undefined}
-                    disabled={saveProfileMutation.isPending}
-                    onChange={(e) => updateField("bmdcRegNo", e.target.value)}
-                  />
-                </Field>
+                    label="BMDC registration number"
+                    hint="3–20 letters, digits, or hyphens"
+                    error={fieldErrors.bmdcRegNo}
+                  >
+                    <input
+                      id="doc-bmdc"
+                      type="text"
+                      maxLength={20}
+                      className="app-input"
+                      placeholder="e.g. A-12345"
+                      value={form.bmdcRegNo}
+                      aria-invalid={fieldErrors.bmdcRegNo ? "true" : undefined}
+                      disabled={saveProfileMutation.isPending}
+                      onChange={(e) => updateField("bmdcRegNo", e.target.value)}
+                    />
+                  </Field>
 
-                <Field
-                  id="doc-experience"
-                  label="Years of experience"
-                  hint="Whole number from 0 to 70"
-                  error={fieldErrors.experienceYears}
-                >
-                  <input
+                  <Field
                     id="doc-experience"
-                    type="number"
-                    min={0}
-                    max={70}
-                    step={1}
-                    className="app-input tabular-nums"
-                    placeholder="e.g. 8"
-                    value={form.experienceYears}
-                    aria-invalid={fieldErrors.experienceYears ? "true" : undefined}
-                    disabled={saveProfileMutation.isPending}
-                    onChange={(e) => updateField("experienceYears", e.target.value)}
-                  />
-                </Field>
-              </div>
+                    label="Years of experience"
+                    hint="Whole number from 0 to 70"
+                    error={fieldErrors.experienceYears}
+                  >
+                    <input
+                      id="doc-experience"
+                      type="number"
+                      min={0}
+                      max={70}
+                      step={1}
+                      className="app-input tabular-nums"
+                      placeholder="e.g. 8"
+                      value={form.experienceYears}
+                      aria-invalid={fieldErrors.experienceYears ? "true" : undefined}
+                      disabled={saveProfileMutation.isPending}
+                      onChange={(e) => updateField("experienceYears", e.target.value)}
+                    />
+                  </Field>
+                </div>
 
-              <Field
-                id="doc-bio"
-                label="Bio"
-                hint="Optional short introduction (max 2000 characters)"
-                error={fieldErrors.bio}
-              >
-                <textarea
+                <Field
                   id="doc-bio"
-                  rows={4}
-                  maxLength={2000}
-                  className="app-input"
-                  placeholder="Write a short summary of your clinical background and focus areas…"
-                  value={form.bio}
-                  aria-invalid={fieldErrors.bio ? "true" : undefined}
-                  disabled={saveProfileMutation.isPending}
-                  onChange={(e) => updateField("bio", e.target.value)}
-                />
-              </Field>
-
-              <div className="flex justify-end pt-1">
-                <button
-                  type="submit"
-                  disabled={saveProfileMutation.isPending}
-                  className="app-action"
+                  label="Bio"
+                  hint="Optional short introduction (max 2000 characters)"
+                  error={fieldErrors.bio}
                 >
-                  {saveLabel}
-                </button>
-              </div>
-            </section>
-
-            {/* 3. Fees */}
-            <section
-              id="section-fees"
-              className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24"
-            >
-              <div>
-                <h2 className="app-section-title">Fees</h2>
-                <p className="text-sm text-muted mt-0.5">
-                  Set your consultation and follow-up report review fees in Bangladeshi Taka.
-                </p>
+                  <textarea
+                    id="doc-bio"
+                    rows={4}
+                    maxLength={2000}
+                    className="app-input"
+                    placeholder="Write a short summary of your clinical background and focus areas…"
+                    value={form.bio}
+                    aria-invalid={fieldErrors.bio ? "true" : undefined}
+                    disabled={saveProfileMutation.isPending}
+                    onChange={(e) => updateField("bio", e.target.value)}
+                  />
+                </Field>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <Field
-                  id="doc-consultation-fee"
-                  label="Consultation fee (BDT)"
-                  hint="Whole Taka (1–100,000)"
-                  error={fieldErrors.consultationFee}
-                >
-                  <input
+              <div id="section-fees" className="border-t border-line pt-6 space-y-5 scroll-mt-24">
+                <div>
+                  <h3 className="text-base font-semibold text-ink">Fees</h3>
+                  <p className="text-sm text-muted mt-0.5">
+                    Set your consultation and follow-up report review fees in Bangladeshi Taka.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <Field
                     id="doc-consultation-fee"
-                    type="number"
-                    min={1}
-                    max={100000}
-                    step={1}
-                    className="app-input tabular-nums"
-                    placeholder="e.g. 1000"
-                    value={form.consultationFee}
-                    aria-invalid={fieldErrors.consultationFee ? "true" : undefined}
-                    disabled={saveProfileMutation.isPending}
-                    onChange={(e) => updateField("consultationFee", e.target.value)}
-                  />
-                </Field>
+                    label="Consultation fee (BDT)"
+                    hint="Whole Taka (1–100,000)"
+                    error={fieldErrors.consultationFee}
+                  >
+                    <input
+                      id="doc-consultation-fee"
+                      type="number"
+                      min={1}
+                      max={100000}
+                      step={1}
+                      className="app-input tabular-nums"
+                      placeholder="e.g. 1000"
+                      value={form.consultationFee}
+                      aria-invalid={fieldErrors.consultationFee ? "true" : undefined}
+                      disabled={saveProfileMutation.isPending}
+                      onChange={(e) => updateField("consultationFee", e.target.value)}
+                    />
+                  </Field>
 
-                <Field
-                  id="doc-review-fee"
-                  label="Report review fee (BDT)"
-                  hint="Cannot exceed consultation fee"
-                  error={fieldErrors.reportReviewFee}
-                >
-                  <input
+                  <Field
                     id="doc-review-fee"
-                    type="number"
-                    min={1}
-                    max={100000}
-                    step={1}
-                    className="app-input tabular-nums"
-                    placeholder="e.g. 500"
-                    value={form.reportReviewFee}
-                    aria-invalid={fieldErrors.reportReviewFee ? "true" : undefined}
-                    disabled={saveProfileMutation.isPending}
-                    onChange={(e) => updateField("reportReviewFee", e.target.value)}
-                  />
-                </Field>
+                    label="Report review fee (BDT)"
+                    hint="Cannot exceed consultation fee"
+                    error={fieldErrors.reportReviewFee}
+                  >
+                    <input
+                      id="doc-review-fee"
+                      type="number"
+                      min={1}
+                      max={100000}
+                      step={1}
+                      className="app-input tabular-nums"
+                      placeholder="e.g. 500"
+                      value={form.reportReviewFee}
+                      aria-invalid={fieldErrors.reportReviewFee ? "true" : undefined}
+                      disabled={saveProfileMutation.isPending}
+                      onChange={(e) => updateField("reportReviewFee", e.target.value)}
+                    />
+                  </Field>
+                </div>
               </div>
 
               {saveError && (
@@ -955,19 +864,106 @@ const DocProfile = () => {
                   {saveLabel}
                 </button>
               </div>
-            </section>
-          </form>
+            </form>
+          </section>
 
-          {/* 4. Weekly Schedule Editor */}
+          {/* 3. Weekly Schedule Editor */}
           <DoctorScheduleEditor id="section-schedule" schedules={profile.schedules} />
 
-          {/* 5. Certificates & Documents */}
+          {/* 4. Certificates & Documents */}
           <DoctorDocumentsSection id="section-certificates" documents={profile.documents} />
 
-          {/* 6. Photo */}
-          <div id="section-photo" className="scroll-mt-24">
-            <ProfilePhotoEditor />
-          </div>
+          {/* 5. Submission checklist (draft / rejected) */}
+          {canSubmitForReview && (
+            <section
+              id="section-checklist"
+              className="app-surface p-5 sm:p-6 space-y-4 scroll-mt-24"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="app-section-title">Submission checklist</h2>
+                  <p className="text-sm text-muted mt-0.5 tabular-nums">
+                    {completedCount} of {checklist.length} completed
+                    {missingCount > 0
+                      ? " — select any missing item to jump to its field."
+                      : " — ready to submit for verification."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={submitReviewMutation.isPending}
+                  onClick={() => {
+                    setSubmitError("");
+                    setSubmitMissing([]);
+                    submitReviewMutation.mutate();
+                  }}
+                  className="app-action"
+                >
+                  {submitReviewMutation.isPending
+                    ? "Submitting…"
+                    : "Submit for review"}
+                </button>
+              </div>
+
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="list">
+                {checklist.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => jumpToField(item.sectionId, item.focusId)}
+                      className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                        item.isMissing
+                          ? "bg-warn-soft/70 border-[#f0d7ac] text-ink hover:bg-warn-soft"
+                          : "bg-canvas/60 border-line text-ink hover:bg-canvas"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {item.isMissing ? (
+                          <HiOutlineExclamationCircle
+                            className="w-5 h-5 text-warn shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <HiOutlineCheckCircle
+                            className="w-5 h-5 text-[#1f6f4a] shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="text-sm font-medium truncate">
+                          {item.label}
+                        </span>
+                      </span>
+                      <span
+                        className={`text-xs font-semibold shrink-0 ${
+                          item.isMissing ? "text-warn" : "text-[#1f6f4a]"
+                        }`}
+                      >
+                        {item.isMissing ? "Missing" : "Done"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+
+              {submitError && (
+                <div role="alert" className="app-notice app-notice-danger space-y-2">
+                  <p className="font-semibold">{submitError}</p>
+                  {dedupedSubmitMissing.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold mb-1">
+                        Missing required items:
+                      </p>
+                      <ul className="list-disc list-inside space-y-0.5">
+                        {dedupedSubmitMissing.map((label) => (
+                          <li key={label}>{label}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
     </div>

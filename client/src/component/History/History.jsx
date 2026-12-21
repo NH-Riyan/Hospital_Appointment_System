@@ -7,6 +7,7 @@ import useMe from "../Hooks/useMe";
 import { HiOutlineCalendar } from "react-icons/hi";
 import { MdVerified } from "react-icons/md";
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../UI";
+import DoctorHistory from "../Doctor/DoctorHistory";
 import { formatDateLabel, formatTaka } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE } from "../../utils/appointments";
 
@@ -177,14 +178,7 @@ const History = () => {
   const { me, isLoading } = useMe();
   if (isLoading) return <LoadingState label="Loading" />;
   if (me?.role === "doctor") {
-    // The doctor's visit history is built in Task 21.
-    return (
-      <div className="bg-canvas min-h-screen">
-        <div className="app-content">
-          <EmptyState title="Visit history" description="Your patient visit history will be available here soon." />
-        </div>
-      </div>
-    );
+    return <DoctorHistory />;
   }
   return <PatientHistory />;
 };

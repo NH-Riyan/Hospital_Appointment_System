@@ -10,6 +10,9 @@ const DashboardLayout = () => {
   const role = me?.role;
   const navItems = [
     ["/dashboard/profile", "Profile", <HiOutlineUserCircle size={16} />],
+    ...(!meLoading && role === "doctor" ? [
+      ["/dashboard/myhistory", "History", <HiOutlineClipboardDocumentList size={16} />],
+    ] : []),
     ...(!meLoading && role === "patient" ? [
       ["/dashboard/reviews", "Reviews", <HiOutlineStar size={16} />],
       ["/dashboard/records", "My records", <HiOutlineFolderOpen size={16} />],

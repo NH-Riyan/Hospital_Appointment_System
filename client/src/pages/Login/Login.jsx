@@ -35,16 +35,17 @@ const resetErrorMessage = (error) => {
 };
 
 const Login = () => {
+  const location = useLocation();
+  const justRegistered = Boolean(location.state?.registered);
   const {
     register,
     handleSubmit,
     getValues,
     formState: { errors },
     clearErrors,
-  } = useForm();
+  } = useForm({ defaultValues: { email: location.state?.email || "" } });
   const { signIn, resetPassword } = useContext(AuthContext);
   const navigate = useNavigate();
-  const location = useLocation();
   const [loading, setLoading] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -125,6 +126,12 @@ const Login = () => {
             Enter your email and password to access your account.
           </p>
         </div>
+
+        {justRegistered && (
+          <div role="status" className="app-notice app-notice-success mb-5">
+            Account created. Sign in with your new email and password.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           {/* Email Field */}

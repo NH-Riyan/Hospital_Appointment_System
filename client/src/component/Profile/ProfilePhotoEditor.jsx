@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { useContext, useEffect, useState } from "react";
 import axios from "axios";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,7 +18,7 @@ const getInitials = (name) => {
   return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
 };
 
-const ProfilePhotoEditor = () => {
+const ProfilePhotoEditor = ({ embedded = false }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const { updateUserProfile } = useContext(AuthContext);
@@ -121,10 +122,8 @@ const ProfilePhotoEditor = () => {
     }
   };
 
-  return (
-    <section className="app-surface p-5 sm:p-6 space-y-4">
-      <h2 className="app-section-title">Profile photo</h2>
-
+  const content = (
+    <>
       <div className="flex flex-col sm:flex-row sm:items-center gap-4">
         <div className="w-20 h-20 rounded-full overflow-hidden border border-line bg-brand-soft text-brand flex items-center justify-center shrink-0">
           {showPhoto ? (
@@ -195,6 +194,17 @@ const ProfilePhotoEditor = () => {
           {successMsg}
         </p>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="space-y-4">{content}</div>;
+  }
+
+  return (
+    <section className="app-surface p-5 sm:p-6 space-y-4">
+      <h2 className="app-section-title">Profile photo</h2>
+      {content}
     </section>
   );
 };

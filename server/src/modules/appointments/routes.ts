@@ -1,11 +1,12 @@
 import { Router } from "express";
-import { and, asc, desc, eq, gt, gte, inArray, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, inArray, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
 import { appointments, doctors, patients } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
+import { escapeLike } from "../../lib/like";
 import { dhakaToday, isDateString } from "../../lib/time";
 import { parse } from "../../lib/validate";
 import { bookAppointment } from "./booking";
@@ -24,6 +25,15 @@ const bookSchema = z
 
 const mineQuerySchema = z.object({ tab: z.enum(["upcoming", "completed", "cancelled"]).default("upcoming") });
 const dayQuerySchema = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD").optional() });
+const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+const historyQuerySchema = z.object({
+  from: z.preprocess(blankToUndefined, z.string().refine(isDateString, "from must be YYYY-MM-DD").optional()),
+  to: z.preprocess(blankToUndefined, z.string().refine(isDateString, "to must be YYYY-MM-DD").optional()),
+  status: z.preprocess(blankToUndefined, z.enum(["completed", "no_show", "cancelled"]).optional()),
+  q: z.preprocess(blankToUndefined, z.string().trim().min(2).max(100).optional()),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
 const notFound = () => new HttpError(404, "not_found", "Appointment not found");
 
 export function appointmentsRouter(deps: AppDeps): Router {
@@ -146,6 +156,77 @@ export function appointmentsRouter(deps: AppDeps): Router {
         cancelled: count((a) => a.status === "cancelled"),
       },
       items,
+    });
+  });
+
+  router.get("/doctor/me/history", authenticate(deps), requireRole("doctor"), async (req, res) => {
+    const query = parse(historyQuerySchema, req.query);
+    if (query.from && query.to && query.from > query.to) {
+      throw new HttpError(400, "invalid_range", "from must be on or before to");
+    }
+    const [doc] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, req.user!.id));
+    if (!doc) throw new HttpError(404, "not_found", "Doctor profile not found");
+
+    const today = dhakaToday(deps.now());
+    const baseConditions = [
+      eq(appointments.doctorId, doc.id),
+      or(lt(appointments.date, today), inArray(appointments.status, ["completed", "no_show", "cancelled"]))!,
+    ];
+    if (query.from) baseConditions.push(gte(appointments.date, query.from));
+    if (query.to) baseConditions.push(lte(appointments.date, query.to));
+    if (query.q) {
+      const pat = `%${escapeLike(query.q)}%`;
+      baseConditions.push(or(ilike(patients.fullName, pat), ilike(patients.patientCode, pat))!);
+    }
+
+    const baseWhere = and(...baseConditions);
+    const listWhere = query.status ? and(baseWhere, eq(appointments.status, query.status)) : baseWhere;
+
+    const [summary] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        completed: sql<number>`(count(*) filter (where ${appointments.status} = 'completed'))::int`,
+        noShow: sql<number>`(count(*) filter (where ${appointments.status} = 'no_show'))::int`,
+        cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
+      })
+      .from(appointments)
+      .innerJoin(patients, eq(patients.id, appointments.patientId))
+      .where(baseWhere);
+
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(appointments)
+      .innerJoin(patients, eq(patients.id, appointments.patientId))
+      .where(listWhere);
+
+    const order = [desc(appointments.date), asc(appointments.serialNo)];
+    const pageRows = await db
+      .select({ id: appointments.id })
+      .from(appointments)
+      .innerJoin(patients, eq(patients.id, appointments.patientId))
+      .where(listWhere)
+      .orderBy(...order)
+      .limit(query.limit)
+      .offset((query.page - 1) * query.limit);
+
+    const items =
+      pageRows.length === 0
+        ? []
+        : await loadAppointments(
+            db,
+            inArray(
+              appointments.id,
+              pageRows.map((r) => r.id),
+            ),
+            order,
+          );
+
+    res.json({
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+      summary,
     });
   });
 
