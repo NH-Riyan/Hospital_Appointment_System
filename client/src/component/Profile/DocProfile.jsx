@@ -12,6 +12,7 @@ import ProfilePhotoEditor from "./ProfilePhotoEditor";
 import DoctorScheduleEditor from "../Doctor/DoctorScheduleEditor";
 import BookingWindowSetting from "../Doctor/BookingWindowSetting";
 import DoctorLeaves from "../Doctor/DoctorLeaves";
+import DoctorAssistants from "../Doctor/DoctorAssistants";
 import DoctorDocumentsSection from "../Doctor/DoctorDocumentsSection";
 import DegreeSelect, { parseDegrees } from "../Doctor/DegreeSelect";
 import {
@@ -66,6 +67,7 @@ const SECTION_NAV = [
   { id: "section-schedule", label: "Weekly schedule" },
   { id: "section-booking-window", label: "Advance booking" },
   { id: "section-leaves", label: "Days off" },
+  { id: "section-assistants", label: "Assistants" },
   { id: "section-certificates", label: "Certificates" },
   { id: "section-checklist", label: "Submission checklist", checklistOnly: true },
 ];
@@ -885,6 +887,9 @@ const DocProfile = () => {
 
           {/* 3b. Days off */}
           <DoctorLeaves id="section-leaves" bookingDays={profile.bookingDays} />
+
+          {/* 3c. Assistants */}
+          <DoctorAssistants id="section-assistants" />
 
           {/* 4. Certificates & Documents */}
           <DoctorDocumentsSection id="section-certificates" documents={profile.documents} />

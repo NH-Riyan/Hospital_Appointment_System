@@ -1,3 +1,4 @@
+import { requireRole } from "../../auth/middleware";
 import { Router, type RequestHandler } from "express";
 import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -234,7 +235,7 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
   const cancelBody = z
     .object({ reason: z.preprocess(blankToUndefined, z.string().trim().max(200).optional()) })
     .strict();
-  router.post("/admin/lab-orders/:id/cancel", ...guard, async (req, res) => {
+  router.post("/admin/lab-orders/:id/cancel", ...guard, requireRole("admin"), async (req, res) => {
     const notFound = new HttpError(404, "not_found", "Lab order not found");
     const id = String(req.params.id);
     if (!isUuid(id)) throw notFound;

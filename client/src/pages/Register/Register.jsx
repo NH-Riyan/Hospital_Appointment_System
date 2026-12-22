@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
 import { auth } from "../../Firebase/firebase.init";
 import axios from "axios";
-import { FaUser, FaUserMd, FaCheckCircle } from "react-icons/fa";
+import { FaUser, FaUserMd, FaUserNurse, FaCheckCircle } from "react-icons/fa";
 import { HiOutlineEye, HiEyeSlash } from "react-icons/hi2";
 import Logo from "../../component/Brand/Logo";
 
@@ -78,6 +78,7 @@ const Register = () => {
         // Verification is off: create the server account now, then send the
         // user to sign in. FinishRegistration stays only as a fallback.
         let serverReady = false;
+        let notInvited = false;
         try {
           const token = await result.user.getIdToken();
           await axios.post(
@@ -87,7 +88,9 @@ const Register = () => {
           );
           serverReady = true;
         } catch (err) {
-          serverReady = err?.response?.data?.error?.code === "already_registered";
+          const code = err?.response?.data?.error?.code;
+          serverReady = code === "already_registered";
+          notInvited = err?.response?.status === 403 && code === "not_invited";
         }
 
         if (serverReady) {
@@ -95,7 +98,19 @@ const Register = () => {
           await logOut();
           navigate("/auth/login", { replace: true, state: { registered: true, email } });
         } else {
-          // Server unreachable: the account guard shows FinishRegistration to retry.
+          if (notInvited) {
+            sessionStorage.setItem(
+              "pendingRegistration",
+              JSON.stringify({
+                role,
+                name,
+                phone: phone || "",
+                photoUrl: dp || "",
+                notInvited: true,
+              })
+            );
+          }
+          // Server unreachable or email not invited yet: the account guard shows FinishRegistration to retry.
           navigate("/");
         }
       }
@@ -179,9 +194,9 @@ const Register = () => {
           {/* Role Selection */}
           <div className="app-field sm:col-span-2">
             <span className="app-label">Account type</span>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label
-                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-4 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
+                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-3.5 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
                   role === "doctor"
                     ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
                     : "border-line bg-white text-muted hover:bg-canvas"
@@ -199,14 +214,14 @@ const Register = () => {
                   }`}
                   aria-hidden="true"
                 />
-                <span className="flex flex-col leading-tight"><span className="font-semibold text-sm text-ink">Doctor</span><span className="text-xs text-muted mt-0.5">Offer consultations</span></span>
+                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">Doctor</span><span className="text-xs text-muted mt-0.5">Offer consultations</span></span>
                 {role === "doctor" && (
-                  <FaCheckCircle className="ml-auto text-brand text-sm" aria-hidden="true" />
+                  <FaCheckCircle className="ml-auto text-brand text-sm shrink-0" aria-hidden="true" />
                 )}
               </label>
 
               <label
-                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-4 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
+                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-3.5 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
                   role === "patient"
                     ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
                     : "border-line bg-white text-muted hover:bg-canvas"
@@ -224,12 +239,42 @@ const Register = () => {
                   }`}
                   aria-hidden="true"
                 />
-                <span className="flex flex-col leading-tight"><span className="font-semibold text-sm text-ink">Patient</span><span className="text-xs text-muted mt-0.5">Book and track visits</span></span>
+                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">Patient</span><span className="text-xs text-muted mt-0.5">Book and track visits</span></span>
                 {role === "patient" && (
-                  <FaCheckCircle className="ml-auto text-brand text-sm" aria-hidden="true" />
+                  <FaCheckCircle className="ml-auto text-brand text-sm shrink-0" aria-hidden="true" />
+                )}
+              </label>
+
+              <label
+                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-3.5 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
+                  role === "assistant"
+                    ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
+                    : "border-line bg-white text-muted hover:bg-canvas"
+                }`}
+              >
+                <input
+                  type="radio"
+                  value="assistant"
+                  className="sr-only"
+                  {...register("role", { required: "Select type" })}
+                />
+                <FaUserNurse
+                  className={`text-lg shrink-0 ${
+                    role === "assistant" ? "text-brand" : "text-muted"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">Assistant</span><span className="text-xs text-muted mt-0.5">Work for a doctor</span></span>
+                {role === "assistant" && (
+                  <FaCheckCircle className="ml-auto text-brand text-sm shrink-0" aria-hidden="true" />
                 )}
               </label>
             </div>
+            {role === "assistant" && (
+              <p className="app-help">
+                Use the email your doctor added. You can only sign up after they add you.
+              </p>
+            )}
             {errors.role && (
               <p className="app-error-text">{errors.role.message}</p>
             )}

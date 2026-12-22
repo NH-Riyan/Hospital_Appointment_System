@@ -16,6 +16,7 @@ import DocDetails from "../pages/DocDetails/DocDetails";
 import MakeAppointment from "../pages/MakeAppointment/MakeAppointment";
 import SubmitReview from "../pages/SubmitReview/SubmitReview";
 import UserDetails from "../pages/admin/UserDetails";
+import Staff from "../pages/admin/Staff";
 import DocList from "../pages/admin/DocList";
 import Reports from "../pages/admin/Reports";
 import HistoryDetails from "../component/History/HistoryDetails";
@@ -76,7 +77,7 @@ export const router = createBrowserRouter([
         path: "/reports",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["admin"]}>
+            <RoleRoute roles={["admin", "staff"]}>
               <Reports></Reports>
             </RoleRoute>
           </PrivateRoutes>
@@ -138,6 +139,16 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: "/admin/staff",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <Staff></Staff>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
         path: "/admin/departments",
         element: (
           <PrivateRoutes>
@@ -151,7 +162,7 @@ export const router = createBrowserRouter([
         path: "/admin/direct-upload",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["admin"]}>
+            <RoleRoute roles={["admin", "staff"]}>
               <DirectReportUpload></DirectReportUpload>
             </RoleRoute>
           </PrivateRoutes>
@@ -161,7 +172,7 @@ export const router = createBrowserRouter([
         path: "/admin/report-submit/:id",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["admin"]}>
+            <RoleRoute roles={["admin", "staff"]}>
               <ReportSubmit></ReportSubmit>
             </RoleRoute>
           </PrivateRoutes>
@@ -171,7 +182,7 @@ export const router = createBrowserRouter([
         path: "/admin/report-history",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["admin"]}>
+            <RoleRoute roles={["admin", "staff"]}>
               <ReportHistory></ReportHistory>
             </RoleRoute>
           </PrivateRoutes>

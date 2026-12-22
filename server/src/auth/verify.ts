@@ -8,7 +8,7 @@ type FirebaseConfig = Pick<Config, "FIREBASE_PROJECT_ID" | "FIREBASE_CLIENT_EMAI
  * Verifies Firebase ID tokens. firebase-admin is initialised lazily on the first
  * verification so tests (which inject a fake verifier) never touch it.
  */
-export function firebaseVerifier(cfg: FirebaseConfig): TokenVerifier {
+function lazyFirebaseAuth(cfg: FirebaseConfig) {
   let authPromise: Promise<import("firebase-admin/auth").Auth> | undefined;
 
   const getAuthLazy = () => {
@@ -36,10 +36,45 @@ export function firebaseVerifier(cfg: FirebaseConfig): TokenVerifier {
     });
     return authPromise;
   };
+  return getAuthLazy;
+}
 
+export function firebaseVerifier(cfg: FirebaseConfig): TokenVerifier {
+  const getAuthLazy = lazyFirebaseAuth(cfg);
   return async (token) => {
     const decoded = await (await getAuthLazy()).verifyIdToken(token);
     if (!decoded.email) throw new Error("Token has no email");
     return { uid: decoded.uid, email: decoded.email.trim().toLowerCase(), emailVerified: decoded.email_verified === true };
+  };
+}
+
+/** Creates and disables sign-in accounts for people the admin adds (hospital staff). */
+export type AccountAdmin = {
+  /** Creates a passwordless, email-verified account. Throws AccountExistsError when the email is taken. */
+  createUser(input: { email: string; name: string }): Promise<{ uid: string }>;
+  setDisabled(uid: string, disabled: boolean): Promise<void>;
+};
+
+export class AccountExistsError extends Error {}
+
+export function firebaseAccountAdmin(cfg: FirebaseConfig): AccountAdmin {
+  const getAuthLazy = lazyFirebaseAuth(cfg);
+  return {
+    async createUser({ email, name }) {
+      try {
+        // No password: the person sets one through the "set your password" email.
+        const user = await (await getAuthLazy()).createUser({ email, displayName: name, emailVerified: true });
+        return { uid: user.uid };
+      } catch (err) {
+        if ((err as { code?: string })?.code === "auth/email-already-exists") throw new AccountExistsError("email exists");
+        throw err;
+      }
+    },
+    async setDisabled(uid, disabled) {
+      const auth = await getAuthLazy();
+      await auth.updateUser(uid, { disabled });
+      // Signs the person out of open sessions too.
+      if (disabled) await auth.revokeRefreshTokens(uid);
+    },
   };
 }

@@ -59,18 +59,29 @@ const VerifyEmail = () => {
         const pending = readPendingRegistration();
         if (pending) {
           try {
+            const role =
+              pending.role === "doctor" || pending.role === "assistant"
+                ? pending.role
+                : "patient";
             await axiosSecure.post("/auth/register", {
-              role: pending.role === "doctor" ? "doctor" : "patient",
+              role,
               name: pending.name || user.displayName || undefined,
               phone: pending.phone || undefined,
               photoUrl: pending.photoUrl || user.photoURL || undefined,
             });
           } catch (err) {
-            if (err?.response?.data?.error?.code !== "already_registered") {
-              setError(
-                err?.response?.data?.error?.message ||
-                  "Could not create your account. Please try again."
-              );
+            const code = err?.response?.data?.error?.code;
+            if (code !== "already_registered") {
+              if (err?.response?.status === 403 && code === "not_invited") {
+                setError(
+                  "আপনার ইমেইলটি এখনো কোনো ডাক্তার অ্যাসিস্ট্যান্ট হিসেবে যোগ করেননি। ডাক্তারকে আপনার ইমেইল যোগ করতে বলুন, তারপর আবার চেষ্টা করুন।"
+                );
+              } else {
+                setError(
+                  err?.response?.data?.error?.message ||
+                    "Could not create your account. Please try again."
+                );
+              }
               return;
             }
           }

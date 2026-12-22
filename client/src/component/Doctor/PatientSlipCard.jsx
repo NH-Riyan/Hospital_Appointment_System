@@ -59,6 +59,19 @@ const PatientSlipCard = ({
   const recordCount = records.length;
   const isReportReview = appointment.type === "report_review";
   const shownStatus = displayStatus(appointment);
+  const arrivedTime =
+    shownStatus === "checked_in" && appointment.checkedInAt
+      ? (() => {
+          const dt = new Date(appointment.checkedInAt);
+          return Number.isNaN(dt.getTime())
+            ? ""
+            : dt.toLocaleTimeString("en-US", {
+                timeZone: "Asia/Dhaka",
+                hour: "numeric",
+                minute: "2-digit",
+              });
+        })()
+      : "";
   const canComplete = (isWaiting || appointment.status === "no_show") && allowComplete && !isSuspended;
   const showCallIn =
     canCallIn &&
@@ -308,7 +321,9 @@ const PatientSlipCard = ({
           #{appointment.serialNo}
         </span>
         <StatusBadge tone={STATUS_TONE[shownStatus]}>
-          {STATUS_LABEL[shownStatus] || appointment.status}
+          {arrivedTime
+            ? `Arrived ${arrivedTime}`
+            : STATUS_LABEL[shownStatus] || appointment.status}
         </StatusBadge>
       </div>
     </article>

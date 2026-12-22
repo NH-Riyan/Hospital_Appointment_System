@@ -14,25 +14,37 @@ const readPendingRegistration = () => {
   }
 };
 
+const NOT_INVITED_MESSAGE =
+  "আপনার ইমেইলটি এখনো কোনো ডাক্তার অ্যাসিস্ট্যান্ট হিসেবে যোগ করেননি। ডাক্তারকে আপনার ইমেইল যোগ করতে বলুন, তারপর আবার চেষ্টা করুন।";
+
 // Shown when Firebase sign-up worked but the server has no account for the user yet.
 const FinishRegistration = () => {
   const { user, logOut } = useContext(AuthContext);
   const axiosSecure = useAxiosSecure();
   const { refetch } = useMe();
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
   const pending = useMemo(readPendingRegistration, []);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(() =>
+    pending?.notInvited ? NOT_INVITED_MESSAGE : ""
+  );
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm({
     defaultValues: {
       name: pending?.name || user?.displayName || "",
       phone: pending?.phone || "",
-      role: pending?.role === "doctor" || pending?.role === "patient" ? pending.role : "patient",
+      role:
+        pending?.role === "doctor" ||
+        pending?.role === "patient" ||
+        pending?.role === "assistant"
+          ? pending.role
+          : "patient",
     },
   });
+  const selectedRole = watch("role");
 
   const onSubmit = async ({ role, name, phone }) => {
     setSubmitting(true);
@@ -47,9 +59,14 @@ const FinishRegistration = () => {
       sessionStorage.removeItem("pendingRegistration");
       await refetch();
     } catch (err) {
-      if (err.response?.data?.error?.code === "already_registered") {
+      const code = err.response?.data?.error?.code;
+      if (code === "already_registered") {
         sessionStorage.removeItem("pendingRegistration");
         await refetch();
+        return;
+      }
+      if (err.response?.status === 403 && code === "not_invited") {
+        setError(NOT_INVITED_MESSAGE);
         return;
       }
       setError(err.response?.data?.error?.message || "Could not finish registration. Please try again.");
@@ -88,7 +105,13 @@ const FinishRegistration = () => {
             >
               <option value="patient">Patient</option>
               <option value="doctor">Doctor</option>
+              <option value="assistant">Assistant</option>
             </select>
+            {selectedRole === "assistant" && (
+              <p className="app-help">
+                Use the email your doctor added. You can only sign up after they add you.
+              </p>
+            )}
             {errors.role && <p className="app-error-text">{errors.role.message}</p>}
           </div>
 

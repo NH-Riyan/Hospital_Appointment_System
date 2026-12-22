@@ -49,6 +49,8 @@ export type AppointmentDto = {
   cancelledAt: string | null;
   cancelReason: string | null;
   completedAt: string | null;
+  /** When the patient was marked as arrived. */
+  checkedInAt: string | null;
   createdAt: string;
 };
 
@@ -71,6 +73,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       cancelledAt: appointments.cancelledAt,
       cancelReason: appointments.cancelReason,
       completedAt: appointments.completedAt,
+      checkedInAt: appointments.checkedInAt,
       createdAt: appointments.createdAt,
       doctorId: doctors.id,
       doctorName: users.name,
@@ -187,6 +190,7 @@ export async function loadAppointments(db: Db, where: SQL | undefined, orderBy: 
       cancelledAt: r.cancelledAt ? r.cancelledAt.toISOString() : null,
       cancelReason: r.cancelReason ?? null,
       completedAt: r.completedAt ? r.completedAt.toISOString() : null,
+      checkedInAt: r.checkedInAt ? r.checkedInAt.toISOString() : null,
       createdAt: r.createdAt.toISOString(),
     };
   });

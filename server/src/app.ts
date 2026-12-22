@@ -19,8 +19,10 @@ import { siteReviewsRouter } from "./modules/site-reviews/routes";
 import { notificationsRouter } from "./modules/notifications/routes";
 import { waitlistRouter } from "./modules/waitlist/routes";
 import { symptomsRouter } from "./modules/symptoms/routes";
+import { assistantsRouter } from "./modules/assistants/routes";
 import { errorHandler, notFoundHandler } from "./lib/errors";
 import type { JsonChat } from "./lib/ai";
+import type { AccountAdmin } from "./auth/verify";
 import { doctorStatsRouter } from "./modules/doctor-self/stats";
 
 export type RateLimits = {
@@ -39,6 +41,8 @@ export type AppDeps = {
   rateLimits?: RateLimits;
   /** OpenAI-compatible JSON chat for the allergy check; null or absent when no AI key is set. */
   aiChat?: JsonChat | null;
+  /** Creates sign-in accounts for staff the admin adds; null or absent when not configured. */
+  accounts?: AccountAdmin | null;
 };
 
 // CLIENT_ORIGIN may list several origins separated by commas (for example the
@@ -93,6 +97,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(notificationsRouter(deps));
   api.use(waitlistRouter(deps));
   api.use(symptomsRouter(deps));
+  api.use(assistantsRouter(deps));
   // Module routers are mounted here by later tasks.
   app.use("/api", api);
 

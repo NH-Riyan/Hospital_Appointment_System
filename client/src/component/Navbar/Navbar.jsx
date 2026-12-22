@@ -15,8 +15,10 @@ import {
   FaShieldAlt,
   FaSignOutAlt,
   FaTimes,
+  FaUpload,
   FaUser,
   FaUserMd,
+  FaUserTie,
   FaUsers,
 } from "react-icons/fa";
 import { getInitials } from "../../utils/doctorName";
@@ -57,18 +59,27 @@ const Navbar = () => {
                 ["/appointments", "Appointments", FaCalendarCheck],
                 ["/practice", "My practice", FaChartBar],
               ]
-            : [
-                ["/", "Home", FaHospital],
-                ["/appointments", "Appointments", FaCalendarCheck],
-                ["/tests", "Lab tests", FaFlask],
-                ["/user-reports", "Lab orders", FaClipboardList],
-              ];
+            : role === "assistant"
+              ? [["/", "Patients", FaCalendarCheck]]
+              : role === "staff"
+                ? [
+                    ["/reports", "Lab orders", FaClipboardList],
+                    ["/admin/direct-upload", "Upload report", FaUpload],
+                    ["/admin/report-history", "Report history", FaHistory],
+                  ]
+                : [
+                    ["/", "Home", FaHospital],
+                    ["/appointments", "Appointments", FaCalendarCheck],
+                    ["/tests", "Lab tests", FaFlask],
+                    ["/user-reports", "Lab orders", FaClipboardList],
+                  ];
 
   // Secondary admin & patient pages: in the account menu on desktop, listed in the mobile panel.
   const accountLinks =
     role === "admin"
       ? [
           // Report history and Direct upload live on Lab orders; Departments on Doctors.
+          ["/admin/staff", "Staff", FaUserTie],
           ["/admin/audit-log", "Audit log", FaShieldAlt],
         ]
       : role === "patient"
@@ -212,7 +223,7 @@ const Navbar = () => {
                     <p className="text-sm font-semibold text-ink truncate">{displayName}</p>
                     <p className="text-xs text-muted break-all">{me?.email || user?.email}</p>
                   </div>
-                  {role !== "admin" && (
+                  {role !== "admin" && role !== "assistant" && role !== "staff" && (
                     <Link
                       role="menuitem"
                       to="/dashboard/profile"

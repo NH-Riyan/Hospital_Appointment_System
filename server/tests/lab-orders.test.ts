@@ -465,16 +465,18 @@ describe("POST /api/admin/lab-orders/:id/cancel", () => {
     expect(row.status).toBe("completed");
   });
 
-  it("404 unknown or malformed id; 400 unknown field or long reason; staff allowed; patient 403", async () => {
+  it("404 unknown or malformed id; 400 unknown field or long reason; admin only (staff and patient 403)", async () => {
     const a = await patientSetup();
+    const ad = await admin();
     const s = await makeStaff();
-    expect((await cancel(s.uid, randomUUID())).status).toBe(404);
-    expect((await cancel(s.uid, "not-a-uuid")).status).toBe(404);
+    expect((await cancel(ad.uid, randomUUID())).status).toBe(404);
+    expect((await cancel(ad.uid, "not-a-uuid")).status).toBe(404);
     const o = await order(a.uid, { testCodes: ["cbc"] });
-    expect((await cancel(s.uid, o.body.id, { extra: 1 })).status).toBe(400);
-    expect((await cancel(s.uid, o.body.id, { reason: "x".repeat(201) })).status).toBe(400);
+    expect((await cancel(ad.uid, o.body.id, { extra: 1 })).status).toBe(400);
+    expect((await cancel(ad.uid, o.body.id, { reason: "x".repeat(201) })).status).toBe(400);
     expect((await cancel(a.uid, o.body.id)).status).toBe(403);
-    expect((await cancel(s.uid, o.body.id)).status).toBe(200);
+    expect((await cancel(s.uid, o.body.id)).status).toBe(403);
+    expect((await cancel(ad.uid, o.body.id)).status).toBe(200);
   });
 });
 

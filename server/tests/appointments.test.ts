@@ -149,6 +149,7 @@ describe("GET /api/appointments/mine", () => {
       cancelledAt: null,
       cancelReason: null,
       completedAt: null,
+      checkedInAt: null,
       createdAt: expect.any(String),
     });
     expect(r.body[1].records).toEqual([]);

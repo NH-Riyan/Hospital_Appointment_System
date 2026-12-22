@@ -1,7 +1,7 @@
 import { config, type Config } from "./config";
 import { createDb } from "./db/client";
 import { createApp } from "./app";
-import { firebaseVerifier } from "./auth/verify";
+import { firebaseAccountAdmin, firebaseVerifier } from "./auth/verify";
 import { cloudinaryStorage } from "./storage/storage";
 import { openAiCompatibleChat } from "./lib/ai";
 
@@ -33,6 +33,7 @@ export function buildProductionApp() {
   const app = createApp({
     db,
     verifyToken: firebaseVerifier(config),
+    accounts: firebaseAccountAdmin(config),
     storage: cloudinaryStorage(),
     now: () => new Date(),
     aiChat: aiKey ? openAiCompatibleChat({ baseUrl: config.AI_BASE_URL, apiKey: aiKey, model: config.AI_MODEL }) : null,

@@ -9,6 +9,7 @@ import {
   HiOutlineXCircle,
 } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import useMe from "../../component/Hooks/useMe";
 import Pagination from "../../component/Admin/Pagination";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import {
@@ -59,6 +60,8 @@ function dedupeOrders(rawOrders) {
 
 const Reports = () => {
   const axiosSecure = useAxiosSecure();
+  const { me } = useMe();
+  const canCancel = me?.role === "admin";
   const [searchParams, setSearchParams] = useSearchParams();
   const rawStatus = searchParams.get("status") || "";
   const status = VALID_STATUSES.has(rawStatus) ? rawStatus : "pending";
@@ -145,6 +148,7 @@ const Reports = () => {
   });
 
   const confirmCancel = async (order) => {
+    if (!canCancel) return;
     const result = await Swal.fire({
       title: "Cancel this lab order?",
       text: `${order.patient?.fullName || "The patient"}'s order will move to Cancelled and can no longer get a report.`,
@@ -324,14 +328,16 @@ const Reports = () => {
                       <div className="flex items-center gap-2">
                         {order.status === "pending" ? (
                           <>
-                            <button
-                              type="button"
-                              onClick={() => confirmCancel(order)}
-                              disabled={cancellingId === order.id}
-                              className="app-action app-action-danger app-action-sm"
-                            >
-                              {cancellingId === order.id ? "Cancelling…" : "Cancel order"}
-                            </button>
+                            {canCancel && (
+                              <button
+                                type="button"
+                                onClick={() => confirmCancel(order)}
+                                disabled={cancellingId === order.id}
+                                className="app-action app-action-danger app-action-sm"
+                              >
+                                {cancellingId === order.id ? "Cancelling…" : "Cancel order"}
+                              </button>
+                            )}
                             <Link
                               to={`/admin/report-submit/${order.id}`}
                               className="app-action app-action-sm"

@@ -1,3 +1,4 @@
+import { checkInVisit, returnVisit, skipVisit, startVisit, undoCheckInVisit, type VisitRow } from "./visit-actions";
 import { Router } from "express";
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -447,80 +448,21 @@ export function appointmentsRouter(deps: AppDeps): Router {
     return row;
   }
 
-  // Calls a waiting patient in: today only, one patient with the doctor at a time.
-  router.post("/doctor/appointments/:id/start", authenticate(deps), requireRole("doctor"), async (req, res) => {
-    const id = String(req.params.id);
-    const row = await ownAppointment(id, req.user!.id);
-    if (row.date !== dhakaToday(deps.now())) {
-      throw new HttpError(409, "not_today", "Only today's patients can be called in");
-    }
-    const started = await db.transaction(async (tx) => {
-      // Lock the doctor's row so two quick clicks cannot start two visits.
-      await tx.select({ id: doctors.id }).from(doctors).where(eq(doctors.id, row.doctorId)).for("update");
-      const [busy] = await tx
-        .select({ id: appointments.id, serialNo: appointments.serialNo })
-        .from(appointments)
-        .where(
-          and(
-            eq(appointments.doctorId, row.doctorId),
-            eq(appointments.date, row.date),
-            eq(appointments.status, "in_progress"),
-          ),
-        );
-      if (busy && busy.id !== id) {
-        throw new HttpError(409, "visit_in_progress", `Serial ${busy.serialNo} is still with you. Finish that visit first.`, {
-          serialNo: busy.serialNo,
-        });
-      }
-      return tx
-        .update(appointments)
-        .set({ status: "in_progress" })
-        .where(and(eq(appointments.id, id), inArray(appointments.status, ["booked", "checked_in", "no_show", "in_progress"])))
-        .returning({ id: appointments.id });
+  // Queue actions (shared with the doctor's assistant, see visit-actions.ts).
+  const doctorVisitAction = (path: string, action: (row: VisitRow) => Promise<void>) =>
+    router.post(`/doctor/appointments/:id/${path}`, authenticate(deps), requireRole("doctor"), async (req, res) => {
+      const id = String(req.params.id);
+      const row = await ownAppointment(id, req.user!.id);
+      await action({ id, doctorId: row.doctorId, date: row.date });
+      const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
+      res.json(dto);
     });
-    if (started.length === 0) {
-      throw new HttpError(409, "invalid_transition", "This patient cannot be called in");
-    }
-    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
-    res.json(dto);
-  });
-
-  // Skips a patient whose turn came but who is not there. They stop counting as "ahead" for
-  // the others; if they arrive later the doctor can still call them in (start allows no_show).
+  doctorVisitAction("start", (row) => startVisit(db, row, deps.now()));
   // Uses the no_show status: during the session the app shows it as "Skipped".
-  router.post("/doctor/appointments/:id/skip", authenticate(deps), requireRole("doctor"), async (req, res) => {
-    const id = String(req.params.id);
-    const row = await ownAppointment(id, req.user!.id);
-    if (row.date !== dhakaToday(deps.now())) {
-      throw new HttpError(409, "not_today", "Only today's patients can be skipped");
-    }
-    const updated = await db
-      .update(appointments)
-      .set({ status: "no_show" })
-      .where(and(eq(appointments.id, id), inArray(appointments.status, ["booked", "checked_in", "in_progress"])))
-      .returning({ id: appointments.id });
-    if (updated.length === 0) {
-      throw new HttpError(409, "invalid_transition", "This patient cannot be skipped");
-    }
-    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
-    res.json(dto);
-  });
-
-  // Undo a call-in made by mistake: the patient goes back to waiting with the same serial.
-  router.post("/doctor/appointments/:id/return", authenticate(deps), requireRole("doctor"), async (req, res) => {
-    const id = String(req.params.id);
-    await ownAppointment(id, req.user!.id);
-    const updated = await db
-      .update(appointments)
-      .set({ status: "booked" })
-      .where(and(eq(appointments.id, id), eq(appointments.status, "in_progress")))
-      .returning({ id: appointments.id });
-    if (updated.length === 0) {
-      throw new HttpError(409, "invalid_transition", "This patient is not with you right now");
-    }
-    const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
-    res.json(dto);
-  });
+  doctorVisitAction("skip", (row) => skipVisit(db, row, deps.now()));
+  doctorVisitAction("return", (row) => returnVisit(db, row));
+  doctorVisitAction("check-in", (row) => checkInVisit(db, row, deps.now()));
+  doctorVisitAction("undo-check-in", (row) => undoCheckInVisit(db, row));
 
   // The same patient's earlier completed visits with this doctor, newest first, for continuity of care.
   router.get("/doctor/appointments/:id/previous-visits", authenticate(deps), requireRole("doctor"), async (req, res) => {

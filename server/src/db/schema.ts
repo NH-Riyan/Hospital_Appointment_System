@@ -19,7 +19,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
-export const roleEnum = pgEnum("role", ["patient", "doctor", "admin", "staff"]);
+export const roleEnum = pgEnum("role", ["patient", "doctor", "admin", "staff", "assistant"]);
 export const doctorStatusEnum = pgEnum("doctor_status", ["draft", "pending", "approved", "rejected", "suspended"]);
 export const apptTypeEnum = pgEnum("appt_type", ["consultation", "report_review"]);
 export const apptStatusEnum = pgEnum("appt_status", [
@@ -235,6 +235,8 @@ export const appointments = pgTable(
     cancelledByUserId: uuid("cancelled_by_user_id").references(() => users.id),
     cancelReason: text("cancel_reason"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** When the doctor's assistant (or the doctor) marked the patient as arrived. */
+    checkedInAt: timestamp("checked_in_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -451,4 +453,23 @@ export const auditLogs = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("audit_logs_created_at_idx").on(t.createdAt), index("audit_logs_action_idx").on(t.action)],
+);
+
+/**
+ * A doctor's personal assistant, invited by email. The invited person registers with that email
+ * as role "assistant" and then sees only this doctor's appointment list (no records, notes or
+ * prescriptions). Deleting the row removes the access at once.
+ */
+export const doctorAssistants = pgTable(
+  "doctor_assistants",
+  {
+    id: id(),
+    doctorId: uuid("doctor_id")
+      .notNull()
+      .references(() => doctors.id, { onDelete: "cascade" }),
+    /** Stored lowercased. */
+    email: text("email").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("doctor_assistants_doctor_email_unique").on(t.doctorId, t.email), index("doctor_assistants_email_idx").on(t.email)],
 );

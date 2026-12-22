@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireUser } from "../../auth/middleware";
 import type { Db } from "../../db/client";
-import { doctors, patients, users } from "../../db/schema";
+import { doctorAssistants, doctors, patients, users } from "../../db/schema";
+import { assistedDoctors } from "../assistants/service";
 import { HttpError } from "../../lib/errors";
 import { parse } from "../../lib/validate";
 
@@ -17,7 +18,7 @@ const photoUrlSchema = z
   .refine((u) => u.startsWith("https://"), "photoUrl must be an https URL");
 
 const registerSchema = z.object({
-  role: z.enum(["patient", "doctor"]),
+  role: z.enum(["patient", "doctor", "assistant"]),
   name: z.string().trim().min(1).max(120),
   phone: z.string().trim().max(20).optional(),
   photoUrl: photoUrlSchema.optional(),
@@ -46,6 +47,8 @@ async function buildMe(db: Db, user: { id: string; role: string; name: string; e
       me.doctorId = d.id;
       me.doctorStatus = d.status;
     }
+  } else if (user.role === "assistant") {
+    me.assistantFor = await assistedDoctors(db, user.email);
   }
   return me;
 }
@@ -66,6 +69,15 @@ export function usersRouter(deps: AppDeps): Router {
       .where(or(eq(users.firebaseUid, firebase.uid), eq(users.email, firebase.email)))
       .limit(1);
     if (existing) throw exists();
+    // An assistant account is only for an email a doctor has added as their assistant.
+    if (body.role === "assistant") {
+      const [invite] = await db
+        .select({ id: doctorAssistants.id })
+        .from(doctorAssistants)
+        .where(eq(doctorAssistants.email, firebase.email.toLowerCase()))
+        .limit(1);
+      if (!invite) throw new HttpError(403, "not_invited", "No doctor has added this email as an assistant yet");
+    }
 
     let created;
     try {
@@ -83,7 +95,7 @@ export function usersRouter(deps: AppDeps): Router {
           .returning();
         if (body.role === "patient") {
           await tx.insert(patients).values({ accountUserId: user.id, relation: "self", fullName: body.name, phone: body.phone ?? null });
-        } else {
+        } else if (body.role === "doctor") {
           await tx.insert(doctors).values({ userId: user.id });
         }
         return user;

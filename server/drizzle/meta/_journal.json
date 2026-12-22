@@ -106,6 +106,13 @@
       "when": 1797921974106,
       "tag": "0014_fearless_zeigeist",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797942730307,
+      "tag": "0015_cooing_lord_hawal",
+      "breakpoints": true
     }
   ]
 }
