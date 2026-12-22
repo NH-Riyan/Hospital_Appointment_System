@@ -246,6 +246,40 @@ export const appointments = pgTable(
   ],
 );
 
+export const waitlistStatusEnum = pgEnum("waitlist_status", ["waiting", "offered", "booked", "expired", "cancelled"]);
+
+/**
+ * A patient waiting for a serial on a full day. When a serial frees up, the oldest
+ * waiting entry gets an offer that holds the seat until offer_expires_at.
+ */
+export const waitlistEntries = pgTable(
+  "waitlist_entries",
+  {
+    id: id(),
+    patientId: uuid("patient_id")
+      .notNull()
+      .references(() => patients.id),
+    doctorId: uuid("doctor_id")
+      .notNull()
+      .references(() => doctors.id, { onDelete: "cascade" }),
+    joinedByUserId: uuid("joined_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    date: date("date").notNull(),
+    status: waitlistStatusEnum("status").notNull().default("waiting"),
+    offeredAt: timestamp("offered_at", { withTimezone: true }),
+    offerExpiresAt: timestamp("offer_expires_at", { withTimezone: true }),
+    appointmentId: uuid("appointment_id").references(() => appointments.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("waitlist_active_patient_doctor_date")
+      .on(t.patientId, t.doctorId, t.date)
+      .where(sql`${t.status} in ('waiting', 'offered')`),
+    index("waitlist_doctor_date_idx").on(t.doctorId, t.date),
+  ],
+);
+
 export type PrescriptionMedicine = {
   name: string;
   /** e.g. "500 mg" */
@@ -301,6 +335,8 @@ export const notificationKindEnum = pgEnum("notification_kind", [
   "lab_order_cancelled",
   "visit_reminder",
   "follow_up_due",
+  "turn_near",
+  "waitlist_offer",
 ]);
 
 /** In-app messages to a user about something that happened to their bookings or orders. */

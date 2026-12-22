@@ -117,7 +117,7 @@ export async function searchDoctors(db: Db, query: SearchQuery, now: Date) {
     .orderBy(...order);
   const ids = rows.map((r) => r.id);
   const [counts, leaves, scheduleState] = await Promise.all([
-    bookedCounts(db, ids, [date]),
+    bookedCounts(db, ids, [date], now),
     leaveKeys(db, ids, [date]),
     loadScheduleState(db, ids),
   ]);

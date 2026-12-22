@@ -1,11 +1,12 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { appointmentRecords, appointments, doctorLeaves, doctors, medicalRecords, patients, users } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
-import { bookingWindow, estimatedTime } from "../../lib/time";
+import { addDays, bookingWindow, estimatedTime } from "../../lib/time";
 import { isClosedForToday, isOpen } from "../doctors/availability";
 import { sessionFor } from "../doctors/schedules";
+import { closeEntryOnBooking, liveOfferCounts, ownLiveOffer } from "../waitlist/service";
 
 export type ApptType = (typeof appointments.$inferSelect)["type"];
 
@@ -28,6 +29,38 @@ export type BookingResult = {
   type: ApptType;
   doctorName: string;
 };
+
+/** A report review (lower fee) is for results of a consultation with the same doctor at most this many days earlier. */
+export const REPORT_REVIEW_DAYS = 14;
+
+type DbOrTx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * The patient's latest completed consultation with this doctor before `beforeDate`
+ * (a far date gives the latest one), with the last date a report review can be booked on.
+ */
+export async function reportReviewBasis(
+  db: DbOrTx,
+  patientId: string,
+  doctorId: string,
+  beforeDate = "9999-12-31",
+): Promise<{ visit: { id: string; date: string } | null; validUntil: string | null }> {
+  const [visit] = await db
+    .select({ id: appointments.id, date: appointments.date })
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.patientId, patientId),
+        eq(appointments.doctorId, doctorId),
+        eq(appointments.type, "consultation"),
+        eq(appointments.status, "completed"),
+        lt(appointments.date, beforeDate),
+      ),
+    )
+    .orderBy(desc(appointments.date))
+    .limit(1);
+  return visit ? { visit, validUntil: addDays(visit.date, REPORT_REVIEW_DAYS) } : { visit: null, validUntil: null };
+}
 
 const ACTIVE_UNIQUE = "appointments_active_patient_doctor_date";
 
@@ -72,6 +105,17 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
         .where(and(eq(patients.id, input.patientId), eq(patients.accountUserId, input.userId)));
       if (!patient) throw new HttpError(403, "forbidden", "That patient profile is not yours");
 
+      if (input.type === "report_review") {
+        const basis = await reportReviewBasis(tx, patient.id, doctor.id, input.date);
+        if (!basis.validUntil || input.date > basis.validUntil) {
+          throw new HttpError(
+            422,
+            "report_review_not_eligible",
+            `A report review needs a completed consultation with this doctor in the ${REPORT_REVIEW_DAYS} days before`,
+          );
+        }
+      }
+
       // Checked before capacity so a patient who already holds a serial hears
       // "already booked", not "doctor full".
       const [existing] = await tx
@@ -96,8 +140,12 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
         })
         .from(appointments)
         .where(and(eq(appointments.doctorId, doctor.id), eq(appointments.date, input.date)));
+      // Seats held by live waitlist offers count as taken, except the one offered to this patient.
+      const offers = (await liveOfferCounts(tx, [doctor.id], [input.date], now)).get(`${doctor.id}|${input.date}`) ?? 0;
+      const ownOffer = await ownLiveOffer(tx, patient.id, doctor.id, input.date, now);
+      const held = offers - (ownOffer ? 1 : 0);
       // isOpen is the shared "bookable" verdict; closed-for-today was already ruled out above.
-      if (!isOpen({ capacity: schedule.maxPatients, booked: active, endTime: schedule.endTime, date: input.date, now })) {
+      if (!isOpen({ capacity: schedule.maxPatients, booked: active + held, endTime: schedule.endTime, date: input.date, now })) {
         throw new HttpError(409, "doctor_full", "No serials remaining for that day");
       }
 
@@ -130,6 +178,7 @@ export async function bookAppointment(db: Db, input: BookingInput, now: Date): P
           notes: input.notes ?? null,
         })
         .returning({ id: appointments.id });
+      await closeEntryOnBooking(tx, { patientId: patient.id, doctorId: doctor.id, date: input.date, appointmentId: appt.id });
       if (recordIds.length) {
         await tx.insert(appointmentRecords).values(recordIds.map((recordId) => ({ appointmentId: appt.id, recordId })));
       }

@@ -3,13 +3,14 @@ import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import useFamily, { RELATION_LABELS } from "../../component/Family/useFamily";
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../../component/UI";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 import { ACCEPT_ATTR, CATEGORIES, categoryLabel, formatSize, validateRecordFile } from "../../utils/records";
 import { doctorDisplayName } from "../../utils/doctorName";
 
-const UploadForm = () => {
+const UploadForm = ({ family, self, hasMembers }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const fileRef = useRef(null);
@@ -17,8 +18,11 @@ const UploadForm = () => {
   const [title, setTitle] = useState("");
   const [testDate, setTestDate] = useState("");
   const [facility, setFacility] = useState("");
+  const [patientId, setPatientId] = useState("");
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
+
+  const selectedPatientId = patientId || self?.id || "";
 
   const upload = useMutation({
     mutationFn: async () => {
@@ -27,6 +31,9 @@ const UploadForm = () => {
       form.append("title", title.trim());
       if (testDate) form.append("testDate", testDate);
       if (facility.trim()) form.append("facility", facility.trim());
+      if (self && selectedPatientId && selectedPatientId !== self.id) {
+        form.append("patientId", selectedPatientId);
+      }
       form.append("file", file);
       return (await axiosSecure.post("/records", form)).data;
     },
@@ -56,6 +63,25 @@ const UploadForm = () => {
   return (
     <form onSubmit={submit} className="app-surface p-5 sm:p-6 grid gap-4 sm:grid-cols-2" aria-label="Upload a record" noValidate>
       <h2 className="app-section-title sm:col-span-2">Upload a record</h2>
+      {hasMembers && (
+        <div className="app-field sm:col-span-2">
+          <label htmlFor="record-patient" className="app-label">Whose record is this?</label>
+          <select
+            id="record-patient"
+            className="app-input app-select"
+            value={selectedPatientId}
+            onChange={(e) => setPatientId(e.target.value)}
+          >
+            {family.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.relation === "self"
+                  ? `You (${person.fullName})`
+                  : `${person.fullName} (${RELATION_LABELS[person.relation] || person.relation})`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="app-field">
         <label htmlFor="record-category" className="app-label">Category</label>
         <select id="record-category" className="app-input app-select" value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -106,6 +132,12 @@ const RecordsLibrary = () => {
   const rawCategory = searchParams.get("category") || "";
   const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : "";
   const [deletingIds, setDeletingIds] = useState(() => new Set());
+  const [filterPatientId, setFilterPatientId] = useState("");
+  const { family, self, members } = useFamily();
+  const hasMembers = members.length > 0;
+  const activeFilterPatientId =
+    hasMembers && family.some((p) => p.id === filterPatientId) ? filterPatientId : "";
+  const nameById = new Map(family.map((p) => [p.id, p.fullName]));
 
   const handleCategoryChange = (nextCategory) => {
     const next = new URLSearchParams(searchParams);
@@ -117,9 +149,13 @@ const RecordsLibrary = () => {
     setSearchParams(next, { replace: true });
   };
 
+  const params = {};
+  if (category) params.category = category;
+  if (activeFilterPatientId) params.patientId = activeFilterPatientId;
+
   const { data: records = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ["records", "mine", category],
-    queryFn: async () => (await axiosSecure.get("/records/mine", { params: category ? { category } : {} })).data,
+    queryKey: ["records", "mine", category, activeFilterPatientId],
+    queryFn: async () => (await axiosSecure.get("/records/mine", { params })).data,
   });
 
   const remove = useMutation({
@@ -159,7 +195,7 @@ const RecordsLibrary = () => {
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
         <PageHeader title="My records" description="Upload and keep your test reports, scans and prescriptions in one private place." />
-        <UploadForm />
+        <UploadForm family={family} self={self} hasMembers={hasMembers} />
 
         <section className="space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -180,14 +216,52 @@ const RecordsLibrary = () => {
             </div>
           </div>
 
+          {hasMembers && (
+            <div>
+              <div className="app-tabs w-full sm:w-auto" role="tablist" aria-label="Filter records by person">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFilterPatientId === ""}
+                  onClick={() => setFilterPatientId("")}
+                  className="app-tab flex-1 sm:flex-initial"
+                >
+                  Everyone
+                </button>
+                {family.map((person) => (
+                  <button
+                    key={person.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeFilterPatientId === person.id}
+                    onClick={() => setFilterPatientId(person.id)}
+                    className="app-tab flex-1 sm:flex-initial"
+                  >
+                    {person.relation === "self" ? "You" : person.fullName}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {isLoading ? (
             <LoadingState label="Loading your records" />
           ) : isError ? (
             <ErrorState title="Failed to load your records" onRetry={refetch} />
           ) : records.length === 0 ? (
             <EmptyState
-              title={category ? "No records in this category" : "No records yet"}
-              description={category ? "Try another category or upload a new record." : "Upload your first record above."}
+              title={
+                category
+                  ? "No records in this category"
+                  : activeFilterPatientId
+                    ? "No records for this person"
+                    : "No records yet"
+              }
+              description={
+                category || activeFilterPatientId
+                  ? "Try another filter or upload a new record."
+                  : "Upload your first record above."
+              }
             />
           ) : (
             <>
@@ -208,6 +282,11 @@ const RecordsLibrary = () => {
                       <tr key={r.id}>
                         <td className="font-semibold text-ink text-[15px] max-w-xs break-words">
                           {r.title}
+                          {hasMembers && nameById.get(r.patientId) && (
+                            <span className="block text-xs font-normal text-muted mt-0.5">
+                              {nameById.get(r.patientId)}
+                            </span>
+                          )}
                         </td>
                         <td className="text-[15px] text-ink whitespace-nowrap">
                           {categoryLabel(r.category)}
@@ -258,6 +337,9 @@ const RecordsLibrary = () => {
                           {r.source === "hospital" ? "Hospital" : "Uploaded by you"}
                         </StatusBadge>
                       </div>
+                      {hasMembers && nameById.get(r.patientId) && (
+                        <p className="text-xs text-muted mt-0.5">{nameById.get(r.patientId)}</p>
+                      )}
                       <p className="text-sm text-muted mt-1 tabular-nums">
                         {categoryLabel(r.category)}
                         {r.testDate ? ` · ${r.testDate}` : ""}

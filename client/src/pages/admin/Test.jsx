@@ -9,6 +9,8 @@ import {
 } from "react-icons/hi2";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import useFamily from "../../component/Family/useFamily";
+import PatientPicker from "../../component/Family/PatientPicker";
 import SearchField from "../../component/Admin/SearchField";
 import {
   EmptyState,
@@ -37,7 +39,12 @@ const Test = () => {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
   const [selected, setSelected] = useState([]);
+  const [patientId, setPatientId] = useState("");
   const [message, setMessage] = useState("");
+
+  const { family, self, members } = useFamily();
+  const activePatientId = patientId || self?.id || "";
+  const isForMember = Boolean(self && activePatientId && activePatientId !== self.id);
 
   const {
     data: catalog = [],
@@ -52,12 +59,11 @@ const Test = () => {
   });
 
   const order = useMutation({
-    mutationFn: async () =>
-      (
-        await axiosSecure.post("/lab-orders", {
-          testCodes: selected.map((t) => t.code),
-        })
-      ).data,
+    mutationFn: async () => {
+      const body = { testCodes: selected.map((t) => t.code) };
+      if (isForMember) body.patientId = activePatientId;
+      return (await axiosSecure.post("/lab-orders", body)).data;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["labOrders"] });
       setSelected([]);
@@ -190,6 +196,15 @@ const Test = () => {
                 <p role="alert" className="app-notice app-notice-danger">
                   {message}
                 </p>
+              )}
+
+              {members.length > 0 && (
+                <PatientPicker
+                  family={family}
+                  value={activePatientId}
+                  onChange={setPatientId}
+                  legend="Who are the tests for?"
+                />
               )}
 
               <button

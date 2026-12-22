@@ -92,6 +92,20 @@
       "when": 1797879705834,
       "tag": "0012_demonic_yellow_claw",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797918629272,
+      "tag": "0013_wooden_darkhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797921974106,
+      "tag": "0014_fearless_zeigeist",
+      "breakpoints": true
     }
   ]
 }

@@ -1,19 +1,24 @@
 import { Router } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { patients, users } from "../../db/schema";
+import { appointments, labOrders, medicalRecords, patients, relationEnum, users } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
+import { isUuid } from "../../lib/ids";
 import { dhakaToday, isDateString } from "../../lib/time";
 import { parse } from "../../lib/validate";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
+/** Family members one account can hold, besides the account holder. */
+export const FAMILY_LIMIT = 10;
+const FAMILY_RELATIONS = ["father", "mother", "child", "spouse", "sibling", "other"] as const satisfies readonly (typeof relationEnum.enumValues)[number][];
 
 function toDto(p: typeof patients.$inferSelect) {
   return {
     id: p.id,
     patientCode: p.patientCode,
+    relation: p.relation,
     fullName: p.fullName,
     dob: p.dob ?? null,
     gender: p.gender ?? null,
@@ -60,6 +65,75 @@ export function patientsRouter(deps: AppDeps): Router {
     if (!row) throw new HttpError(404, "not_found", "Patient profile not found");
     return row;
   }
+
+  const memberSchema = updateSchema
+    .extend({ relation: z.enum(FAMILY_RELATIONS) })
+    .partial();
+  const createMemberSchema = memberSchema.required({ fullName: true, relation: true });
+
+  /** A family member of this account (never the account holder's own profile). */
+  async function ownMember(userId: string, id: string) {
+    const notFound = new HttpError(404, "not_found", "Family member not found");
+    if (!isUuid(id)) throw notFound;
+    const [row] = await db
+      .select()
+      .from(patients)
+      .where(and(eq(patients.id, id), eq(patients.accountUserId, userId), ne(patients.relation, "self")));
+    if (!row) throw notFound;
+    return row;
+  }
+
+  // The account holder first, then family members in the order they were added.
+  router.get("/patients/family", ...guard, async (req, res) => {
+    const rows = await db
+      .select()
+      .from(patients)
+      .where(eq(patients.accountUserId, req.user!.id))
+      .orderBy(sql`${patients.relation} = 'self' desc`, asc(patients.createdAt));
+    res.json(rows.map(toDto));
+  });
+
+  router.post("/patients/family", ...guard, async (req, res) => {
+    const body = parse(createMemberSchema, req.body ?? {});
+    const created = await db.transaction(async (tx) => {
+      // Locks the account row so two adds at once cannot pass the limit together.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, req.user!.id)).for("update");
+      const [{ n }] = await tx
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(patients)
+        .where(and(eq(patients.accountUserId, req.user!.id), ne(patients.relation, "self")));
+      if (n >= FAMILY_LIMIT) {
+        throw new HttpError(409, "family_limit", `An account can hold up to ${FAMILY_LIMIT} family members`);
+      }
+      const [row] = await tx
+        .insert(patients)
+        .values({ ...body, accountUserId: req.user!.id })
+        .returning();
+      return row;
+    });
+    res.status(201).json(toDto(created));
+  });
+
+  router.put("/patients/family/:id", ...guard, async (req, res) => {
+    const current = await ownMember(req.user!.id, String(req.params.id));
+    const body = parse(memberSchema, req.body ?? {});
+    const patch = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
+    if (Object.keys(patch).length === 0) return void res.json(toDto(current));
+    const [row] = await db.update(patients).set(patch).where(eq(patients.id, current.id)).returning();
+    res.json(toDto(row));
+  });
+
+  // Only a member with no visits, records or lab orders can be removed, so no history is lost.
+  router.delete("/patients/family/:id", ...guard, async (req, res) => {
+    const member = await ownMember(req.user!.id, String(req.params.id));
+    const used = async (table: typeof appointments | typeof medicalRecords | typeof labOrders) =>
+      (await db.select({ id: table.id }).from(table).where(eq(table.patientId, member.id)).limit(1)).length > 0;
+    if ((await used(appointments)) || (await used(medicalRecords)) || (await used(labOrders))) {
+      throw new HttpError(409, "member_has_history", "This family member has visits, records or lab orders and cannot be removed");
+    }
+    await db.delete(patients).where(eq(patients.id, member.id));
+    res.status(204).end();
+  });
 
   router.get("/patients/me", ...guard, async (req, res) => {
     res.json(toDto(await selfProfile(req.user!.id)));

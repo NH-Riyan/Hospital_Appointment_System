@@ -24,6 +24,7 @@ const ReviewStep = ({
   fee,
   notes,
   recordCount,
+  patientName,
   onEditStep,
   disabled,
 }) => {
@@ -54,6 +55,22 @@ const ReviewStep = ({
       </div>
 
       <dl className="divide-y divide-line border border-line rounded-[12px] bg-white px-4">
+        {patientName && (
+          <div className="py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-muted">For</dt>
+              <dd className="text-[15px] font-semibold text-ink mt-0.5 break-words">
+                {patientName}
+              </dd>
+            </div>
+            <EditStepButton
+              label="Change person"
+              disabled={disabled}
+              onClick={() => onEditStep(1)}
+            />
+          </div>
+        )}
+
         <div className="py-2.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <dt className="text-xs font-medium text-muted">Date &amp; serial</dt>

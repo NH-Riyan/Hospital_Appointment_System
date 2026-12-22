@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
@@ -6,7 +6,11 @@ import { HiOutlineArrowLeft, HiOutlineCalendar } from "react-icons/hi2";
 import { FaCheckCircle } from "react-icons/fa";
 import { ErrorState, LoadingState, PageHeader } from "../../component/UI";
 import AvailabilityStrip from "../../component/Doctor/AvailabilityStrip";
-import { apiErrorMessage, formatDateLabel, formatTaka } from "../../utils/dhakaDate";
+import useFamily from "../../component/Family/useFamily";
+import PatientPicker from "../../component/Family/PatientPicker";
+import WaitlistDayPanel from "../../component/Waitlist/WaitlistDayPanel";
+import { WAITLIST_QUERY_KEY, useMyWaitlist } from "../../component/Waitlist/useWaitlist";
+import { apiErrorMessage, dhakaNowTime, formatDateLabel, formatTaka } from "../../utils/dhakaDate";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { formatTime12 } from "../../utils/time12";
 import RecordPicker from "./RecordPicker";
@@ -26,6 +30,8 @@ const BOOKING_ERRORS = {
   not_working_day: "ডাক্তার এই দিনে বসেন না",
   doctor_on_leave: "ডাক্তার এই দিনে ছুটিতে আছেন",
   fee_not_set: "এই ধরনের ভিজিটের ফি ডাক্তার এখনো ঠিক করেননি",
+  report_review_not_eligible:
+    "রিপোর্ট দেখানোর কম ফি শুধু এই ডাক্তারের সাথে গত ১৪ দিনের মধ্যে শেষ হওয়া consultation-এর পরে পাওয়া যায়",
 };
 
 const bookingErrorMessage = (err) => {
@@ -39,16 +45,37 @@ const MakeAppointment = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedDate = searchParams.get("date") || "";
+  const requestedPatientId = searchParams.get("patient") || "";
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
 
   const [pickedDate, setPickedDate] = useState("");
-  const [type, setType] = useState("consultation");
+  const [waitDate, setWaitDate] = useState("");
+  const [chosenType, setType] = useState("consultation");
   const [recordIds, setRecordIds] = useState([]);
+  const [patientId, setPatientId] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [needPick, setNeedPick] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
+
+  const { family, self, members } = useFamily();
+  const { entries: waitlistEntries } = useMyWaitlist();
+  const hasMembers = members.length > 0;
+  const activePatientId = patientId || self?.id || "";
+  const isForMember = Boolean(self && activePatientId && activePatientId !== self.id);
+  const activePatient = family.find((p) => p.id === activePatientId) || self || null;
+  const memberPatientName = isForMember ? activePatient?.fullName : undefined;
+  const reviewPatientId = isForMember ? activePatientId : undefined;
+
+  const appliedRequestedPatient = useRef(false);
+  useEffect(() => {
+    if (appliedRequestedPatient.current || !requestedPatientId || family.length === 0) return;
+    appliedRequestedPatient.current = true;
+    if (family.some((p) => p.id === requestedPatientId)) {
+      setPatientId(requestedPatientId);
+    }
+  }, [requestedPatientId, family]);
 
   const inFlight = useRef(false);
   const stepperRef = useRef(null);
@@ -63,12 +90,64 @@ const MakeAppointment = () => {
     retry: (count, err) => err?.response?.status !== 404 && count < 2,
   });
 
+  // The lower-fee report review is open only within 14 days of a finished consultation with this doctor.
+  const { data: reviewBasis } = useQuery({
+    queryKey: ["reportReviewBasis", id, reviewPatientId ?? null],
+    queryFn: async () => {
+      const params = { doctorId: id };
+      if (reviewPatientId) params.patientId = reviewPatientId;
+      return (await axiosSecure.get("/appointments/report-review-basis", { params })).data;
+    },
+    enabled: Boolean(doctor),
+    staleTime: 1000 * 60,
+  });
+
+  const heldForDoctorPatient = useMemo(
+    () =>
+      waitlistEntries.filter(
+        (e) =>
+          e.status === "offered" &&
+          e.doctor?.id === id &&
+          (activePatientId ? e.patient?.id === activePatientId : e.patient?.relation === "self"),
+      ),
+    [waitlistEntries, id, activePatientId],
+  );
+  const heldDates = useMemo(
+    () => new Set(heldForDoctorPatient.map((e) => e.date)),
+    [heldForDoctorPatient],
+  );
+
   const availability = doctor?.availability || [];
-  const firstOpen = availability.find((d) => d.open)?.date || "";
-  const requestedOpen = availability.find((d) => d.date === requestedDate && d.open)?.date || "";
-  const pickedOpen = availability.find((d) => d.date === pickedDate && d.open)?.date || "";
+  const isBookableDay = (d) => Boolean((d.open || heldDates.has(d.date)) && !d.onLeave);
+  const firstOpen = availability.find(isBookableDay)?.date || "";
+  const requestedOpen = availability.find((d) => d.date === requestedDate && isBookableDay(d))?.date || "";
+  const pickedOpen = availability.find((d) => d.date === pickedDate && isBookableDay(d))?.date || "";
   const selectedDate = needPick ? pickedOpen : pickedOpen || requestedOpen || firstOpen;
   const selectedDay = availability.find((d) => d.date === selectedDate) || null;
+  const activeWaitDate =
+    waitDate &&
+    !heldDates.has(waitDate) &&
+    availability.some((d) => d.date === waitDate && d.full && !d.onLeave)
+      ? waitDate
+      : "";
+  const activeHeldEntry = !activeWaitDate
+    ? heldForDoctorPatient.find((e) => e.date === selectedDate) || null
+    : null;
+  const heldUntilTime = activeHeldEntry?.offerExpiresAt
+    ? formatTime12(dhakaNowTime(new Date(activeHeldEntry.offerExpiresAt)))
+    : "";
+  const heldForFirst = isForMember
+    ? (activePatient?.fullName || "").trim().split(/\s+/)[0] || ""
+    : "";
+  const reviewUntil = reviewBasis?.validUntil || "";
+  const reviewOpen = Boolean(reviewUntil && selectedDate && selectedDate <= reviewUntil);
+  // A report review picked earlier falls back to a consultation if the chosen date no longer allows it.
+  const type = chosenType === "report_review" && !reviewOpen ? "consultation" : chosenType;
+  const reviewHelp = !reviewBasis?.visit
+    ? "Only for results of a consultation with this doctor in the last 14 days. Book a consultation first."
+    : reviewOpen
+      ? `For results from your consultation on ${formatDateLabel(reviewBasis.visit.date)}. Open until ${formatDateLabel(reviewUntil)}.`
+      : `Your consultation on ${formatDateLabel(reviewBasis.visit.date)} allows a report review until ${formatDateLabel(reviewUntil)}. Pick a date by then.`;
   // A follow-up link can ask for a date past the doctor's booking window.
   const lastBookable = availability.length ? availability[availability.length - 1].date : "";
   const requestedNotOpenYet = Boolean(requestedDate && lastBookable && requestedDate > lastBookable);
@@ -107,15 +186,38 @@ const MakeAppointment = () => {
       queryClient.invalidateQueries({ queryKey: ["doctorAppointmentsOnDate"] });
       queryClient.invalidateQueries({ queryKey: ["appointments"] });
       queryClient.invalidateQueries({ queryKey: ["records"] });
+      queryClient.invalidateQueries({ queryKey: WAITLIST_QUERY_KEY });
     },
     onError: async (err, payload) => {
       setError(bookingErrorMessage(err));
       const code = err?.response?.data?.error?.code;
+      if (code === "report_review_not_eligible") {
+        queryClient.invalidateQueries({ queryKey: ["reportReviewBasis", id] });
+        setType("consultation");
+        setCurrentStep(2);
+        return;
+      }
       // Day state changed under us: refresh availability so the strip is accurate.
       if (code && BOOKING_ERRORS[code]) {
-        await queryClient.refetchQueries({ queryKey: ["doctor", id] });
+        await Promise.all([
+          queryClient.refetchQueries({ queryKey: ["doctor", id] }),
+          queryClient.refetchQueries({ queryKey: WAITLIST_QUERY_KEY }),
+        ]);
         const fresh = queryClient.getQueryData(["doctor", id]);
-        const stillOpen = fresh?.availability?.some((d) => d.date === payload.date && d.open);
+        const freshWaitlist = queryClient.getQueryData(WAITLIST_QUERY_KEY);
+        const freshHeld = new Set(
+          (Array.isArray(freshWaitlist) ? freshWaitlist : [])
+            .filter(
+              (e) =>
+                e.status === "offered" &&
+                e.doctor?.id === id &&
+                (activePatientId ? e.patient?.id === activePatientId : e.patient?.relation === "self"),
+            )
+            .map((e) => e.date),
+        );
+        const stillOpen = fresh?.availability?.some(
+          (d) => d.date === payload.date && (d.open || freshHeld.has(d.date)) && !d.onLeave,
+        );
         if (!stillOpen) {
           setPickedDate("");
           setNeedPick(true);
@@ -128,11 +230,21 @@ const MakeAppointment = () => {
     },
   });
 
+  const handlePatientChange = (nextId) => {
+    if (nextId === activePatientId) return;
+    setPatientId(nextId);
+    setRecordIds([]);
+    setType("consultation");
+    setError("");
+    setWaitDate("");
+  };
+
   const handleSubmit = () => {
     if (!selectedDate || book.isPending || inFlight.current) return;
     inFlight.current = true;
     setError("");
     const payload = { doctorId: id, date: selectedDate, type };
+    if (isForMember) payload.patientId = activePatientId;
     if (notes.trim()) payload.notes = notes.trim();
     if (recordIds.length) payload.recordIds = recordIds;
     book.mutate(payload);
@@ -172,6 +284,7 @@ const MakeAppointment = () => {
   const result = book.data;
   if (result) {
     const resultDoctorName = result.doctorName ? doctorDisplayName(result.doctorName) : name;
+    const resultForName = isForMember ? result.patient?.fullName || activePatient?.fullName : "";
     return (
       <div className="bg-canvas min-h-screen flex items-center justify-center px-4 py-10">
         <div className="app-surface w-full max-w-md p-6 sm:p-8 text-center space-y-5" role="status" aria-live="polite">
@@ -184,6 +297,11 @@ const MakeAppointment = () => {
             <p className="text-[15px] text-muted mt-1.5">
               with <span className="font-semibold text-ink">{resultDoctorName}</span>
             </p>
+            {resultForName && (
+              <p className="text-sm font-medium text-muted mt-1">
+                For <span className="font-semibold text-ink">{resultForName}</span>
+              </p>
+            )}
           </div>
 
           <div className="app-panel-soft py-4 px-4">
@@ -286,6 +404,14 @@ const MakeAppointment = () => {
                     )}
                   </div>
 
+                  {hasMembers && (
+                    <PatientPicker
+                      family={family}
+                      value={activePatientId}
+                      onChange={handlePatientChange}
+                    />
+                  )}
+
                   {requestedNotOpenYet && (
                     <p className="app-notice app-notice-warning" role="status">
                       Booking for {requestedLabel} hasn&apos;t opened yet.
@@ -295,17 +421,35 @@ const MakeAppointment = () => {
                   <div className="booking-date-strip">
                     <AvailabilityStrip
                       availability={availability}
-                      selectedDate={selectedDate}
+                      selectedDate={activeWaitDate || selectedDate}
+                      heldDates={heldDates}
                       disabled={book.isPending}
                       onSelect={(date) => {
+                        setWaitDate("");
                         setPickedDate(date);
                         setNeedPick(false);
+                        setError("");
+                      }}
+                      onSelectFull={(date) => {
+                        setWaitDate(date);
                         setError("");
                       }}
                     />
                   </div>
 
-                  {needPick && !selectedDate && availability.some((d) => d.open) && (
+                  {activeWaitDate && (
+                    <WaitlistDayPanel
+                      doctorId={id}
+                      doctorName={name}
+                      date={activeWaitDate}
+                      patientId={activePatientId}
+                      patientName={activePatient?.fullName}
+                      isForMember={isForMember}
+                      entries={waitlistEntries}
+                    />
+                  )}
+
+                  {needPick && !selectedDate && !activeWaitDate && availability.some(isBookableDay) && (
                     <p className="app-notice app-notice-warning" role="status">
                       এই দিন আর খালি নেই — অন্য দিন বেছে নিন
                     </p>
@@ -318,17 +462,25 @@ const MakeAppointment = () => {
                     </div>
                   )}
 
+                  {activeHeldEntry && (
+                    <p className="app-notice" role="status">
+                      This serial is held for {heldForFirst || "you"}
+                      {heldUntilTime ? ` until ${heldUntilTime}` : ""}. Book it before then or it goes to the next person.
+                    </p>
+                  )}
+
                   <MobileBookingBar
                     doctorName={name}
-                    selectedDate={selectedDate}
+                    selectedDate={activeWaitDate ? "" : selectedDate}
                     typeLabel={TYPE_LABELS[type]}
                     fee={chosenFee}
+                    patientName={memberPatientName}
                   />
 
                   <div className="pt-2 border-t border-line flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
                     <button
                       type="button"
-                      disabled={!selectedDate}
+                      disabled={!selectedDate || Boolean(activeWaitDate)}
                       onClick={() => goToStep(2)}
                       className="app-action w-full sm:w-auto sm:min-w-[160px]"
                     >
@@ -360,17 +512,19 @@ const MakeAppointment = () => {
                     aria-labelledby="wizard-step-heading"
                   >
                     {[
-                      ["consultation", "Consultation", "Regular consultation with the doctor"],
-                      ["report_review", "Report review", "Review existing medical reports"],
-                    ].map(([value, label, help]) => {
+                      ["consultation", "Consultation", "Regular consultation with the doctor", true],
+                      ["report_review", "Report review", reviewHelp, reviewOpen],
+                    ].map(([value, label, help, allowed]) => {
                       const active = type === value;
                       return (
                         <label
                           key={value}
-                          className={`min-h-[96px] flex items-center justify-between gap-3 p-4 sm:p-5 rounded-[12px] border cursor-pointer transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.99] ${
-                            active
-                              ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand"
-                              : "border-line bg-white hover:bg-canvas"
+                          className={`min-h-[96px] flex items-center justify-between gap-3 p-4 sm:p-5 rounded-[12px] border transition-[background-color,border-color,transform] duration-150 ease-out ${
+                            !allowed
+                              ? "border-dashed border-line bg-canvas cursor-not-allowed"
+                              : active
+                                ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand cursor-pointer active:scale-[0.99]"
+                                : "border-line bg-white hover:bg-canvas cursor-pointer active:scale-[0.99]"
                           }`}
                         >
                           <span className="flex items-start gap-3 min-w-0">
@@ -379,11 +533,14 @@ const MakeAppointment = () => {
                               name="appointmentType"
                               value={value}
                               checked={active}
+                              disabled={!allowed}
                               onChange={(e) => setType(e.target.value)}
                               className="app-radio mt-0.5"
                             />
                             <span className="min-w-0">
-                              <span className="block text-[15px] font-semibold text-ink">{label}</span>
+                              <span className={`block text-[15px] font-semibold ${allowed ? "text-ink" : "text-muted"}`}>
+                                {label}
+                              </span>
                               <span className="block text-[13px] text-muted mt-0.5">{help}</span>
                             </span>
                           </span>
@@ -403,6 +560,7 @@ const MakeAppointment = () => {
                     selectedDate={selectedDate}
                     typeLabel={TYPE_LABELS[type]}
                     fee={chosenFee}
+                    patientName={memberPatientName}
                   />
 
                   <div className="pt-2 border-t border-line flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
@@ -459,7 +617,11 @@ const MakeAppointment = () => {
                   </div>
 
                   <div className="pt-4 border-t border-line">
-                    <RecordPicker selectedIds={recordIds} onChange={setRecordIds} />
+                    <RecordPicker
+                      selectedIds={recordIds}
+                      onChange={setRecordIds}
+                      patientId={hasMembers ? activePatientId : undefined}
+                    />
                   </div>
 
                   <MobileBookingBar
@@ -467,6 +629,7 @@ const MakeAppointment = () => {
                     selectedDate={selectedDate}
                     typeLabel={TYPE_LABELS[type]}
                     fee={chosenFee}
+                    patientName={memberPatientName}
                   />
 
                   <div className="pt-2 border-t border-line flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
@@ -512,6 +675,7 @@ const MakeAppointment = () => {
                     fee={chosenFee}
                     notes={notes}
                     recordCount={recordIds.length}
+                    patientName={memberPatientName}
                     disabled={book.isPending}
                     onEditStep={goToStep}
                   />
@@ -528,6 +692,7 @@ const MakeAppointment = () => {
                     selectedDate={selectedDate}
                     typeLabel={TYPE_LABELS[type]}
                     fee={chosenFee}
+                    patientName={memberPatientName}
                   />
 
                   <div className="pt-2 border-t border-line flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
@@ -561,6 +726,7 @@ const MakeAppointment = () => {
             fee={chosenFee}
             notes={notes}
             recordCount={recordIds.length}
+            patientName={memberPatientName}
           />
         </div>
       </div>

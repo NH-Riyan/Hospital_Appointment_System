@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { appointmentRecords, appointments, doctors, medicalRecords, users } from "../src/db/schema";
 import { addDays, weekdayOf } from "../src/lib/time";
-import { auth, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
+import { auth, makeDoctor, makePatient, pastConsultation, resetDb, testDeps, type ScheduleInput } from "./helpers";
 
 const deps = testDeps();
 const { db } = deps;
@@ -55,6 +55,7 @@ describe("POST /api/appointments", () => {
     const { doctor } = await makeDoctor(db, { fee: 800, reviewFee: 300, schedules: allDays() });
     const a = await makePatient(db);
     const b = await makePatient(db);
+    await pastConsultation(db, { patientId: a.patient.id, doctorId: doctor.id, userId: a.user.id });
     const r1 = await book(a.user.firebaseUid, { doctorId: doctor.id, date: TOMORROW, type: "report_review" });
     const r2 = await book(b.user.firebaseUid, { doctorId: doctor.id, date: TOMORROW, type: "consultation" });
     expect(r1.body.fee).toBe(300);
@@ -193,10 +194,12 @@ describe("POST /api/appointments", () => {
     const { doctor } = await makeDoctor(db, { schedules: allDays() });
     await db.update(doctors).set({ reportReviewFee: null }).where(eq(doctors.id, doctor.id));
     const a = await makePatient(db);
+    await pastConsultation(db, { patientId: a.patient.id, doctorId: doctor.id, userId: a.user.id });
     const r = await book(a.user.firebaseUid, { doctorId: doctor.id, date: TOMORROW, type: "report_review" });
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe("fee_not_set");
-    expect(await db.select().from(appointments)).toHaveLength(0);
+    // Only the earlier consultation exists.
+    expect(await db.select().from(appointments)).toHaveLength(1);
   });
 
   it("deactivated doctor (users.isActive=false) -> 404 doctor_not_found", async () => {

@@ -7,7 +7,7 @@ import { ACCEPT_ATTR, CATEGORIES, categoryLabel, formatSize, validateRecordFile 
 
 const MAX_RECORDS = 10;
 
-const RecordPicker = ({ selectedIds, onChange }) => {
+const RecordPicker = ({ selectedIds, onChange, patientId }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const fileRef = useRef(null);
@@ -19,8 +19,9 @@ const RecordPicker = ({ selectedIds, onChange }) => {
   const [notice, setNotice] = useState("");
 
   const { data: records = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ["records", "mine"],
-    queryFn: async () => (await axiosSecure.get("/records/mine")).data,
+    queryKey: patientId ? ["records", "picker", patientId] : ["records", "picker"],
+    queryFn: async () =>
+      (await axiosSecure.get("/records/mine", { params: patientId ? { patientId } : {} })).data,
     staleTime: 1000 * 30,
   });
 
@@ -30,10 +31,11 @@ const RecordPicker = ({ selectedIds, onChange }) => {
       form.append("file", file);
       form.append("category", category);
       form.append("title", title.trim());
+      if (patientId) form.append("patientId", patientId);
       return (await axiosSecure.post("/records", form)).data;
     },
     onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ["records", "mine"] });
+      queryClient.invalidateQueries({ queryKey: ["records"] });
       if (selectedIds.length < MAX_RECORDS) {
         onChange([...selectedIds, created.id]);
         setNotice("");

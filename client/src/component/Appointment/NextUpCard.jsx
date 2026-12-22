@@ -61,6 +61,7 @@ function Fact({ label, children }) {
 const NextUpCard = ({
   appointment,
   isNextUp = false,
+  forName,
   onCancel,
   isCancelling = false,
   disableCancel = false,
@@ -87,9 +88,12 @@ const NextUpCard = ({
         <div className="flex items-start gap-3">
           <DoctorAvatar doctor={appointment.doctor} size="md" />
           <div className="min-w-0 flex-1">
-            <h3 className="font-display text-[17px] font-semibold text-ink leading-snug truncate">
-              {docName}
-            </h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-display text-[17px] font-semibold text-ink leading-snug truncate">
+                {docName}
+              </h3>
+              {forName && <StatusBadge tone="neutral">For {forName}</StatusBadge>}
+            </div>
             <p className="text-[13px] font-medium text-brand truncate">
               {appointment.doctor?.specialty || appointment.doctor?.departmentName || "General"}
             </p>

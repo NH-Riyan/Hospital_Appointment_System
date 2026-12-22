@@ -1,6 +1,7 @@
 import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { appointments, doctorLeaves, doctors } from "../../db/schema";
+import { liveOfferCounts } from "../waitlist/service";
 import { bookingWindow, dhakaNowTime, dhakaToday, estimatedTime } from "../../lib/time";
 import { loadScheduleState, sessionOn } from "./schedules";
 
@@ -14,6 +15,7 @@ export type DayAvailability = {
   booked: number;
   remaining: number;
   open: boolean;
+  full?: boolean;
   nextSerial?: number;
   avgMinutes?: number;
   estimatedTime?: string | null;
@@ -58,9 +60,16 @@ export function isOpen(p: {
 }
 
 /** Non-cancelled booking counts per (doctor, date) for the given doctors and dates. */
-export async function bookedCounts(db: Db, doctorIds: string[], dates: string[]) {
+/**
+ * Taken seats per "doctorId|date": bookings that are not cancelled, plus seats held by a
+ * live waitlist offer when `now` is given.
+ */
+export async function bookedCounts(db: Db, doctorIds: string[], dates: string[], now?: Date) {
   const map = new Map<string, number>();
   if (!doctorIds.length || !dates.length) return map;
+  if (now) {
+    for (const [k, n] of await liveOfferCounts(db, doctorIds, dates, now)) map.set(k, n);
+  }
   const rows = await db
     .select({ doctorId: appointments.doctorId, date: appointments.date, n: count() })
     .from(appointments)
@@ -72,7 +81,7 @@ export async function bookedCounts(db: Db, doctorIds: string[], dates: string[])
       ),
     )
     .groupBy(appointments.doctorId, appointments.date);
-  for (const r of rows) map.set(`${r.doctorId}|${r.date}`, r.n);
+  for (const r of rows) map.set(`${r.doctorId}|${r.date}`, (map.get(`${r.doctorId}|${r.date}`) ?? 0) + r.n);
   return map;
 }
 
@@ -109,7 +118,7 @@ export async function getAvailability(db: Db, doctorId: string, now: Date): Prom
   const window = bookingWindow(now, doc?.bookingDays);
   const scheduleState = await loadScheduleState(db, [doctorId]);
   const [counts, serials, leaves] = await Promise.all([
-    bookedCounts(db, [doctorId], window),
+    bookedCounts(db, [doctorId], window, now),
     maxSerials(db, doctorId, window),
     leaveKeys(db, [doctorId], window),
   ]);
@@ -135,6 +144,8 @@ export async function getAvailability(db: Db, doctorId: string, now: Date): Prom
       booked,
       remaining: Math.max(s.maxPatients - booked, 0),
       open: isOpen({ capacity: s.maxPatients, booked, endTime: s.endTime, date, now }),
+      // Every seat is taken (or held by a waitlist offer) and the session has not ended: patients may join the waitlist.
+      full: booked >= s.maxPatients && !isClosedForToday(date, s.endTime, now),
       nextSerial,
       avgMinutes: s.avgMinutes,
       estimatedTime: estMinutes >= toMinutes(endTime) ? null : estimatedTime(startTime, booked, s.avgMinutes),

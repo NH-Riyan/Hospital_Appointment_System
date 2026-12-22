@@ -3,9 +3,11 @@ import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "sweetalert2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import useFamily from "../../component/Family/useFamily";
 import { EmptyState, ErrorState, PageHeader } from "../../component/UI";
 import { AppointmentListSkeleton } from "../../component/Appointment/AppointmentSkeletons";
 import NextUpCard from "../../component/Appointment/NextUpCard";
+import MyWaitlist from "../../component/Waitlist/MyWaitlist";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 import { isActiveToday } from "../../utils/appointments";
 import { groupAppointmentsByMonth } from "../../utils/appointmentDisplay";
@@ -33,9 +35,13 @@ const EMPTY_COPY = {
   ],
 };
 
+const firstName = (fullName) => (fullName || "").trim().split(/\s+/)[0] || "";
+
 const PatientAppointments = () => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
+  const { self, members } = useFamily();
+  const hasMembers = members.length > 0;
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") || "";
   const tab = VALID_TABS.has(rawTab) ? rawTab : "upcoming";
@@ -149,6 +155,8 @@ const PatientAppointments = () => {
           }
         />
 
+        <MyWaitlist />
+
         <div>
           <div className="app-tabs w-full sm:w-auto" role="tablist" aria-label="Appointment filter">
             {TABS.map(([value, label]) => {
@@ -206,17 +214,24 @@ const PatientAppointments = () => {
               <section key={group.label} className="space-y-3" aria-label={group.label}>
                 <h2 className="text-sm font-semibold text-muted px-0.5">{group.label}</h2>
                 <ul className="space-y-3" role="list">
-                  {group.items.map((apt) => (
-                    <li key={apt.id}>
-                      <NextUpCard
-                        appointment={apt}
-                        isNextUp={apt.id === nextUpId}
-                        onCancel={handleCancel}
-                        isCancelling={cancelMutation.isPending && cancellingId === apt.id}
-                        disableCancel={cancelMutation.isPending}
-                      />
-                    </li>
-                  ))}
+                  {group.items.map((apt) => {
+                    const forName =
+                      hasMembers && self && apt.patient?.id && apt.patient.id !== self.id
+                        ? firstName(apt.patient.fullName)
+                        : undefined;
+                    return (
+                      <li key={apt.id}>
+                        <NextUpCard
+                          appointment={apt}
+                          isNextUp={apt.id === nextUpId}
+                          forName={forName}
+                          onCancel={handleCancel}
+                          isCancelling={cancelMutation.isPending && cancellingId === apt.id}
+                          disableCancel={cancelMutation.isPending}
+                        />
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             ))}

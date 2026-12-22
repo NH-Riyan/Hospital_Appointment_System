@@ -10,7 +10,8 @@ import { escapeLike } from "../../lib/like";
 import { addDays, ageOn, dhakaToday, isDateString } from "../../lib/time";
 import { isCancellable, isClosedForToday } from "../doctors/availability";
 import { parse } from "../../lib/validate";
-import { bookAppointment } from "./booking";
+import { bookAppointment, reportReviewBasis } from "./booking";
+import { advanceWaitlist } from "../waitlist/service";
 import { sessionFor } from "../doctors/schedules";
 import { loadAppointments } from "./load";
 import { notify, visitDateLabel } from "../notifications/notify";
@@ -36,6 +37,7 @@ const bookSchema = z
   })
   .strict();
 
+const basisQuerySchema = z.object({ doctorId: z.string().uuid(), patientId: z.string().uuid().optional() });
 const mineQuerySchema = z.object({ tab: z.enum(["upcoming", "completed", "cancelled"]).default("upcoming") });
 const dayQuerySchema = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD").optional() });
 const noShowBodySchema = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD") }).strict();
@@ -82,6 +84,23 @@ export function appointmentsRouter(deps: AppDeps): Router {
       deps.now(),
     );
     res.status(201).json(result);
+  });
+
+  // Whether this patient may book the lower-fee report review with this doctor, and until when.
+  router.get("/appointments/report-review-basis", authenticate(deps), requireRole("patient"), async (req, res) => {
+    const user = req.user!;
+    const q = parse(basisQuerySchema, req.query);
+    const [patient] = await db
+      .select({ id: patients.id })
+      .from(patients)
+      .where(
+        and(
+          eq(patients.accountUserId, user.id),
+          q.patientId ? eq(patients.id, q.patientId) : eq(patients.relation, "self"),
+        ),
+      );
+    if (!patient) throw new HttpError(403, "forbidden", "That patient profile is not yours");
+    res.json(await reportReviewBasis(db, patient.id, q.doctorId));
   });
 
   router.get("/appointments/mine", authenticate(deps), requireRole("patient"), async (req, res) => {
@@ -170,6 +189,12 @@ export function appointmentsRouter(deps: AppDeps): Router {
       .where(and(eq(appointments.id, id), eq(appointments.status, "booked")))
       .returning({ id: appointments.id });
     if (updated.length === 0) throw cannotCancel;
+    // The freed serial goes to the waitlist; a failure there must not undo the cancellation.
+    try {
+      await advanceWaitlist(db, row.doctorId, row.date, deps.now());
+    } catch (err) {
+      console.error("waitlist advance failed", err);
+    }
     const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
     res.json(dto);
   });

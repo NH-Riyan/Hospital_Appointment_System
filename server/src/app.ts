@@ -17,6 +17,8 @@ import { labOrdersRouter } from "./modules/lab-orders/routes";
 import { appointmentsRouter } from "./modules/appointments/routes";
 import { siteReviewsRouter } from "./modules/site-reviews/routes";
 import { notificationsRouter } from "./modules/notifications/routes";
+import { waitlistRouter } from "./modules/waitlist/routes";
+import { symptomsRouter } from "./modules/symptoms/routes";
 import { errorHandler, notFoundHandler } from "./lib/errors";
 import type { JsonChat } from "./lib/ai";
 import { doctorStatsRouter } from "./modules/doctor-self/stats";
@@ -89,6 +91,8 @@ export function createApp(deps: AppDeps): Express {
   api.use(labOrdersRouter(deps));
   api.use(siteReviewsRouter(deps));
   api.use(notificationsRouter(deps));
+  api.use(waitlistRouter(deps));
+  api.use(symptomsRouter(deps));
   // Module routers are mounted here by later tasks.
   app.use("/api", api);
 

@@ -2,7 +2,7 @@ import { Link, NavLink, Outlet, ScrollRestoration } from "react-router";
 import Navbar from "../component/Navbar/Navbar";
 import Logo from "../component/Brand/Logo";
 import useMe from "../component/Hooks/useMe";
-import { HiOutlineStar, HiOutlineFolderOpen, HiOutlineClipboardDocumentList, HiOutlineUserCircle } from "react-icons/hi2";
+import { HiOutlineStar, HiOutlineFolderOpen, HiOutlineUsers, HiOutlineClipboardDocumentList, HiOutlineUserCircle } from "react-icons/hi2";
 
 const DashboardLayout = () => {
   const { me, isLoading: meLoading } = useMe();
@@ -15,6 +15,7 @@ const DashboardLayout = () => {
     ...(!meLoading && role === "patient" ? [
       ["/dashboard/reviews", "Reviews", HiOutlineStar],
       ["/dashboard/records", "My records", HiOutlineFolderOpen],
+      ["/dashboard/family", "Family", HiOutlineUsers],
       ["/dashboard/myhistory", "Visit history", HiOutlineClipboardDocumentList],
     ] : []),
   ];

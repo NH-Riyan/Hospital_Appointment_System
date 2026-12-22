@@ -5,11 +5,14 @@ import { auditDoctorName } from "../../lib/audit";
 import { addDays, dhakaToday } from "../../lib/time";
 import { loadAppointments } from "../appointments/load";
 import { visitDateLabel } from "./notify";
+import { advanceForAccount } from "../waitlist/service";
 
 /** A follow-up reminder goes out when the follow-up date is this many days away or closer. */
 export const FOLLOW_UP_REMIND_DAYS = 3;
 /** A visit booked more recently than this gets no reminder yet: the patient has just seen the details. */
 export const FRESH_BOOKING_HOURS = 6;
+/** "Your turn is near" goes out once this many patients or fewer are still waiting ahead in a running session. */
+export const TURN_NEAR_AHEAD = 3;
 
 /** "18:05" -> "6:05 PM" */
 export function time12(hhmm: string): string {
@@ -20,10 +23,13 @@ export function time12(hhmm: string): string {
 /**
  * Creates the reminders a patient account is due, once each (a unique ref key per reminder):
  * - visit_reminder for a booked visit today or tomorrow;
- * - follow_up_due when a prescription's follow-up date is near and no later visit with that doctor is booked.
+ * - follow_up_due when a prescription's follow-up date is near and no later visit with that doctor is booked;
+ * - turn_near for a visit today once the doctor has started and TURN_NEAR_AHEAD or fewer patients are ahead.
  * Called when the account loads its notifications, so no scheduler is needed.
  */
 export async function ensureReminders(db: Db, userId: string, now: Date): Promise<void> {
+  // Expired waitlist offers move on when the people waiting look, so no scheduler is needed.
+  await advanceForAccount(db, userId, now);
   const today = dhakaToday(now);
   const tomorrow = addDays(today, 1);
   const rows: (typeof notifications.$inferInsert)[] = [];
@@ -38,6 +44,25 @@ export async function ensureReminders(db: Db, userId: string, now: Date): Promis
   );
   const freshSince = now.getTime() - FRESH_BOOKING_HOURS * 3600_000;
   for (const v of visits) {
+    const q = v.queue;
+    // Only once the doctor is seeing patients, so an early arrival list of two is not "near" at dawn.
+    // Waiting ahead: not counting the patient who is with the doctor now.
+    const waiting = q ? q.ahead - (q.nowServing !== null && q.nowServing < v.serialNo ? 1 : 0) : 0;
+    if (v.date === today && q && (q.nowServing !== null || q.seen > 0) && waiting <= TURN_NEAR_AHEAD) {
+      const doctor = auditDoctorName(v.doctor.name);
+      const serving = q.nowServing !== null ? ` Now serving #${q.nowServing}.` : "";
+      rows.push({
+        userId,
+        kind: "turn_near",
+        refKey: `turn-near:${v.id}`,
+        title: waiting === 0 ? `${v.patient.fullName} is next` : `${v.patient.fullName}'s turn is near`,
+        body:
+          waiting === 0
+            ? `Serial #${v.serialNo} with ${doctor} is next.${serving} Please be at the chamber.`
+            : `${waiting} ${waiting === 1 ? "patient is" : "patients are"} waiting ahead of serial #${v.serialNo} with ${doctor}.${serving}`,
+        link: `/appointment-details/${v.id}`,
+      });
+    }
     if (new Date(v.createdAt).getTime() > freshSince) continue;
     const when = v.date === today ? "today" : "tomorrow";
     const around = v.estimatedTime ? `, around ${time12(v.estimatedTime)}` : "";

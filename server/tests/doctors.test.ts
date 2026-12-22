@@ -255,6 +255,7 @@ describe("public doctors", () => {
         booked: 2,
         remaining: 3,
         open: true,
+        full: false,
         nextSerial: 4,
         avgMinutes: 10,
         // Two active bookings ahead; the cancelled serial adds no time.

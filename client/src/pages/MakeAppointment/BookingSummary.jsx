@@ -18,6 +18,7 @@ export const BookingSummarySidebar = ({
   fee,
   notes,
   recordCount,
+  patientName,
 }) => {
   const [photoFailed, setPhotoFailed] = useState(false);
 
@@ -66,6 +67,13 @@ export const BookingSummarySidebar = ({
       <h2 className="text-sm font-semibold text-ink">Booking summary</h2>
 
       <dl className="app-panel-soft p-3.5 space-y-2.5 text-sm">
+        {patientName && (
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-muted font-medium">For</dt>
+            <dd className="font-semibold text-ink text-right break-words">{patientName}</dd>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-3">
           <dt className="text-muted font-medium">Date</dt>
           <dd className="font-semibold text-ink text-right">
@@ -117,7 +125,7 @@ export const BookingSummarySidebar = ({
   );
 };
 
-export const MobileBookingBar = ({ doctorName, selectedDate, typeLabel, fee }) => {
+export const MobileBookingBar = ({ doctorName, selectedDate, typeLabel, fee, patientName }) => {
   return (
     <div
       className="lg:hidden app-panel-soft px-3.5 py-3 flex items-center justify-between gap-3"
@@ -126,6 +134,7 @@ export const MobileBookingBar = ({ doctorName, selectedDate, typeLabel, fee }) =
       <div className="min-w-0">
         <p className="text-sm font-semibold text-ink truncate">{doctorName}</p>
         <p className="text-xs text-muted truncate mt-0.5">
+          {patientName ? `For ${patientName} · ` : ""}
           {selectedDate ? formatDateLabel(selectedDate) : "No date picked"} · {typeLabel}
         </p>
       </div>

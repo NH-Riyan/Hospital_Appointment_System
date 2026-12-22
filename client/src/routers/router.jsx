@@ -28,6 +28,7 @@ import AppointmentsOverview from "../pages/admin/AppointmentsOverview";
 import AuditLog from "../pages/admin/AuditLog";
 import UserReport from "../pages/UserReport.jsx/UserReport.jsx";
 import RecordsLibrary from "../pages/Records/RecordsLibrary";
+import Family from "../pages/Family/Family";
 import Practice from "../pages/Practice/Practice";
 import NotFound from "../pages/NotFound";
 
@@ -249,6 +250,14 @@ export const router = createBrowserRouter([
         element: (
           <RoleRoute roles={["patient"]}>
             <RecordsLibrary></RecordsLibrary>
+          </RoleRoute>
+        ),
+      },
+      {
+        path: "family",
+        element: (
+          <RoleRoute roles={["patient"]}>
+            <Family></Family>
           </RoleRoute>
         ),
       },

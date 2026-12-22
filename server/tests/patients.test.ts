@@ -22,6 +22,7 @@ describe("patient profile", () => {
     expect(res.body).toEqual({
       id: patient.id,
       patientCode: "P-000001",
+      relation: "self",
       fullName: patient.fullName,
       dob: null,
       gender: null,

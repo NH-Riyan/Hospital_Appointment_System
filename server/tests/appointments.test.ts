@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { appointmentRecords, appointments, departments, doctors, doctorSchedules, medicalRecords, patients, users } from "../src/db/schema";
-import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
+import { auth, makeAdmin, makeDoctor, makePatient, pastConsultation, resetDb, testDeps, type ScheduleInput } from "./helpers";
 
 const deps = testDeps();
 const { db } = deps;
@@ -98,6 +98,7 @@ describe("GET /api/appointments/mine", () => {
         relatedDoctorId: doctor.id,
       })
       .returning();
+    await pastConsultation(db, { patientId: p.patient.id, doctorId: doctor.id, userId: p.user.id });
     const own = await book(p.user.firebaseUid, doctor.id, TOMORROW, "report_review", {
       notes: "hello",
       recordIds: [rec.id],
@@ -338,6 +339,7 @@ describe("GET /api/doctor/me/day", () => {
     const p3 = await makePatient(db);
     const a1 = await book(p1.user.firebaseUid, doctor.id, TOMORROW);
     const a2 = await book(p2.user.firebaseUid, doctor.id, TOMORROW);
+    await pastConsultation(db, { patientId: p3.patient.id, doctorId: doctor.id, userId: p3.user.id });
     const a3 = await book(p3.user.firebaseUid, doctor.id, TOMORROW, "report_review");
     await setStatus(a1, "completed");
     await setStatus(a2, "cancelled");

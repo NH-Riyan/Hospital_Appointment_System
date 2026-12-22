@@ -11,6 +11,7 @@ import { useDepartments, useDoctorSearch } from "../Hooks/useDoctorSearch";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 import DoctorCard from "../Card/DoctorCard";
 import { EmptyState } from "../UI";
+import SymptomHelper from "../Symptoms/SymptomHelper";
 
 const SORT_OPTIONS = [
   { value: "name_asc", label: "Relevance / Name (A–Z)" },
@@ -298,6 +299,8 @@ const Banner = () => {
                 </div>
               )}
             </div>
+
+            <SymptomHelper onPickDepartment={chooseSpecialty} />
           </div>
         </div>
       </section>

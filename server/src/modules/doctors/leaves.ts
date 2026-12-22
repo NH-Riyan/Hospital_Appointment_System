@@ -2,7 +2,7 @@ import type { Request } from "express";
 import { and, count, eq, gte, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../../db/client";
-import { appointments, auditLogs, doctorLeaves, patients } from "../../db/schema";
+import { appointments, auditLogs, doctorLeaves, patients, waitlistEntries } from "../../db/schema";
 import { notify, visitDateLabel } from "../notifications/notify";
 import { auditDoctorName, recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
@@ -123,6 +123,17 @@ export async function addLeave(
       .onConflictDoNothing()
       .returning();
     if (!row) throw new HttpError(409, "leave_exists", "That day is already marked as a day off");
+    // Nobody can be seen that day, so its waitlist closes too.
+    await tx
+      .update(waitlistEntries)
+      .set({ status: "cancelled" })
+      .where(
+        and(
+          eq(waitlistEntries.doctorId, doctor.id),
+          eq(waitlistEntries.date, body.date),
+          inArray(waitlistEntries.status, ["waiting", "offered"]),
+        ),
+      );
     if (affected.length) {
       const cancelReason = emergency ? EMERGENCY_CANCEL_REASON : LEAVE_CANCEL_REASON;
       const cancelled = await tx

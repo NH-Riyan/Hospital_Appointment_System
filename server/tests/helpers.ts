@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { createDb, type Db } from "../src/db/client";
-import { doctors, doctorSchedules, patients, users } from "../src/db/schema";
+import { appointments, doctors, doctorSchedules, patients, users } from "../src/db/schema";
 import type { AppDeps } from "../src/app";
 import type { FileStorage } from "../src/storage/storage";
 import type { TokenVerifier } from "../src/auth/verify";
@@ -119,4 +119,28 @@ export async function makeAdmin(db: Db) {
     .values({ firebaseUid: uid, email: `${uid}@test.local`, role: "admin", name: "Admin" })
     .returning();
   return { user };
+}
+
+/**
+ * A completed consultation in the past, which makes a report review with the same
+ * doctor bookable for the next 14 days. Default date: two days before FIXED_NOW.
+ */
+export async function pastConsultation(
+  db: Db,
+  p: { patientId: string; doctorId: string; userId: string; date?: string; serialNo?: number },
+) {
+  const [row] = await db
+    .insert(appointments)
+    .values({
+      patientId: p.patientId,
+      doctorId: p.doctorId,
+      bookedByUserId: p.userId,
+      date: p.date ?? "2026-12-16",
+      serialNo: p.serialNo ?? 1,
+      type: "consultation",
+      fee: 500,
+      status: "completed",
+    })
+    .returning({ id: appointments.id });
+  return row.id;
 }
