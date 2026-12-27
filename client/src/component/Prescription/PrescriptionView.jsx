@@ -1,6 +1,7 @@
 import useT from "../../i18n/useT";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { formatLongDate, formatTimestamp12 } from "../../utils/appointmentDisplay";
+import { rxWords } from "../../utils/rxWords";
 
 /** Read-only prescription laid out like the printed slip; prints on its own via `.app-print-area`. */
 /** `printable` false: a compact read-only copy (e.g. an earlier visit) that never prints and has no actions. */
@@ -41,7 +42,7 @@ const PrescriptionView = ({ appointment, actions = null, printable = true }) => 
             </h3>
             <ol className="mt-2 space-y-3 list-decimal pl-5 marker:text-muted marker:font-semibold">
               {rx.medicines.map((m, i) => {
-                const detail = [m.frequency, m.duration, m.instructions].filter(Boolean).join(" · ");
+                const detail = [m.frequency, rxWords(m.duration, t), rxWords(m.instructions, t)].filter(Boolean).join(" · ");
                 return (
                   <li key={`${m.name}-${i}`} className="pl-1">
                     <p className="text-[15px] font-semibold text-ink break-words">

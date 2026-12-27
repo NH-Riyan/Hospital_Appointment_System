@@ -182,7 +182,7 @@ const DoctorHistory = () => {
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
         <PageHeader
-          title="History"
+          title="Visit history"
           description="Every visit booked with you, newest first, including cancelled ones."
         />
 

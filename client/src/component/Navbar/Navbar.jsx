@@ -214,7 +214,7 @@ const Navbar = () => {
         scrolled ? "shadow-[0_1px_3px_rgb(16_42_46/0.06)]" : ""
       }`}
     >
-      <div className="w-[min(100%-32px,var(--content-max))] sm:w-[min(100%-48px,var(--content-max))] mx-auto h-[72px] grid grid-cols-[auto_1fr_auto] items-center gap-6">
+      <div className="w-[min(100%-32px,var(--content-max))] sm:w-[min(100%-48px,var(--content-max))] mx-auto h-[72px] grid grid-cols-[auto_1fr_auto] items-center gap-2 sm:gap-6">
         <Link to="/" className="inline-flex items-center whitespace-nowrap shrink-0 rounded-[10px]">
           <Logo size={30} />
         </Link>
@@ -301,13 +301,14 @@ const Navbar = () => {
                       {role === "patient" ? t("Profile") : "Profile"}
                     </Link>
                   )}
+                  {/* Below desktop the menu panel already lists these, so the dropdown skips them. */}
                   {accountLinks.map(([to, label, Icon]) => (
                     <Link
                       key={to}
                       role="menuitem"
                       to={to}
                       onClick={() => setDropdownOpen(false)}
-                      className="flex items-center gap-2.5 w-full min-h-[44px] px-3 py-2 rounded-[10px] text-sm font-medium text-ink hover:bg-canvas transition-colors"
+                      className="hidden lg:flex items-center gap-2.5 w-full min-h-[44px] px-3 py-2 rounded-[10px] text-sm font-medium text-ink hover:bg-canvas transition-colors"
                     >
                       <span className="text-muted inline-flex items-center shrink-0">
                         <Icon {...iconProps} />

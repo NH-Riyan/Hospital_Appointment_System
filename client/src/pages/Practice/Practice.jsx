@@ -104,10 +104,11 @@ const Practice = () => {
         className="app-action app-action-secondary app-action-sm whitespace-nowrap"
         onClick={() => selectMonth(shiftMonth(month, -1))}
       >
-        Previous month
+        <span className="sm:hidden">Previous</span>
+        <span className="hidden sm:inline">Previous month</span>
       </button>
       <span
-        className="min-w-[8.75rem] sm:min-w-[10rem] text-center text-sm font-semibold text-ink tabular-nums px-1"
+        className="min-w-0 sm:min-w-[10rem] text-center whitespace-nowrap text-sm font-semibold text-ink tabular-nums px-1"
         aria-live="polite"
       >
         {monthLabel}
@@ -118,7 +119,8 @@ const Practice = () => {
         disabled={isCurrentMonth}
         onClick={() => selectMonth(shiftMonth(month, 1))}
       >
-        Next month
+        <span className="sm:hidden">Next</span>
+        <span className="hidden sm:inline">Next month</span>
       </button>
     </div>
   );
@@ -163,7 +165,7 @@ const Practice = () => {
             <div className="app-surface p-5 min-w-0 flex flex-col gap-1.5">
               <p className="text-[13px] font-medium text-muted">Patients seen</p>
               <p className="font-display text-3xl font-bold text-ink tabular-nums tracking-tight leading-tight">
-                {visits.completed}
+                {patients.seen}
               </p>
               <p className="app-help tabular-nums">
                 {patients.new} new, {patients.returning} returning

@@ -58,7 +58,7 @@ const PrescriptionSection = ({ appointment, role }) => {
           />
         );
       if (until !== Infinity) {
-        note = `You can correct this prescription until ${formatTimestamp12(new Date(until).toISOString())}.`;
+        note = `${prescription ? "You can correct this prescription" : "You can write a prescription for this visit"} until ${formatTimestamp12(new Date(until).toISOString())}.`;
       }
     } else if (prescription) {
       body = <PrescriptionView appointment={appointment} />;

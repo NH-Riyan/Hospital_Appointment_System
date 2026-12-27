@@ -113,7 +113,7 @@ const AvailabilityStrip = ({
                   {t(weekdayShort(day.date))}
                 </span>
                 <span className="text-sm font-bold text-ink leading-tight">
-                  {formatDateLabel(day.date).replace(/^[A-Za-z]+,\s*/, "")}
+                  {formatDateLabel(day.date).replace(/^[A-Za-z]+,?\s+/, "")}
                 </span>
                 <span
                   className={`text-[11px] font-semibold leading-tight mt-0.5 tabular-nums ${labelColorClass}`}

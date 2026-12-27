@@ -430,4 +430,10 @@ export default {
   "{seen} seen so far": "এ পর্যন্ত {seen} জন দেখা হয়েছে",
   "Medicines for": "যার ওষুধ",
   "Keep test reports, scans and prescriptions here so doctors can see them.": "টেস্ট রিপোর্ট, স্ক্যান আর প্রেসক্রিপশন এখানে রাখুন, যাতে ডাক্তার দেখতে পারেন।",
+  "Before meal": "খাবারের আগে",
+  "After meal": "খাবারের পরে",
+  "{n} week": "{n} সপ্তাহ",
+  "{n} weeks": "{n} সপ্তাহ",
+  "{n} month": "{n} মাস",
+  "{n} months": "{n} মাস",
 };

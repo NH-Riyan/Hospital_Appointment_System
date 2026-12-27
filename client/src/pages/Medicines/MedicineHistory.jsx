@@ -7,6 +7,7 @@ import useFamily, { RELATION_LABELS } from "../../component/Family/useFamily";
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../../component/UI";
 import { apiErrorMessage, formatDateLabel } from "../../utils/dhakaDate";
 import { doctorDisplayName } from "../../utils/doctorName";
+import { rxWords } from "../../utils/rxWords";
 
 const GROUPS = [
   { key: "current", title: "Taking now" },
@@ -60,7 +61,7 @@ const MedicineRow = ({ medicine, panelId, isExpanded, onToggle }) => {
   const frequency = typeof latest.frequency === "string" ? latest.frequency.trim() : "";
   const frequencyHint = formatFrequencyHint(frequency, t);
   const detailsLine = [latest.duration, latest.instructions]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .map((part) => rxWords(part, t))
     .filter(Boolean)
     .join(" · ");
 
@@ -150,7 +151,7 @@ const MedicineRow = ({ medicine, panelId, isExpanded, onToggle }) => {
               const entrySummary = [
                 entry.dose,
                 entryFreq ? (entryFreqHint ? `${entryFreq} (${entryFreqHint})` : entryFreq) : "",
-                entry.duration,
+                rxWords(entry.duration, t),
               ]
                 .filter(Boolean)
                 .join(" · ");

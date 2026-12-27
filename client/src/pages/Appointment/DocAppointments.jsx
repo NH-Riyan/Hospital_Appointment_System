@@ -384,7 +384,7 @@ const DocAppointments = () => {
             </>
           }
           action={
-            <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[rgb(16_42_46/0.1)] rounded-[12px] p-1 shadow-[0_1px_2px_rgb(16_42_46/0.04)]">
+            <div className="flex items-center gap-1.5 bg-white border border-[rgb(16_42_46/0.1)] rounded-[12px] p-1 shadow-[0_1px_2px_rgb(16_42_46/0.04)]">
               <button
                 type="button"
                 onClick={() => handleDateChange(addDays(date, -1))}
@@ -394,7 +394,7 @@ const DocAppointments = () => {
                 <HiOutlineChevronLeft className="w-4 h-4" aria-hidden="true" />
               </button>
 
-              <div className="flex items-center gap-2 px-2 min-h-[44px]">
+              <div className="flex flex-1 sm:flex-initial min-w-0 items-center gap-2 px-2 min-h-[44px]">
                 <label
                   htmlFor="doc-appointments-date"
                   className="inline-flex items-center gap-1.5 text-brand cursor-pointer"
@@ -410,7 +410,7 @@ const DocAppointments = () => {
                   onChange={(e) => {
                     if (e.target.value) handleDateChange(e.target.value);
                   }}
-                  className="bg-transparent outline-none text-ink font-medium text-sm tabular-nums cursor-pointer"
+                  className="w-full min-w-0 bg-transparent outline-none text-ink font-medium text-sm tabular-nums cursor-pointer"
                 />
               </div>
 
@@ -427,7 +427,7 @@ const DocAppointments = () => {
                 type="button"
                 disabled={date === today}
                 onClick={() => handleDateChange(today)}
-                className="app-action app-action-secondary app-action-sm"
+                className="app-action app-action-secondary app-action-sm shrink-0"
               >
                 Today
               </button>
@@ -472,7 +472,7 @@ const DocAppointments = () => {
               >
                 <span>{value === "no_show" ? noShowLabel : label}</span>
                 {showStats && (
-                  <span className="ml-1.5 text-muted tabular-nums">({counts[value]})</span>
+                  <span className="ml-1.5 tabular-nums">({counts[value]})</span>
                 )}
               </button>
             ))}

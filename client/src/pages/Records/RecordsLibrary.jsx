@@ -304,7 +304,7 @@ const RecordsLibrary = () => {
             />
           ) : (
             <>
-              <div className="hidden md:block app-table-wrap">
+              <div className="hidden lg:block app-table-wrap">
                 <table>
                   <thead>
                     <tr>
@@ -367,7 +367,7 @@ const RecordsLibrary = () => {
                 </table>
               </div>
 
-              <ul className="md:hidden app-surface divide-y divide-line">
+              <ul className="lg:hidden app-surface divide-y divide-line">
                 {records.map((r) => (
                   <li key={r.id} className="p-5 space-y-3">
                     <div className="min-w-0">

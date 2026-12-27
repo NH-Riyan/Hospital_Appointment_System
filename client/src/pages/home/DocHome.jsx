@@ -3,7 +3,6 @@ import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "../../utils/swal";
 import {
-  HiOutlineArrowRight,
   HiOutlineDocumentText,
   HiOutlineExclamationTriangle,
   HiOutlineInformationCircle,
@@ -219,6 +218,7 @@ const DocHome = () => {
     waiting: 0,
     reportReviews: 0,
     cancelled: 0,
+    noShow: 0,
   };
 
   const items = data?.items ?? [];
@@ -246,12 +246,7 @@ const DocHome = () => {
               <Link to="/dashboard/profile" className="app-action app-action-secondary">
                 View profile
               </Link>
-            ) : (
-              <Link to="/appointments" className="app-action app-action-secondary">
-                <span>Daily queue</span>
-                <HiOutlineArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-              </Link>
-            )
+            ) : undefined
           }
         />
 
@@ -260,7 +255,7 @@ const DocHome = () => {
         {/* 5 compact stat tiles; a row of zeros says nothing the empty state doesn't. */}
         {items.length > 0 && (
         <section aria-label="Today's summary">
-          <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2">
             {statTiles.map((tile) => (
               <div key={tile.label} className="app-stat-tile">
                 <dt>{tile.label}</dt>
@@ -282,7 +277,12 @@ const DocHome = () => {
             {items.length === 0 ? (
               <EmptyState
                 title="No appointments today"
-                description="You have no patients scheduled for today. Other dates are in the daily queue above."
+                description="You have no patients scheduled for today. Other dates are in the daily queue."
+                action={
+                  <Link to="/appointments" className="app-action app-action-secondary app-action-sm">
+                    View daily queue
+                  </Link>
+                }
               />
             ) : (
               <div className="space-y-6">
@@ -317,7 +317,7 @@ const DocHome = () => {
                           All appointments for today are wrapped up
                         </p>
                         <p className="text-sm text-muted mt-0.5 tabular-nums">
-                          {stats.completed} completed · {stats.cancelled} cancelled
+                          {[`${stats.completed} completed`, stats.noShow > 0 && `${stats.noShow} no-show`, stats.cancelled > 0 && `${stats.cancelled} cancelled`].filter(Boolean).join(" · ")}
                         </p>
                       </div>
                       <Link to="/appointments" className="app-action app-action-secondary app-action-sm">

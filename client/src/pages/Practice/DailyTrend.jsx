@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import useScrollToColumn from "./useScrollToColumn";
 import { DAY_BOX_HEIGHT_PX, axisMax, axisTicks } from "./chartScale";
 import DayBox from "./DayBox";
 
@@ -55,6 +56,8 @@ export default function DailyTrend({ days, month, today }) {
   const x = (i) => i + 0.5;
 
   const todayIndex = points.findIndex((p) => p.id === today);
+  const scrollRef = useRef(null);
+  useScrollToColumn(scrollRef, todayIndex, 22, month);
   const pinnedPoint = shown.find((p) => p.id === pinned) ?? null;
   const focus = (hovered != null ? points[hovered] : null) ?? pinnedPoint;
 
@@ -117,7 +120,7 @@ export default function DailyTrend({ days, month, today }) {
           ))}
         </div>
 
-        <div className="min-w-0 flex-1 overflow-x-auto">
+        <div ref={scrollRef} className="min-w-0 flex-1 overflow-x-auto">
           <div style={{ minWidth: n * 22 }}>
             <div className="relative" style={{ height: PLOT_HEIGHT_PX }}>
               {ticks.map((t) => (

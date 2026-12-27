@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Swal from "../../utils/swal";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
-import { EmptyState, ErrorState, LoadingState, StatusBadge } from "../UI";
+import { ErrorState, LoadingState, StatusBadge } from "../UI";
 import {
   addDays,
   apiErrorMessage,
@@ -337,7 +337,7 @@ const DoctorLeaves = ({ id = "section-leaves", bookingDays = 7 }) => {
           onRetry={refetch}
         />
       ) : leaves.length === 0 ? (
-        <EmptyState title="No days off planned." />
+        <p className="text-sm text-muted border-t border-line pt-4">No days off planned.</p>
       ) : (
         <ul className="divide-y divide-line border-t border-line" role="list">
           {leaves.map((leave) => {

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import useScrollToColumn from "./useScrollToColumn";
 import { DAY_BOX_HEIGHT_PX, axisMax, axisTicks } from "./chartScale";
 import DayBox from "./DayBox";
 
@@ -86,6 +87,8 @@ export default function VisitsChart({ trend, days, month, today, onSelectMonth }
   const markedIndex = isMonths
     ? columns.findIndex((c) => c.id === month)
     : columns.findIndex((c) => c.id === today);
+  const scrollRef = useRef(null);
+  useScrollToColumn(scrollRef, isMonths ? -1 : markedIndex, 36, `${scale}-${month}`);
   // Pinned by date or month, so it lets go by itself when the page moves to another month.
   const pinnedIndex = columns.findIndex((c) => c.id === pinned);
   const pinnedColumn = pinnedIndex >= 0 ? columns[pinnedIndex] : null;
@@ -155,7 +158,7 @@ export default function VisitsChart({ trend, days, month, today, onSelectMonth }
           ))}
         </div>
 
-        <div className="min-w-0 flex-1 overflow-x-auto">
+        <div ref={scrollRef} className="min-w-0 flex-1 overflow-x-auto">
           <div style={{ minWidth: isMonths ? 0 : columns.length * 36, paddingTop: LABEL_ROOM_PX }}>
             <div className="relative" style={{ height: PLOT_HEIGHT_PX }}>
               {ticks.map((t) => (

@@ -229,7 +229,7 @@ const DocDetails = () => {
 
           </div>
 
-          <dl className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          <dl className="grid grid-cols-2 md:grid-cols-3 gap-3 max-md:[&>*:last-child:nth-child(odd)]:col-span-2">
             {keyFacts.map((fact) => (
               <div
                 key={fact.key}
@@ -359,7 +359,7 @@ const DocDetails = () => {
           </div>
 
           {/* Consultation card */}
-          <aside className="lg:col-span-4 app-surface p-5 sm:p-6 space-y-5 lg:sticky lg:top-24" aria-label={t("Consultation information")}>
+          <aside className="lg:col-span-4 max-lg:order-first app-surface p-5 sm:p-6 space-y-5 lg:sticky lg:top-24" aria-label={t("Consultation information")}>
             <h2 className="app-section-title">{t("Consultation")}</h2>
 
             <dl className="app-panel-soft p-4 space-y-3 text-[15px]">

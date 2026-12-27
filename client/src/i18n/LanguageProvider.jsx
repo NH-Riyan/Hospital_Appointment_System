@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LanguageContext, interpolate } from "./LanguageContext";
 import bn from "./bn";
+import { startBanglaDigits, stopBanglaDigits } from "./banglaDigits";
 
 const STORAGE_KEY = "lang";
 
@@ -22,6 +23,9 @@ const LanguageProvider = ({ children }) => {
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    // Numbers follow the language too: Bangla digits while Bangla is chosen.
+    if (lang === "bn") startBanglaDigits();
+    else stopBanglaDigits();
   }, [lang]);
 
   const setLang = useCallback((next) => {

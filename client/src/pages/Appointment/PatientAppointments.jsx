@@ -194,7 +194,7 @@ const PatientAppointments = () => {
                 >
                   <span>{t(label)}</span>
                   {count !== null && (
-                    <span className="ml-1.5 text-muted tabular-nums">({count})</span>
+                    <span className="ml-1.5 tabular-nums">({count})</span>
                   )}
                 </button>
               );

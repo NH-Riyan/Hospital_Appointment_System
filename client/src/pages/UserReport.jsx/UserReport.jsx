@@ -237,7 +237,7 @@ const UserReport = () => {
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="app-tabs w-full sm:w-auto" role="tablist" aria-label={t("Lab order status")}>
+          <div className="app-tabs w-full sm:w-auto grid! grid-cols-2 sm:inline-flex!" role="tablist" aria-label={t("Lab order status")}>
             {TABS.map(([value, label, icon]) => (
               <button
                 key={value}
@@ -245,7 +245,7 @@ const UserReport = () => {
                 role="tab"
                 aria-selected={activeTab === value}
                 onClick={() => setActiveTab(value)}
-                className="app-tab flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 tabular-nums"
+                className="app-tab sm:flex-initial inline-flex items-center justify-center gap-2 whitespace-nowrap tabular-nums"
               >
                 <span aria-hidden="true">{icon}</span>
                 {t(label)} ({counts[value]})

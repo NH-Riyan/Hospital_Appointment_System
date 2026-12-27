@@ -294,7 +294,7 @@ const DoctorScheduleEditor = ({
                         Start time
                       </label>
                       {row.enabled && start12 && (
-                        <span className="text-[12px] font-semibold text-brand-strong tabular-nums">
+                        <span className="hidden sm:inline whitespace-nowrap text-[12px] font-semibold text-brand-strong tabular-nums">
                           {start12}
                         </span>
                       )}
@@ -317,7 +317,7 @@ const DoctorScheduleEditor = ({
                         End time
                       </label>
                       {row.enabled && end12 && (
-                        <span className="text-[12px] font-semibold text-brand-strong tabular-nums">
+                        <span className="hidden sm:inline whitespace-nowrap text-[12px] font-semibold text-brand-strong tabular-nums">
                           {end12}
                         </span>
                       )}

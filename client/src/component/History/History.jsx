@@ -93,7 +93,7 @@ const PatientHistory = () => {
                   </span>
                 </div>
 
-                <div className="hidden md:block app-table-wrap">
+                <div className="hidden lg:block app-table-wrap">
                   <table>
                     <thead>
                       <tr>
@@ -136,7 +136,7 @@ const PatientHistory = () => {
                   </table>
                 </div>
 
-                <ul className="md:hidden app-surface divide-y divide-line">
+                <ul className="lg:hidden app-surface divide-y divide-line">
                   {list.map((apt) => (
                     <li key={apt.id} className="p-5 space-y-3.5">
                       <div className="flex items-start justify-between gap-3">
