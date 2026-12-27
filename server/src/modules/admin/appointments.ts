@@ -27,6 +27,14 @@ const historyQuery = z.object({
   q: z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
+  order: z.enum(["booked", "visit"]).default("booked"),
+});
+
+const byDoctorQuery = z.object({
+  ...rangeFields,
+  q: z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(5),
 });
 
 function inclusiveDayCount(from: string, to: string): number {
@@ -62,29 +70,9 @@ export function adminAppointmentsRouter(deps: AppDeps, guard: RequestHandler[]):
         completed: sql<number>`(count(*) filter (where ${appointments.status} = 'completed'))::int`,
         cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
         noShow: sql<number>`(count(*) filter (where ${appointments.status} = 'no_show'))::int`,
-        fees: sql<number>`coalesce(sum(${appointments.fee}) filter (where ${appointments.status} = 'completed'), 0)::int`,
       })
       .from(appointments)
       .where(dateFilter);
-
-    const byDoctor = await db
-      .select({
-        doctorId: doctors.id,
-        name: users.name,
-        specialty: doctors.specialty,
-        photoUrl: users.photoUrl,
-        total: sql<number>`count(*)::int`,
-        booked: sql<number>`(count(*) filter (where ${appointments.status} in ('booked', 'checked_in', 'in_progress')))::int`,
-        completed: sql<number>`(count(*) filter (where ${appointments.status} = 'completed'))::int`,
-        cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
-        noShow: sql<number>`(count(*) filter (where ${appointments.status} = 'no_show'))::int`,
-      })
-      .from(appointments)
-      .innerJoin(doctors, eq(doctors.id, appointments.doctorId))
-      .innerJoin(users, eq(users.id, doctors.userId))
-      .where(dateFilter)
-      .groupBy(doctors.id, users.name, doctors.specialty, users.photoUrl)
-      .orderBy(desc(sql`count(*)`), asc(users.name));
 
     const dayRows = await db
       .select({
@@ -107,12 +95,61 @@ export function adminAppointmentsRouter(deps: AppDeps, guard: RequestHandler[]):
     res.json({
       range: { from, to },
       totals,
-      byDoctor: byDoctor.map((d) => ({
-        ...d,
-        specialty: d.specialty ?? null,
-        photoUrl: d.photoUrl ?? null,
-      })),
       byDay,
+    });
+  });
+
+  router.get("/admin/appointments/by-doctor", ...guard, async (req, res) => {
+    const query = parse(byDoctorQuery, req.query);
+    const { from, to } = resolveRange(query.from, query.to, deps.now());
+    const dateFilter = and(gte(appointments.date, from), lte(appointments.date, to));
+    const conditions = [dateFilter];
+    if (query.q) {
+      const pat = `%${escapeLike(query.q)}%`;
+      conditions.push(or(ilike(users.name, pat), ilike(users.email, pat)));
+    }
+    const where = and(...conditions);
+
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(distinct ${doctors.id})::int` })
+      .from(appointments)
+      .innerJoin(doctors, eq(doctors.id, appointments.doctorId))
+      .innerJoin(users, eq(users.id, doctors.userId))
+      .where(where);
+
+    const [{ rangeTotal }] = await db
+      .select({ rangeTotal: sql<number>`count(*)::int` })
+      .from(appointments)
+      .where(dateFilter);
+
+    const rows = await db
+      .select({
+        doctorId: doctors.id,
+        name: users.name,
+        email: users.email,
+        specialty: doctors.specialty,
+        photoUrl: users.photoUrl,
+        total: sql<number>`count(*)::int`,
+        booked: sql<number>`(count(*) filter (where ${appointments.status} in ('booked', 'checked_in', 'in_progress')))::int`,
+        completed: sql<number>`(count(*) filter (where ${appointments.status} = 'completed'))::int`,
+        cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
+        noShow: sql<number>`(count(*) filter (where ${appointments.status} = 'no_show'))::int`,
+      })
+      .from(appointments)
+      .innerJoin(doctors, eq(doctors.id, appointments.doctorId))
+      .innerJoin(users, eq(users.id, doctors.userId))
+      .where(where)
+      .groupBy(doctors.id, users.name, users.email, doctors.specialty, users.photoUrl)
+      .orderBy(desc(sql`count(*)`), asc(users.name), asc(doctors.id))
+      .limit(query.limit)
+      .offset((query.page - 1) * query.limit);
+
+    res.json({
+      items: rows.map((d) => ({ ...d, specialty: d.specialty ?? null, photoUrl: d.photoUrl ?? null })),
+      total,
+      page: query.page,
+      limit: query.limit,
+      rangeTotal,
     });
   });
 
@@ -145,7 +182,7 @@ export function adminAppointmentsRouter(deps: AppDeps, guard: RequestHandler[]):
         date: appointments.date,
         serialNo: appointments.serialNo,
         type: appointments.type,
-        fee: appointments.fee,
+        cancelReason: appointments.cancelReason,
         status: appointments.status,
         createdAt: appointments.createdAt,
         cancelledAt: appointments.cancelledAt,
@@ -172,7 +209,11 @@ export function adminAppointmentsRouter(deps: AppDeps, guard: RequestHandler[]):
       .innerJoin(bookedByUser, eq(bookedByUser.id, appointments.bookedByUserId))
       .leftJoin(cancelledByUser, eq(cancelledByUser.id, appointments.cancelledByUserId))
       .where(where)
-      .orderBy(desc(appointments.createdAt), desc(appointments.id))
+      .orderBy(
+        ...(query.order === "visit"
+          ? [asc(appointments.date), asc(appointments.serialNo), asc(appointments.id)]
+          : [desc(appointments.createdAt), desc(appointments.id)]),
+      )
       .limit(query.limit)
       .offset((query.page - 1) * query.limit);
 
@@ -182,7 +223,7 @@ export function adminAppointmentsRouter(deps: AppDeps, guard: RequestHandler[]):
         date: r.date,
         serialNo: r.serialNo,
         type: r.type,
-        fee: r.fee,
+        cancelReason: r.cancelReason ?? null,
         status: r.status,
         createdAt: r.createdAt.toISOString(),
         cancelledAt: r.cancelledAt?.toISOString() ?? null,

@@ -9,7 +9,10 @@ import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
 import { dhakaToday } from "../../lib/time";
 import { parse } from "../../lib/validate";
-import { loadDoctorProfile } from "../doctor-self/profile";
+import { loadDoctorProfile, scheduleDto } from "../doctor-self/profile";
+import { applyScheduleChange } from "../doctors/schedule-change";
+import { listDoctorAssistants } from "../assistants/service";
+import { loadScheduleState, promoteDueScheduleChanges } from "../doctors/schedules";
 import { addLeave, leaveBodySchema, listLeaves, removeLeave } from "../doctors/leaves";
 
 const STATUSES = ["draft", "pending", "approved", "rejected", "suspended"] as const;
@@ -101,6 +104,7 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
         bmdcRegNo: doctors.bmdcRegNo,
         status: doctors.status,
         submittedAt: doctors.submittedAt,
+        photoUrl: users.photoUrl,
       })
       .from(doctors)
       .innerJoin(users, eq(users.id, doctors.userId))
@@ -133,6 +137,7 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
         consultationFee: doctors.consultationFee,
         reportReviewFee: doctors.reportReviewFee,
         bio: doctors.bio,
+        bookingDays: doctors.bookingDays,
         pendingChanges: doctors.pendingChanges,
         pendingChangesAt: doctors.pendingChangesAt,
       })
@@ -157,6 +162,14 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
       for (const d of depts) deptMap.set(d.id, d.name);
     }
 
+    // Today's weekly hours, for doctors asking to change them.
+    const withSchedules = rows.filter((r) => r.pendingChanges?.schedules).map((r) => r.id);
+    const today = dhakaToday(deps.now());
+    for (const id of withSchedules) await promoteDueScheduleChanges(db, today, id);
+    const scheduleState = withSchedules.length ? await loadScheduleState(db, withSchedules) : null;
+    const sortedDtos = (list: Iterable<Parameters<typeof scheduleDto>[0]>) =>
+      [...list].sort((a, b) => a.weekday - b.weekday).map(scheduleDto);
+
     res.json(
       rows.map((r) => {
         const pc = r.pendingChanges ?? {};
@@ -166,6 +179,10 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
           if (v === undefined) continue;
           current[k] = (r as Record<string, unknown>)[k] ?? null;
           pending[k] = v;
+        }
+        if (pc.schedules !== undefined) {
+          current.schedules = sortedDtos(scheduleState?.current.get(r.id)?.values() ?? []);
+          pending.schedules = sortedDtos(pc.schedules);
         }
         if (pc.departmentId !== undefined) {
           current.departmentName = r.departmentId ? (deptMap.get(r.departmentId) ?? null) : null;
@@ -202,6 +219,11 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
   router.get("/admin/doctors/:id/leaves", ...guard, async (req, res) => {
     const doctor = await doctorForLeave(req.params.id);
     res.json(await listLeaves(db, doctor.id, deps.now()));
+  });
+
+  router.get("/admin/doctors/:id/assistants", ...guard, async (req, res) => {
+    const doctor = await doctorForLeave(req.params.id);
+    res.json(await listDoctorAssistants(db, doctor.id));
   });
 
   router.post("/admin/doctors/:id/leaves", ...guard, async (req, res) => {
@@ -381,6 +403,19 @@ export function adminDoctorsRouter(deps: AppDeps, guard: RequestHandler[]): Rout
     if (pc.consultationFee !== undefined) apply.consultationFee = pc.consultationFee;
     if (pc.reportReviewFee !== undefined) apply.reportReviewFee = pc.reportReviewFee;
     if (pc.bio !== undefined) apply.bio = pc.bio;
+    if (pc.bookingDays !== undefined) apply.bookingDays = pc.bookingDays;
+
+    // New weekly hours go in the same way a doctor's own change would: at once, or from the
+    // first date no booked visit is affected. If booked visits now block them, nothing applies.
+    if (pc.schedules !== undefined) {
+      await applyScheduleChange(
+        db,
+        { id: doc.id, bookingDays: pc.bookingDays ?? doc.bookingDays },
+        pc.schedules,
+        dhakaToday(deps.now()),
+        deps.now(),
+      );
+    }
 
     const updated = await db
       .update(doctors)

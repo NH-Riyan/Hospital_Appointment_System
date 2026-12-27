@@ -5,6 +5,7 @@ import { AuthContext } from "../../Context/AuthContext";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 import { StatusBadge } from "../UI";
+import useT from "../../i18n/useT";
 
 const MIN_CHARS = 3;
 const MAX_CHARS = 500;
@@ -24,6 +25,7 @@ const getSymptomError = (err) => {
 };
 
 const SymptomHelper = ({ onPickDepartment }) => {
+  const { t } = useT();
   const { user, loading: authLoading } = useContext(AuthContext);
   const axiosSecure = useAxiosSecure();
 
@@ -78,7 +80,7 @@ const SymptomHelper = ({ onPickDepartment }) => {
         onClick={() => setOpen((prev) => !prev)}
         className="min-h-[44px] inline-flex items-center rounded-[6px] bg-transparent border-0 px-1 text-left text-sm font-medium text-white/90 hover:text-white hover:underline underline-offset-4 cursor-pointer"
       >
-        Not sure which department? Describe your symptoms
+        {t("Not sure which department? Describe your symptoms")}
       </button>
 
       {open && (
@@ -87,14 +89,14 @@ const SymptomHelper = ({ onPickDepartment }) => {
           className="mt-2 w-full rounded-[14px] border border-line bg-white p-4 sm:p-5 text-ink"
         >
           {authLoading ? (
-            <p className="text-sm text-muted">Checking your account…</p>
+            <p className="text-sm text-muted">{t("Checking your account…")}</p>
           ) : !user ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-ink">
-                Sign in to describe your symptoms and get a department suggestion.
+                {t("Sign in to describe your symptoms and get a department suggestion.")}
               </p>
               <Link to="/auth/login" className="app-action app-action-sm shrink-0">
-                Sign in
+                {t("Sign in")}
               </Link>
             </div>
           ) : (
@@ -103,7 +105,7 @@ const SymptomHelper = ({ onPickDepartment }) => {
                 <div className="app-field">
                   <div className="flex items-baseline justify-between gap-2">
                     <label htmlFor={textareaId} className="app-label">
-                      What are you feeling?
+                      {t("What are you feeling?")}
                     </label>
                     <span id={countId} className="app-help tabular-nums shrink-0">
                       {text.length}/{MAX_CHARS}
@@ -117,7 +119,7 @@ const SymptomHelper = ({ onPickDepartment }) => {
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="e.g. fever and cough for 3 days, or মাথা ব্যথা আর চোখে ঝাপসা দেখা"
+                    placeholder={t("e.g. fever and cough for 3 days, or মাথা ব্যথা আর চোখে ঝাপসা দেখা")}
                     className="app-input"
                   />
                 </div>
@@ -128,20 +130,20 @@ const SymptomHelper = ({ onPickDepartment }) => {
                     disabled={!canSubmit}
                     className="app-action app-action-sm"
                   >
-                    {mutation.isPending ? "Checking…" : "Suggest a department"}
+                    {mutation.isPending ? t("Checking…") : t("Suggest a department")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
                     className="app-action app-action-secondary app-action-sm"
                   >
-                    Close
+                    {t("Close")}
                   </button>
                 </div>
               </form>
 
               <p className="app-help mt-3 leading-relaxed">
-                This only suggests a department. It is not a diagnosis. In an emergency, go to the nearest hospital emergency or call 999.
+                {t("This only suggests a department. It is not a diagnosis. In an emergency, go to the nearest hospital emergency or call 999.")}
               </p>
 
               <div aria-live="polite">
@@ -156,25 +158,25 @@ const SymptomHelper = ({ onPickDepartment }) => {
                     {result.emergency ? (
                       <>
                         <div className="app-notice app-notice-danger space-y-1" role="alert">
-                          <p className="font-bold">This may be an emergency</p>
+                          <p className="font-bold">{t("This may be an emergency")}</p>
                           <p>
-                            Go to the nearest hospital emergency now, or call 999. Do not wait for an appointment.
+                            {t("Go to the nearest hospital emergency now, or call 999. Do not wait for an appointment.")}
                           </p>
                         </div>
                         {departments.length > 0 && (
                           <p className="text-sm font-medium text-muted">
-                            Afterwards, you can see:
+                            {t("Afterwards, you can see:")}
                           </p>
                         )}
                       </>
                     ) : !result.matched ? (
                       <p className="text-sm text-muted">
-                        We couldn&apos;t tell from that. General medicine is a good place to start.
+                        {t("We couldn't tell from that. General medicine is a good place to start.")}
                       </p>
                     ) : (
                       departments.length > 0 && (
                         <p className="text-sm font-medium text-muted">
-                          Suggested departments
+                          {t("Suggested departments")}
                         </p>
                       )
                     )}
@@ -203,13 +205,15 @@ const SymptomHelper = ({ onPickDepartment }) => {
                                     {dept.name}
                                   </span>
                                   {showBestMatch && (
-                                    <StatusBadge tone="neutral">Best match</StatusBadge>
+                                    <StatusBadge tone="neutral">{t("Best match")}</StatusBadge>
                                   )}
                                 </span>
                                 <span className="text-xs sm:text-sm text-muted tabular-nums shrink-0">
                                   {isDisabled
-                                    ? "No doctors yet"
-                                    : `${doctorCount} doctor${doctorCount === 1 ? "" : "s"}`}
+                                    ? t("No doctors yet")
+                                    : doctorCount === 1
+                                      ? t("{n} doctor", { n: doctorCount })
+                                      : t("{n} doctors", { n: doctorCount })}
                                 </span>
                               </button>
                             </li>

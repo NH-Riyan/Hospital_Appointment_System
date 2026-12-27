@@ -4,6 +4,13 @@ import { FaHospital } from "react-icons/fa";
 import { AuthContext } from "../../Context/AuthContext";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import useMe from "../../component/Hooks/useMe";
+import useT from "../../i18n/useT";
+import {
+  isValidPhone,
+  normalizePhone,
+  PHONE_ERROR,
+  PHONE_MAX_LENGTH,
+} from "../../utils/phone";
 
 const readPendingRegistration = () => {
   try {
@@ -19,6 +26,7 @@ const NOT_INVITED_MESSAGE =
 
 // Shown when Firebase sign-up worked but the server has no account for the user yet.
 const FinishRegistration = () => {
+  const { t } = useT();
   const { user, logOut } = useContext(AuthContext);
   const axiosSecure = useAxiosSecure();
   const { refetch } = useMe();
@@ -30,21 +38,17 @@ const FinishRegistration = () => {
   const {
     register,
     handleSubmit,
-    watch,
     formState: { errors },
   } = useForm({
     defaultValues: {
       name: pending?.name || user?.displayName || "",
       phone: pending?.phone || "",
       role:
-        pending?.role === "doctor" ||
-        pending?.role === "patient" ||
-        pending?.role === "assistant"
+        pending?.role === "doctor" || pending?.role === "patient"
           ? pending.role
           : "patient",
     },
   });
-  const selectedRole = watch("role");
 
   const onSubmit = async ({ role, name, phone }) => {
     setSubmitting(true);
@@ -53,7 +57,7 @@ const FinishRegistration = () => {
       await axiosSecure.post("/auth/register", {
         role,
         name,
-        phone: phone || undefined,
+        phone: normalizePhone(phone) || undefined,
         photoUrl: user?.photoURL || pending?.photoUrl || undefined,
       });
       sessionStorage.removeItem("pendingRegistration");
@@ -86,16 +90,16 @@ const FinishRegistration = () => {
         </div>
 
         <div className="mb-6">
-          <h1 className="app-heading">Finish registration</h1>
+          <h1 className="app-heading">{t("Finish registration")}</h1>
           <p className="text-sm text-muted mt-1">
-            Your sign-in worked, but your account setup is incomplete. Tell us a little more to continue.
+            {t("Your sign-in worked, but your account setup is incomplete. Tell us a little more to continue.")}
           </p>
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="app-field">
             <label htmlFor="finish-role" className="app-label">
-              I am a
+              {t("I am a")}
             </label>
             <select
               id="finish-role"
@@ -103,21 +107,15 @@ const FinishRegistration = () => {
               className="app-input"
               {...register("role", { required: "Select type" })}
             >
-              <option value="patient">Patient</option>
-              <option value="doctor">Doctor</option>
-              <option value="assistant">Assistant</option>
+              <option value="patient">{t("Patient")}</option>
+              <option value="doctor">{t("Doctor")}</option>
             </select>
-            {selectedRole === "assistant" && (
-              <p className="app-help">
-                Use the email your doctor added. You can only sign up after they add you.
-              </p>
-            )}
-            {errors.role && <p className="app-error-text">{errors.role.message}</p>}
+            {errors.role && <p className="app-error-text">{t(errors.role.message)}</p>}
           </div>
 
           <div className="app-field">
             <label htmlFor="finish-name" className="app-label">
-              Full name
+              {t("Full name")}
             </label>
             <input
               id="finish-name"
@@ -126,26 +124,34 @@ const FinishRegistration = () => {
               className="app-input"
               {...register("name", { required: "Name is required", maxLength: 120 })}
             />
-            {errors.name && <p className="app-error-text">{errors.name.message}</p>}
+            {errors.name && <p className="app-error-text">{t(errors.name.message)}</p>}
           </div>
 
           <div className="app-field">
             <label htmlFor="finish-phone" className="app-label">
-              Phone
+              {t("Phone")}
             </label>
             <input
               id="finish-phone"
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={PHONE_MAX_LENGTH}
               aria-invalid={Boolean(errors.phone)}
+              aria-describedby={errors.phone ? "finish-phone-error" : undefined}
               className="app-input"
-              {...register("phone", { maxLength: { value: 20, message: "Phone is too long" } })}
+              {...register("phone", {
+                validate: (v) => !v.trim() || isValidPhone(v) || PHONE_ERROR,
+              })}
             />
-            {errors.phone && <p className="app-error-text">{errors.phone.message}</p>}
+            {errors.phone && (
+              <p id="finish-phone-error" className="app-error-text">{t(errors.phone.message)}</p>
+            )}
           </div>
 
           {error && (
             <div className="app-notice app-notice-danger" role="alert">
-              {error}
+              {t(error)}
             </div>
           )}
 
@@ -157,10 +163,10 @@ const FinishRegistration = () => {
             {submitting ? (
               <>
                 <span className="loading loading-spinner loading-sm" aria-hidden="true"></span>
-                <span>Completing…</span>
+                <span>{t("Completing…")}</span>
               </>
             ) : (
-              "Complete registration"
+              t("Complete registration")
             )}
           </button>
           <button
@@ -168,7 +174,7 @@ const FinishRegistration = () => {
             onClick={logOut}
             className="app-action app-action-secondary w-full"
           >
-            Sign out
+            {t("Sign out")}
           </button>
         </form>
       </div>

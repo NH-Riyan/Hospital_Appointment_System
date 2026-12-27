@@ -43,7 +43,7 @@ describe("auth", () => {
     const res = await request(app)
       .post("/api/auth/register")
       .set(auth("u1"))
-      .send({ role: "patient", name: "Rahim", phone: "01700000000" });
+      .send({ role: "patient", name: "Rahim", phone: "01700-000 000" });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({
       role: "patient",
@@ -55,7 +55,7 @@ describe("auth", () => {
     expect(res.body.patientId).toEqual(expect.any(String));
     expect(res.body).not.toHaveProperty("doctorId");
     const rows = await db.select().from(patients).where(eq(patients.id, res.body.patientId));
-    expect(rows[0]).toMatchObject({ relation: "self", fullName: "Rahim", accountUserId: res.body.id });
+    expect(rows[0]).toMatchObject({ relation: "self", fullName: "Rahim", accountUserId: res.body.id, phone: "01700000000" });
 
     const me = await request(app).get("/api/me").set(auth("u1"));
     expect(me.status).toBe(200);
@@ -121,6 +121,9 @@ describe("auth", () => {
       { role: "patient", name: "" },
       { role: "patient", name: "x".repeat(121) },
       { role: "patient", name: "X", phone: "1".repeat(21) },
+      { role: "patient", name: "X", phone: "0170000000" },
+      { role: "patient", name: "X", phone: "+8801700000000" },
+      { role: "patient", name: "X", phone: "02700000000" },
       { role: "patient", name: "X", photoUrl: "not a url" },
       { role: "patient", name: "X", photoUrl: "http://img.test/a.png" },
       { role: "patient", name: "X", photoUrl: "javascript:alert(1)" },
@@ -200,22 +203,33 @@ describe("auth", () => {
 
 describe("promoteToAdmin", () => {
   beforeEach(() => resetDb(db));
+  const verified = async () => true;
 
-  it("promotes an existing user and reports true", async () => {
+  it("promotes an existing verified user", async () => {
     const { user } = await makePatient(db, "boss");
-    expect(await promoteToAdmin(db, user.email)).toBe(true);
+    expect(await promoteToAdmin(db, user.email, verified)).toBe("promoted");
     const [row] = await db.select().from(users).where(eq(users.id, user.id));
     expect(row.role).toBe("admin");
   });
 
   it("matches the email regardless of case and spaces", async () => {
     const { user } = await makePatient(db, "boss");
-    expect(await promoteToAdmin(db, `  ${user.email.toUpperCase()} `)).toBe(true);
+    expect(await promoteToAdmin(db, `  ${user.email.toUpperCase()} `, verified)).toBe("promoted");
     const [row] = await db.select().from(users).where(eq(users.id, user.id));
     expect(row.role).toBe("admin");
   });
 
-  it("returns false when the user does not exist", async () => {
-    expect(await promoteToAdmin(db, "nobody@test.local")).toBe(false);
+  it("refuses an account whose email is not verified", async () => {
+    const { user } = await makePatient(db, "boss");
+    let askedFor = "";
+    const unverified = async (uid: string) => ((askedFor = uid), false);
+    expect(await promoteToAdmin(db, user.email, unverified)).toBe("unverified");
+    expect(askedFor).toBe(user.firebaseUid);
+    const [row] = await db.select().from(users).where(eq(users.id, user.id));
+    expect(row.role).toBe("patient");
+  });
+
+  it("reports not_found when the user does not exist", async () => {
+    expect(await promoteToAdmin(db, "nobody@test.local", verified)).toBe("not_found");
   });
 });

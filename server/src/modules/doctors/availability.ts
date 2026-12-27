@@ -114,7 +114,12 @@ async function maxSerials(db: Db, doctorId: string, dates: string[]) {
 }
 
 export async function getAvailability(db: Db, doctorId: string, now: Date): Promise<DayAvailability[]> {
-  const [doc] = await db.select({ bookingDays: doctors.bookingDays }).from(doctors).where(eq(doctors.id, doctorId));
+  const [doc] = await db
+    .select({ bookingDays: doctors.bookingDays, pendingChanges: doctors.pendingChanges })
+    .from(doctors)
+    .where(eq(doctors.id, doctorId));
+  // While a profile change waits for admin review nobody can book, so no day is open.
+  const underReview = doc?.pendingChanges != null;
   const window = bookingWindow(now, doc?.bookingDays);
   const scheduleState = await loadScheduleState(db, [doctorId]);
   const [counts, serials, leaves] = await Promise.all([
@@ -143,9 +148,9 @@ export async function getAvailability(db: Db, doctorId: string, now: Date): Prom
       capacity: s.maxPatients,
       booked,
       remaining: Math.max(s.maxPatients - booked, 0),
-      open: isOpen({ capacity: s.maxPatients, booked, endTime: s.endTime, date, now }),
+      open: !underReview && isOpen({ capacity: s.maxPatients, booked, endTime: s.endTime, date, now }),
       // Every seat is taken (or held by a waitlist offer) and the session has not ended: patients may join the waitlist.
-      full: booked >= s.maxPatients && !isClosedForToday(date, s.endTime, now),
+      full: !underReview && booked >= s.maxPatients && !isClosedForToday(date, s.endTime, now),
       nextSerial,
       avgMinutes: s.avgMinutes,
       estimatedTime: estMinutes >= toMinutes(endTime) ? null : estimatedTime(startTime, booked, s.avgMinutes),

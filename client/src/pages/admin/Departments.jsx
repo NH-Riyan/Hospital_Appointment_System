@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { HiOutlinePencilSquare, HiOutlinePlus } from "react-icons/hi2";
+import { HiOutlinePencilSquare, HiOutlinePlus, HiOutlineTrash } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import {
   EmptyState,
@@ -10,6 +10,7 @@ import {
   PageHeader,
 } from "../../component/UI";
 import { apiErrorMessage } from "../../utils/dhakaDate";
+import Swal from "../../utils/swal";
 
 function validateDepartmentName(raw) {
   const trimmed = String(raw || "").trim();
@@ -75,6 +76,61 @@ const Departments = () => {
     },
   });
 
+  const [removingId, setRemovingId] = useState(null);
+  const removeMutation = useMutation({
+    mutationFn: async (dept) => axiosSecure.delete(`/admin/departments/${dept.id}`),
+    onMutate: (dept) => setRemovingId(dept.id),
+    onSuccess: (_res, dept) => {
+      Swal.fire({
+        icon: "success",
+        title: "Department removed",
+        text: `${dept.name} no longer appears in doctor profiles or search.`,
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onError: (err, dept) => {
+      const inUse = err?.response?.data?.error?.code === "department_in_use";
+      Swal.fire({
+        icon: inUse ? "info" : "error",
+        title: inUse ? `${dept.name} still has doctors` : "Could not remove department",
+        text: apiErrorMessage(err, "Please try again."),
+        confirmButtonColor: "#147d78",
+      });
+    },
+    onSettled: () => {
+      setRemovingId(null);
+      queryClient.invalidateQueries({ queryKey: ["departments"] });
+    },
+  });
+
+  const confirmRemove = async (dept) => {
+    if (removeMutation.isPending) return;
+    const result = await Swal.fire({
+      icon: "warning",
+      title: `Remove ${dept.name}?`,
+      text: "It will disappear from doctor profiles and search. A department that still has doctors cannot be removed.",
+      showCancelButton: true,
+      confirmButtonColor: "#a33d3d",
+      cancelButtonColor: "#52686d",
+      confirmButtonText: "Remove department",
+      cancelButtonText: "Keep it",
+    });
+    if (result.isConfirmed) removeMutation.mutate(dept);
+  };
+
+  const removeButton = (dept, extra = "") => (
+    <button
+      type="button"
+      onClick={() => confirmRemove(dept)}
+      disabled={removeMutation.isPending}
+      aria-label={`Remove ${dept.name}`}
+      className={`app-action app-action-danger app-action-sm ${extra}`}
+    >
+      <HiOutlineTrash className="w-4 h-4 shrink-0" aria-hidden="true" />
+      {removingId === dept.id ? "Removing…" : "Remove"}
+    </button>
+  );
+
   const handleCreate = (e) => {
     e.preventDefault();
     if (createMutation.isPending) return;
@@ -116,7 +172,7 @@ const Departments = () => {
       <div className="app-content space-y-6">
         <PageHeader
           title="Departments"
-          description="Create and rename hospital departments used across doctor profiles and search."
+          description="Create, rename and remove hospital departments used across doctor profiles and search."
           action={
             <Link to="/docList" className="app-action app-action-secondary">
               Doctor directory
@@ -264,17 +320,20 @@ const Departments = () => {
                               </button>
                             </div>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => startEdit(dept)}
-                              className="app-action app-action-secondary app-action-sm"
-                            >
-                              <HiOutlinePencilSquare
-                                className="w-4 h-4 shrink-0"
-                                aria-hidden="true"
-                              />
-                              Rename
-                            </button>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => startEdit(dept)}
+                                className="app-action app-action-secondary app-action-sm"
+                              >
+                                <HiOutlinePencilSquare
+                                  className="w-4 h-4 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                Rename
+                              </button>
+                              {removeButton(dept)}
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -349,17 +408,20 @@ const Departments = () => {
                             {dept.slug}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => startEdit(dept)}
-                          className="app-action app-action-secondary app-action-sm shrink-0"
-                        >
-                          <HiOutlinePencilSquare
-                            className="w-4 h-4 shrink-0"
-                            aria-hidden="true"
-                          />
-                          Rename
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(dept)}
+                            className="app-action app-action-secondary app-action-sm"
+                          >
+                            <HiOutlinePencilSquare
+                              className="w-4 h-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                            Rename
+                          </button>
+                          {removeButton(dept)}
+                        </div>
                       </div>
                     )}
                   </li>

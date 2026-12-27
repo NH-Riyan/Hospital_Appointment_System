@@ -7,6 +7,53 @@ import { isUuid } from "../../lib/ids";
 import { loadAppointments } from "../appointments/load";
 
 export const MAX_ASSISTANTS = 5;
+/** One assistant (one email) can work for at most this many doctors. */
+export const MAX_DOCTORS_PER_ASSISTANT = 3;
+
+export type AssistantItem = {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  registered: boolean;
+  createdAt: Date;
+};
+
+/** One assistant row as the doctor and admin see it; old rows without a stored name show the account's name. */
+export function assistantItem(r: {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  createdAt: Date;
+  accountName: string | null;
+}): AssistantItem {
+  return {
+    id: r.id,
+    email: r.email,
+    name: r.name ?? r.accountName ?? null,
+    phone: r.phone ?? null,
+    registered: r.accountName != null,
+    createdAt: r.createdAt,
+  };
+}
+
+export async function listDoctorAssistants(db: Db, doctorId: string): Promise<AssistantItem[]> {
+  const rows = await db
+    .select({
+      id: doctorAssistants.id,
+      email: doctorAssistants.email,
+      name: doctorAssistants.name,
+      phone: doctorAssistants.phone,
+      createdAt: doctorAssistants.createdAt,
+      accountName: users.name,
+    })
+    .from(doctorAssistants)
+    .leftJoin(users, and(eq(users.email, doctorAssistants.email), eq(users.role, "assistant")))
+    .where(eq(doctorAssistants.doctorId, doctorId))
+    .orderBy(asc(doctorAssistants.createdAt));
+  return rows.map(assistantItem);
+}
 
 export type AssistedDoctor = { id: string; name: string; photoUrl: string | null; specialty: string | null };
 

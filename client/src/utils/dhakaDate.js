@@ -45,7 +45,11 @@ export const formatDateLabel = (dateStr) => {
   );
 };
 
-export const formatTaka = (n) => (n == null || n === "" ? "Not listed" : `৳${n}`);
+export const formatTaka = (n) => {
+  if (n == null || n === "") return "Not listed";
+  const num = Number(n);
+  return Number.isFinite(num) ? `৳${num.toLocaleString("en-US")}` : `৳${n}`;
+};
 
 export const apiErrorMessage = (err, fallback = "Something went wrong. Please try again.") =>
   err?.response?.data?.error?.message || fallback;

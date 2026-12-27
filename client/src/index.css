@@ -35,7 +35,8 @@
 }
 
 :root {
-  font-family: "Figtree", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --content-max: 1440px;
+  font-family: "Figtree", "Hind Siliguri", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #102a2e;
   background: #f3f6f5;
   font-synthesis: none;
@@ -59,8 +60,8 @@
 /* Palette and font tokens as Tailwind utilities: text-ink, text-muted, bg-canvas, bg-surface,
    border-line, bg-brand, text-brand, bg-brand-soft, text-navy, text-warn, text-danger, font-sans, font-display. */
 @theme {
-  --font-sans: "Figtree", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "Plus Jakarta Sans", "Figtree", system-ui, -apple-system, sans-serif;
+  --font-sans: "Figtree", "Hind Siliguri", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Figtree", "Hind Siliguri", system-ui, -apple-system, sans-serif;
   --color-ink: #102a2e;
   --color-muted: #52686d;
   --color-line: #dce4e2;
@@ -104,11 +105,21 @@ a { color: inherit; }
 
 .urbanist-font { font-family: var(--font-sans); min-height: 100vh; }
 .app-page { min-height: 100vh; background: var(--canvas); }
+
+/* On desktop the whole interface runs at 90%, the size it has at 90% browser zoom:
+   at 100% it read too large. Phones and tablets keep full size for touch.
+   Zoom also shrinks vh lengths, so full-height blocks divide by it to still fill the screen. */
+:root { --ui-zoom: 1; }
+@media (min-width: 1024px) {
+  :root { --ui-zoom: 0.9; }
+  body { zoom: var(--ui-zoom); }
+  body, .urbanist-font, .app-page, .min-h-screen { min-height: calc(100vh / var(--ui-zoom)); }
+}
 .app-page > main > div[class*="bg-gradient-to-"],
 .app-dashboard-main > div[class*="bg-gradient-to-"] { background: var(--canvas) !important; }
 
 .app-content {
-  width: min(100% - 48px, 1200px);
+  width: min(100% - 48px, var(--content-max));
   margin-inline: auto;
   padding-block: 32px 64px;
 }
@@ -463,9 +474,16 @@ input[type="file"].app-input::file-selector-button:hover {
 }
 .app-tab:hover { color: var(--ink); background: rgb(255 255 255 / 0.55); }
 .app-tab[aria-selected="true"], .app-tab.is-active {
-  background: #ffffff;
-  color: var(--ink);
-  box-shadow: 0 1px 3px rgb(16 42 46 / 0.1);
+  background: var(--teal);
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgb(20 125 120 / 0.35);
+}
+.app-tab[aria-selected="true"]:hover, .app-tab.is-active:hover { background: var(--teal-strong); color: #ffffff; }
+
+/* Filled table header */
+.app-table-filled th {
+  background: var(--teal-soft);
+  color: var(--teal-strong);
 }
 
 /* Plain figures row: label over number, divided */
@@ -523,7 +541,7 @@ input[type="file"].app-input::file-selector-button:hover {
 }
 
 @media (max-width: 640px) {
-  .app-content { width: min(100% - 32px, 1200px); padding-block: 24px 48px; }
+  .app-content { width: min(100% - 32px, var(--content-max)); padding-block: 24px 48px; }
   .app-tab { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -539,74 +557,6 @@ input[type="file"].app-input::file-selector-button:hover {
   }
 }
 
-/* Appointment serial slip: details + tear-off stub (PatientAppointments) */
-.app-slip {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 168px;
-  overflow: hidden;
-}
-.app-slip-stub {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 16px 12px;
-  background: var(--teal-soft);
-  border-left: 2px dashed rgb(20 125 120 / 0.28);
-}
-/* the two punched notches where the stub tears off */
-.app-slip-stub::before,
-.app-slip-stub::after {
-  content: "";
-  position: absolute;
-  left: -10px;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--canvas);
-  border: 1px solid rgb(16 42 46 / 0.08);
-}
-.app-slip-stub::before { top: -10px; }
-.app-slip-stub::after { bottom: -10px; }
-.app-slip-muted .app-slip-stub { background: var(--canvas); border-left-color: var(--color-line); }
-.app-slip-active {
-  background: #f4faf9;
-  border-color: var(--teal);
-  box-shadow: 0 0 0 1px rgb(20 125 120 / 0.2), 0 6px 20px rgb(20 125 120 / 0.12);
-}
-.app-slip-active .app-slip-stub {
-  background: #d9eeec;
-  border-left-color: rgb(20 125 120 / 0.45);
-}
-
-@media (max-width: 520px) {
-  .app-slip { grid-template-columns: minmax(0, 1fr); }
-  .app-slip-stub {
-    flex-direction: row;
-    justify-content: space-between;
-    border-left: 0;
-    border-top: 2px dashed rgb(20 125 120 / 0.28);
-    padding: 12px 16px;
-  }
-  .app-slip-stub::before, .app-slip-stub::after { top: -10px; bottom: auto; }
-  .app-slip-stub::before { left: -10px; }
-  .app-slip-stub::after { left: auto; right: -10px; }
-  .app-slip-active .app-slip-stub {
-    border-left-color: transparent;
-    border-top-color: rgb(20 125 120 / 0.45);
-  }
-}
-
-/* Doctor workspace additions */
-.app-slip-muted {
-  background: #fafcfb;
-}
-.app-slip-muted .app-slip-body {
-  color: var(--muted);
-}
-
 .app-stat-tile {
   background: var(--surface);
   border: 1px solid rgb(16 42 46 / 0.08);
@@ -614,6 +564,7 @@ input[type="file"].app-input::file-selector-button:hover {
   box-shadow: var(--card-shadow);
   padding: 14px 16px;
   min-width: 0;
+  text-align: center;
 }
 .app-stat-tile dt {
   font-size: 0.8125rem;
@@ -712,4 +663,78 @@ input[type="file"].app-input::file-selector-button:hover {
   .app-print-area, .app-print-area * { visibility: visible; }
   .app-print-area { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; border: 0; }
   .app-no-print { display: none !important; }
+}
+
+/* Dialogs (sweetalert2 via utils/swal.js): icon on the left, text left-aligned, actions bottom-right. */
+.app-swal-container.swal2-backdrop-show { background: rgb(16 42 46 / 0.45); }
+.app-swal.swal2-popup {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 48px rgb(16 42 46 / 0.18);
+  text-align: left;
+  color: var(--ink);
+  font-family: inherit;
+}
+.app-swal.swal2-popup > * { grid-column: 2; }
+.app-swal .app-swal-icon.swal2-icon {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  font-size: 8.8px;
+  margin: 2px 16px 0 0;
+}
+.app-swal .app-swal-title {
+  padding: 0;
+  margin: 4px 0 6px;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  color: var(--ink);
+}
+.app-swal .app-swal-text {
+  padding: 0;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  text-align: left;
+  color: var(--muted);
+}
+.app-swal .app-swal-input {
+  width: 100%;
+  margin: 14px 0 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 15px;
+  color: var(--ink);
+  box-shadow: none;
+}
+.app-swal textarea.app-swal-input { min-height: 96px; }
+.app-swal .app-swal-input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgb(20 125 120 / 0.15); }
+.app-swal .app-swal-validation { margin: 10px 0 0; border-radius: 10px; background: #faeaea; color: var(--red); font-size: 14px; }
+.app-swal .app-swal-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+  margin: 22px 0 0;
+  padding: 0;
+}
+.app-swal .app-swal-actions .app-action { margin: 0; min-width: 96px; }
+.app-swal .app-swal-danger { background: var(--red); border-color: var(--red); color: #fff; }
+.app-swal .app-swal-danger:hover:not(:disabled) { background: #8a3030; border-color: #8a3030; }
+.app-swal-in { animation: app-swal-in 160ms cubic-bezier(0.2, 0, 0, 1); }
+.app-swal-out { animation: app-swal-out 120ms ease-in forwards; }
+@keyframes app-swal-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes app-swal-out { to { opacity: 0; transform: scale(0.98); } }
+@media (max-width: 480px) {
+  .app-swal.swal2-popup { grid-template-columns: minmax(0, 1fr); padding: 20px; }
+  .app-swal.swal2-popup > * { grid-column: 1; }
+  .app-swal .app-swal-icon.swal2-icon { grid-row: auto; margin: 0 0 12px; }
+  .app-swal .app-swal-actions .app-action { flex: 1; }
 }

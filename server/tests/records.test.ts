@@ -204,14 +204,17 @@ describe("GET /api/records/:id/url", () => {
     expect((await request(app).get(url).set(auth(d.user.firebaseUid))).status).toBe(200);
   });
 
-  it("admin and staff are allowed", async () => {
+  it("admin never opens record files; staff opens hospital reports but not patient uploads", async () => {
     const a = await makePatient(db);
     const adm = await makeAdmin(db);
     const [staff] = await db.insert(users).values({ firebaseUid: randomUUID(), email: "s@test.local", role: "staff", name: "S" }).returning();
-    const rec = await upload(a.user.firebaseUid);
-    const url = `/api/records/${rec.body.id}/url`;
-    expect((await request(app).get(url).set(auth(adm.user.firebaseUid))).status).toBe(200);
-    expect((await request(app).get(url).set(auth(staff.firebaseUid))).status).toBe(200);
+    const own = await upload(a.user.firebaseUid);
+    const lab = await hospitalRecord(a.patient.id, a.user.id);
+    const url = (id: string) => `/api/records/${id}/url`;
+    expect((await request(app).get(url(own.body.id)).set(auth(adm.user.firebaseUid))).status).toBe(403);
+    expect((await request(app).get(url(lab.id)).set(auth(adm.user.firebaseUid))).status).toBe(403);
+    expect((await request(app).get(url(own.body.id)).set(auth(staff.firebaseUid))).status).toBe(403);
+    expect((await request(app).get(url(lab.id)).set(auth(staff.firebaseUid))).status).toBe(200);
   });
 
   it("404 for malformed or unknown ids", async () => {
@@ -268,7 +271,7 @@ describe("DELETE /api/records/:id", () => {
 });
 
 describe("canReadRecord", () => {
-  it("covers owner, other patient, doctors, cancelled, admin, staff, missing", async () => {
+  it("covers owner, other patient, doctors, cancelled, admin (never), staff (hospital only), missing", async () => {
     const a = await makePatient(db);
     const b = await makePatient(db);
     const d1 = await makeDoctor(db);
@@ -283,8 +286,9 @@ describe("canReadRecord", () => {
     expect(await can(b.user)).toBe(false);
     expect(await can(d1.user)).toBe(true);
     expect(await can(d2.user)).toBe(false);
-    expect(await can(adm.user)).toBe(true);
+    expect(await can(adm.user)).toBe(false);
     expect(await can(staff)).toBe(true);
+    expect(await can(staff, randomUUID())).toBe(false);
     expect(await can(a.user, randomUUID())).toBe(false);
     expect(await can(adm.user, randomUUID())).toBe(false);
 

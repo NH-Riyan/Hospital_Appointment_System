@@ -5,6 +5,12 @@ import usePatientHealth from "./usePatientHealth";
 const GENDER = { male: "Male", female: "Female", other: "Other" };
 
 // Doctor-only: what the patient wrote about their own health, so it's seen before prescribing.
+const splitAllergies = (text) =>
+  text
+    .split(/[,;\n]+/)
+    .map((a) => a.trim())
+    .filter(Boolean);
+
 const PatientHealthCard = ({ appointment }) => {
   const { data: h, isLoading, isError, error, refetch } = usePatientHealth(appointment.id);
 
@@ -60,7 +66,17 @@ const PatientHealthCard = ({ appointment }) => {
                 <HiOutlineExclamationTriangle className="w-4 h-4" aria-hidden="true" />
                 Allergies
               </p>
-              <p className="text-[15px] whitespace-pre-line break-words">{h.allergies}</p>
+              {/* Patients type these freely ("dust , cold ,Penicillin"); one chip per allergy reads cleanly. */}
+              <ul className="flex flex-wrap gap-1.5 pt-0.5">
+                {splitAllergies(h.allergies).map((a, i) => (
+                  <li
+                    key={`${a}-${i}`}
+                    className="rounded-full border border-danger/25 bg-white/70 px-2.5 py-0.5 text-sm font-medium break-words"
+                  >
+                    {a}
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : (
             <p className="text-sm text-muted">No allergies listed by the patient. Confirm before prescribing.</p>

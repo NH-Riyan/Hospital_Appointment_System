@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
-import { HiOutlineXMark } from "react-icons/hi2";
+import Swal from "../../utils/swal";
+import { HiOutlineMagnifyingGlass, HiOutlineXMark } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import Pagination from "../../component/Admin/Pagination";
+import AdminDoctorAssistants from "../../component/Admin/AdminDoctorAssistants";
 import AdminDoctorReviews from "../../component/Admin/AdminDoctorReviews";
 import { formatOrderDateSummary } from "../../component/Admin/adminTime";
 import {
@@ -119,7 +120,40 @@ function formatChangeRows(req) {
     }
     rows.push({ key, label: CHANGE_FIELD_LABELS[key], before, after });
   }
+
+  // Booking settings: patients cannot book this doctor until these are approved.
+  const daysLabel = (n) => (n === 1 ? "Today only" : n != null ? `${n} days` : "Not set");
+  if (pending.bookingDays !== undefined) {
+    rows.push({
+      key: "bookingDays",
+      label: "Advance booking",
+      before: daysLabel(current.bookingDays),
+      after: daysLabel(pending.bookingDays),
+    });
+  }
+  if (pending.schedules !== undefined) {
+    rows.push({
+      key: "schedules",
+      label: "Weekly schedule",
+      before: scheduleLines(current.schedules),
+      after: scheduleLines(pending.schedules),
+    });
+  }
   return rows;
+}
+
+// One line per working day, Saturday first, as the hospital week runs.
+const SCHEDULE_ORDER = [6, 0, 1, 2, 3, 4, 5];
+function scheduleLines(list) {
+  if (!Array.isArray(list) || list.length === 0) return "No working days";
+  const byDay = new Map(list.map((s) => [s.weekday, s]));
+  return SCHEDULE_ORDER.filter((wd) => byDay.has(wd))
+    .map((wd) => {
+      const s = byDay.get(wd);
+      const range = formatRange12(s.startTime, s.endTime) || `${s.startTime} – ${s.endTime}`;
+      return `${WEEKDAYS[wd].slice(0, 3)} ${range}, up to ${s.maxPatients}`;
+    })
+    .join("\n");
 }
 
 function DoctorAvatarTile({ name, photoUrl, size = "md" }) {
@@ -157,6 +191,60 @@ const formatSubmittedLabel = (iso) => {
   if (Number.isNaN(dt.getTime())) return "Not submitted";
   return formatDateLabel(dhakaToday(dt));
 };
+
+// A thin top edge carries the status, so mixed search results read at a glance.
+const STATUS_EDGE = {
+  draft: "bg-[#c9d3d1]",
+  pending: "bg-[#e0952b]",
+  approved: "bg-[#1f6f4a]",
+  rejected: "bg-[#c8504f]",
+  suspended: "bg-[#a33d3d]",
+};
+
+function DoctorCard({ doc, onReview, actions }) {
+  const specialtyText = [doc.specialty, doc.departmentName].filter(Boolean).join(" · ");
+  return (
+    <li className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-surface shadow-[var(--card-shadow)]">
+      <span className={`h-1 w-full ${STATUS_EDGE[doc.status] || "bg-line"}`} aria-hidden="true" />
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <div className="flex items-start gap-3.5">
+          <DoctorAvatarTile name={doc.name} photoUrl={doc.photoUrl} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-[16px] font-semibold text-ink">{doctorDisplayName(doc.name)}</h2>
+            <p className="mt-0.5 truncate text-[14px] text-ink/80">{specialtyText || "Specialty not set"}</p>
+            <div className="mt-2">
+              <StatusBadge tone={STATUS_TONE[doc.status]}>{STATUS_LABEL[doc.status] || doc.status}</StatusBadge>
+            </div>
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-[10px] bg-canvas px-3.5 py-3 text-[13px]">
+          <div className="min-w-0">
+            <dt className="text-muted">BMDC number</dt>
+            <dd className="truncate font-medium text-ink tabular-nums">{doc.bmdcRegNo || "Not provided"}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-muted">Submitted</dt>
+            <dd className="truncate font-medium text-ink tabular-nums">{formatSubmittedLabel(doc.submittedAt)}</dd>
+          </div>
+          <div className="col-span-2 min-w-0">
+            <dt className="text-muted">Email</dt>
+            <dd className="truncate font-medium text-ink" title={doc.email || undefined}>
+              {doc.email || "Not provided"}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-4">
+          <button type="button" onClick={onReview} className="app-action app-action-secondary app-action-sm">
+            Review
+          </button>
+          {actions}
+        </div>
+      </div>
+    </li>
+  );
+}
 
 function AdminDoctorLeaves({ doctorId }) {
   const axiosSecure = useAxiosSecure();
@@ -435,6 +523,65 @@ const DocList = () => {
   const tabParam = searchParams.get("tab");
   const statusFilter = VALID_TABS.has(tabParam) ? tabParam : "pending";
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
+  const urlQ = (searchParams.get("q") || "").trim();
+  const searching = urlQ.length > 0;
+
+  const [searchInput, setSearchInput] = useState(urlQ);
+  const searchTimer = useRef(null);
+  const searchInputRef = useRef(null);
+
+  // "/" jumps to the search box from anywhere on the page, unless typing elsewhere.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement;
+      const typing =
+        el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+      if (typing) return;
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  const lastWrittenQ = useRef(urlQ);
+
+  // Back/forward or a tab click can change q in the URL; keep the box in step.
+  useEffect(() => {
+    if (urlQ !== lastWrittenQ.current) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+      lastWrittenQ.current = urlQ;
+      setSearchInput(urlQ);
+    }
+  }, [urlQ]);
+
+  useEffect(() => () => searchTimer.current && clearTimeout(searchTimer.current), []);
+
+  const writeQuery = (value) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set("q", value);
+    else next.delete("q");
+    next.delete("page");
+    lastWrittenQ.current = value;
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleSearchChange = (value) => {
+    setSearchInput(value);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null;
+      writeQuery(value.trim());
+    }, 300);
+  };
+
+  const handleClearSearch = () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+    setSearchInput("");
+    writeQuery("");
+  };
 
   const [selectedId, setSelectedId] = useState(null);
   const [openingDocId, setOpeningDocId] = useState(null);
@@ -470,19 +617,21 @@ const DocList = () => {
     error,
     refetch,
   } = useQuery({
-    queryKey: ["adminDoctors", statusFilter, page],
-    enabled: statusFilter !== "changes",
+    queryKey: ["adminDoctors", searching ? "search" : statusFilter, page, urlQ],
+    enabled: searching || statusFilter !== "changes",
     queryFn: async () =>
       (
         await axiosSecure.get("/admin/doctors", {
-          params: { status: statusFilter, page, limit: PAGE_LIMIT },
+          params: searching
+            ? { q: urlQ, page, limit: PAGE_LIMIT }
+            : { status: statusFilter, page, limit: PAGE_LIMIT },
         })
       ).data,
   });
 
   const { data: countsFallback } = useQuery({
     queryKey: ["adminDoctorCounts"],
-    enabled: statusFilter === "changes",
+    enabled: statusFilter === "changes" && !searching,
     queryFn: async () =>
       (
         await axiosSecure.get("/admin/doctors", {
@@ -492,6 +641,7 @@ const DocList = () => {
   });
 
   const doctors = doctorsData?.items || [];
+  const countsKnown = Boolean(doctorsData?.counts ?? countsFallback);
   const counts = doctorsData?.counts ?? countsFallback ?? {};
   const statusCounts = {
     pending: counts.pending ?? 0,
@@ -861,10 +1011,60 @@ const DocList = () => {
           }
         />
 
+        {/* One search across every status */}
+        <section className="mx-auto w-full max-w-2xl" aria-label="Find a doctor">
+          <label htmlFor="doctor-search" className="sr-only">
+            Find a doctor by name, email or BMDC number
+          </label>
+          <div className="group relative">
+            <HiOutlineMagnifyingGlass
+              className="pointer-events-none absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted transition-colors group-focus-within:text-brand"
+              aria-hidden="true"
+            />
+            <input
+              id="doctor-search"
+              ref={searchInputRef}
+              type="search"
+              value={searchInput}
+              maxLength={100}
+              autoComplete="off"
+              onChange={(e) => handleSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && searchInput) {
+                  e.preventDefault();
+                  handleClearSearch();
+                }
+              }}
+              placeholder="Find a doctor by name, email or BMDC number"
+              className="h-14 w-full rounded-full border border-line bg-surface pl-14 pr-16 text-[15px] text-ink shadow-[var(--card-shadow)] transition-[border-color] duration-150 placeholder:text-muted focus:border-brand [&::-webkit-search-cancel-button]:hidden"
+            />
+            {searchInput ? (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-[background-color,color,transform] duration-150 hover:bg-canvas hover:text-ink active:scale-[0.94]"
+              >
+                <HiOutlineXMark className="h-5 w-5" aria-hidden="true" />
+              </button>
+            ) : (
+              <kbd
+                className="pointer-events-none absolute right-5 top-1/2 hidden -translate-y-1/2 rounded-md border border-line bg-canvas px-2 py-0.5 font-sans text-xs text-muted sm:block"
+                aria-hidden="true"
+              >
+                /
+              </kbd>
+            )}
+          </div>
+          <p className="mt-2.5 text-center text-[13px] text-muted">
+            Searches every doctor, whatever their status.
+          </p>
+        </section>
+
         {/* Status Tabs with counts */}
         <div className="app-tabs max-w-full" role="tablist" aria-label="Doctor status filter">
           {STATUS_TABS.map(([value, label]) => {
-            const active = statusFilter === value;
+            const active = !searching && statusFilter === value;
             return (
               <button
                 key={value}
@@ -874,23 +1074,73 @@ const DocList = () => {
                 onClick={() => setTab(value)}
                 className="app-tab tabular-nums"
               >
-                {label} ({statusCounts[value] ?? 0})
+                {label}
+                {countsKnown && ` (${statusCounts[value] ?? 0})`}
               </button>
             );
           })}
           <button
             type="button"
             role="tab"
-            aria-selected={statusFilter === "changes"}
+            aria-selected={!searching && statusFilter === "changes"}
             onClick={() => setTab("changes")}
             className="app-tab tabular-nums"
           >
-            Profile changes ({changeRequests.length})
+            Profile changes
+            {!changesLoading && !changesError && ` (${changeRequests.length})`}
           </button>
         </div>
 
         {/* Content */}
-        {statusFilter === "changes" ? (
+        {searching ? (
+          isLoading ? (
+            <LoadingState label="Searching doctors" />
+          ) : isError ? (
+            <ErrorState
+              title="Search failed"
+              description={apiErrorMessage(error, "Check your connection and try again.")}
+              onRetry={refetch}
+            />
+          ) : doctors.length === 0 ? (
+            <EmptyState
+              title={`No doctor matches "${urlQ}"`}
+              description="Check the spelling, or try an email address or BMDC number."
+              action={
+                <button type="button" onClick={handleClearSearch} className="app-action app-action-secondary">
+                  Clear search
+                </button>
+              }
+            />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-muted tabular-nums" role="status">
+                  <span className="font-semibold text-ink">{doctorsData?.total ?? doctors.length}</span>{" "}
+                  {(doctorsData?.total ?? doctors.length) === 1 ? "doctor matches" : "doctors match"} &ldquo;{urlQ}&rdquo;
+                </p>
+                <button type="button" onClick={handleClearSearch} className="app-action app-action-secondary app-action-sm">
+                  Clear search
+                </button>
+              </div>
+              <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="list">
+                {doctors.map((doc) => (
+                  <DoctorCard
+                    key={doc.id}
+                    doc={doc}
+                    onReview={() => setSelectedId(doc.id)}
+                    actions={renderActions(doc, true)}
+                  />
+                ))}
+              </ul>
+              <Pagination
+                page={doctorsData?.page ?? page}
+                limit={doctorsData?.limit ?? PAGE_LIMIT}
+                total={doctorsData?.total ?? 0}
+                onPageChange={setPage}
+              />
+            </>
+          )
+        ) : statusFilter === "changes" ? (
           changesLoading ? (
             <LoadingState label="Loading profile change requests" />
           ) : changesError ? (
@@ -935,6 +1185,9 @@ const DocList = () => {
                               {requested.time ? `, ${requested.time}` : ""}
                             </p>
                           )}
+                          <p className="text-[13px] font-medium text-[#7a4614]">
+                            Booking is paused until you approve or reject.
+                          </p>
                         </div>
                       </div>
 
@@ -980,10 +1233,10 @@ const DocList = () => {
                               <td className="font-semibold text-ink whitespace-nowrap">
                                 {row.label}
                               </td>
-                              <td className="text-muted break-words">
+                              <td className="text-muted break-words whitespace-pre-line tabular-nums">
                                 {row.before}
                               </td>
-                              <td className="text-ink font-medium break-words">
+                              <td className="text-ink font-medium break-words whitespace-pre-line tabular-nums">
                                 {row.after}
                               </td>
                             </tr>
@@ -1014,57 +1267,15 @@ const DocList = () => {
           />
         ) : (
           <>
-            <ul className="app-surface divide-y divide-line" role="list">
-              {doctors.map((doc) => {
-                const submitted = formatSubmittedLabel(doc.submittedAt);
-                const specialtyText = [doc.specialty, doc.departmentName]
-                  .filter(Boolean)
-                  .join(" · ");
-
-                return (
-                  <li
-                    key={doc.id}
-                    className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                  >
-                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                      <DoctorAvatarTile name={doc.name} photoUrl={doc.photoUrl} />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-[16px] font-semibold text-ink truncate">
-                            {doctorDisplayName(doc.name)}
-                          </h2>
-                          <StatusBadge tone={STATUS_TONE[doc.status]}>
-                            {STATUS_LABEL[doc.status] || doc.status}
-                          </StatusBadge>
-                        </div>
-                        <p className="text-[14px] text-ink">
-                          {specialtyText || "Specialty not set"}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted tabular-nums">
-                          <span className="font-mono">
-                            BMDC: {doc.bmdcRegNo || "Not provided"}
-                          </span>
-                          <span>Submitted: {submitted}</span>
-                          {doc.email && (
-                            <span className="break-all">{doc.email}</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(doc.id)}
-                        className="app-action app-action-secondary app-action-sm"
-                      >
-                        Review
-                      </button>
-                      {renderActions(doc, true)}
-                    </div>
-                  </li>
-                );
-              })}
+            <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="list">
+              {doctors.map((doc) => (
+                <DoctorCard
+                  key={doc.id}
+                  doc={doc}
+                  onReview={() => setSelectedId(doc.id)}
+                  actions={renderActions(doc, true)}
+                />
+              ))}
             </ul>
 
             <Pagination
@@ -1256,6 +1467,10 @@ const DocList = () => {
                 {/* Days off (approved doctors only) */}
                 {detail.status === "approved" && (
                   <AdminDoctorLeaves key={detail.id} doctorId={detail.id} />
+                )}
+
+                {detail.status !== "draft" && (
+                  <AdminDoctorAssistants key={`assistants-${detail.id}`} doctorId={detail.id} />
                 )}
 
                 {detail.status === "approved" && (

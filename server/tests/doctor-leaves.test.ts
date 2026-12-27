@@ -34,6 +34,22 @@ async function bookFor(doctorId: string, date: string) {
   return { ...p, apptId: r.body.id as string };
 }
 
+// An approved doctor's booking settings wait for admin review; approve them so the rules below apply.
+async function approveIfPending(h: Record<string, string>) {
+  const profile = await request(app).get("/api/doctor/me/profile").set(h);
+  if (profile.body.pendingChanges) {
+    const { user } = await makeAdmin(db);
+    const ok = await request(app).post(`/api/admin/doctors/${profile.body.id}/changes/approve`).set(auth(user.firebaseUid));
+    expect(ok.status).toBe(200);
+  }
+  return request(app).get("/api/doctor/me/profile").set(h);
+}
+
+async function setBookingDays(h: Record<string, string>, days: number) {
+  expect((await request(app).put("/api/doctor/me/booking-days").set(h).send({ days })).status).toBe(200);
+  return approveIfPending(h);
+}
+
 const addLeave = (h: Record<string, string>, body: Record<string, unknown>) =>
   request(app).post("/api/doctor/me/leaves").set(h).send(body);
 
@@ -73,8 +89,8 @@ describe("doctor days off", () => {
 
   it("follows the doctor's own booking window", async () => {
     const { h, doctor } = await setup();
-    expect((await request(app).put("/api/doctor/me/booking-days").set(h).send({ days: 3 })).body).toEqual({ bookingDays: 3 });
-    expect((await request(app).get("/api/doctor/me/profile").set(h)).body.bookingDays).toBe(3);
+    expect((await request(app).put("/api/doctor/me/booking-days").set(h).send({ days: 3 })).body).toEqual({ bookingDays: 7, pendingBookingDays: 3 });
+    expect((await approveIfPending(h)).body.bookingDays).toBe(3);
     expect((await addLeave(h, { date: addDays(TODAY, 2) })).body.error.code).toBe("inside_booking_window");
     expect((await addLeave(h, { date: addDays(TODAY, 3) })).status).toBe(201);
 
@@ -134,7 +150,7 @@ describe("doctor days off", () => {
   it("treats a day patients already booked as an emergency, even after the window was shortened", async () => {
     const { h, doctor, dUser } = await setup();
     const a = await bookFor(doctor.id, addDays(TODAY, 5));
-    await request(app).put("/api/doctor/me/booking-days").set(h).send({ days: 2 });
+    await setBookingDays(h, 2);
     const day = addDays(TODAY, 5);
 
     const plain = await addLeave(h, { date: day });
@@ -154,7 +170,7 @@ describe("doctor days off", () => {
   it("counts a booked-day emergency toward the limit", async () => {
     const { h, doctor } = await setup();
     await bookFor(doctor.id, addDays(TODAY, 5));
-    await request(app).put("/api/doctor/me/booking-days").set(h).send({ days: 2 });
+    await setBookingDays(h, 2);
     const e = { emergency: true, reason: "Family emergency", cancelBookings: true };
     expect((await addLeave(h, { date: TODAY, ...e })).status).toBe(201);
     expect((await addLeave(h, { date: TOMORROW, ...e })).status).toBe(201);
@@ -274,8 +290,11 @@ describe("emergency day-off limit and the admin", () => {
 });
 
 describe("PUT /api/doctor/me/schedules never cancels a booked visit", () => {
-  const put = (h: Record<string, string>, body: unknown, q = "") =>
-    request(app).put(`/api/doctor/me/schedules${q}`).set(h).send(body as object);
+  const put = async (h: Record<string, string>, body: unknown) => {
+    const r = await request(app).put("/api/doctor/me/schedules").set(h).send(body as object);
+    expect(r.status).toBe(200);
+    return approveIfPending(h);
+  };
   const later = (s: ScheduleInput) => ({ ...s, startTime: "19:00", endTime: "22:00" });
 
   it("applies at once when no booked date's session changes", async () => {
@@ -327,7 +346,7 @@ describe("PUT /api/doctor/me/schedules never cancels a booked visit", () => {
   it("starts after the last affected booking when that is later than the window", async () => {
     const { h, doctor } = await setup();
     await bookFor(doctor.id, addDays(TODAY, 6));
-    await request(app).put("/api/doctor/me/booking-days").set(h).send({ days: 2 });
+    await setBookingDays(h, 2);
     const r = await put(h, allDays().map(later));
     expect(r.body.upcomingSchedule.effectiveFrom).toBe(addDays(TODAY, 7));
   });
@@ -352,7 +371,7 @@ describe("PUT /api/doctor/me/schedules never cancels a booked visit", () => {
     expect((await request(app).delete("/api/doctor/me/schedules/upcoming").set(h)).status).toBe(404);
 
     await put(h, allDays().map(later));
-    await request(app).put("/api/doctor/me/booking-days").set(h).send({ days: 7 });
+    await setBookingDays(h, 7);
     // Window grows into the change date: a patient books under the new session.
     const lateDeps = testDeps({ now: () => new Date(FIXED_NOW.getTime() + 86400000) });
     const lateApp = createApp(lateDeps);

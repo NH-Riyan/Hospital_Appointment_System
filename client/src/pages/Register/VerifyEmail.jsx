@@ -5,6 +5,7 @@ import useMe from "../../component/Hooks/useMe";
 import { Spinner } from "../../component/PrivateRoutes/AccountGuard";
 import Logo from "../../component/Brand/Logo";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import useT from "../../i18n/useT";
 
 const readPendingRegistration = () => {
   try {
@@ -16,6 +17,7 @@ const readPendingRegistration = () => {
 };
 
 const VerifyEmail = () => {
+  const { t } = useT();
   const { user, loading, sendVerificationEmail, reloadUser, logOut } =
     useContext(AuthContext);
   const { refetch } = useMe();
@@ -60,9 +62,7 @@ const VerifyEmail = () => {
         if (pending) {
           try {
             const role =
-              pending.role === "doctor" || pending.role === "assistant"
-                ? pending.role
-                : "patient";
+              pending.role === "doctor" ? "doctor" : "patient";
             await axiosSecure.post("/auth/register", {
               role,
               name: pending.name || user.displayName || undefined,
@@ -130,6 +130,10 @@ const VerifyEmail = () => {
     }
   };
 
+  const [beforeEmail, afterEmail] = t(
+    "Check your email. We sent a verification link to {email}. Open it, then come back and press Continue."
+  ).split("{email}");
+
   return (
     <div className="min-h-screen bg-canvas flex items-center justify-center p-4 py-10">
       <div className="w-full max-w-[460px] app-surface p-6 sm:p-8">
@@ -140,30 +144,30 @@ const VerifyEmail = () => {
         </div>
 
         <div className="mb-6">
-          <h1 className="app-heading">Verify your email</h1>
+          <h1 className="app-heading">{t("Verify your email")}</h1>
           <p className="text-[15px] text-muted mt-1.5">
-            Check your email. We sent a verification link to{" "}
-            <span className="font-semibold text-ink">{user.email}</span>. Open
-            it, then come back and press Continue.
+            {beforeEmail}
+            <span className="font-semibold text-ink">{user.email}</span>
+            {afterEmail}
           </p>
         </div>
 
         <div className="space-y-3">
           {warning && (
             <div className="app-notice app-notice-warning" role="status">
-              {warning}
+              {t(warning)}
             </div>
           )}
 
           {sent && (
             <div className="app-notice app-notice-success" role="status">
-              Sent.
+              {t("Sent.")}
             </div>
           )}
 
           {error && (
             <div className="app-notice app-notice-danger" role="alert">
-              {error}
+              {t(error)}
             </div>
           )}
 
@@ -179,10 +183,10 @@ const VerifyEmail = () => {
                   className="loading loading-spinner loading-sm"
                   aria-hidden="true"
                 ></span>
-                <span>Checking…</span>
+                <span>{t("Checking…")}</span>
               </>
             ) : (
-              "Continue"
+              t("Continue")
             )}
           </button>
 
@@ -193,10 +197,10 @@ const VerifyEmail = () => {
             className="app-action app-action-secondary w-full"
           >
             {sending
-              ? "Sending…"
+              ? t("Sending…")
               : cooldown > 0
-                ? `Resend email (${cooldown}s)`
-                : "Resend email"}
+                ? t("Resend email ({n}s)", { n: cooldown })
+                : t("Resend email")}
           </button>
 
           <button
@@ -205,7 +209,7 @@ const VerifyEmail = () => {
             disabled={checking || sending}
             className="app-action app-action-secondary w-full"
           >
-            Sign out
+            {t("Sign out")}
           </button>
         </div>
       </div>

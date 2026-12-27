@@ -1,7 +1,7 @@
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { auth, fakeStorage, makeAdmin, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
+import { auth, fakeStorage, makeDoctor, makeStaff, makePatient, payLabOrder, resetDb, testDeps, type ScheduleInput } from "./helpers";
 
 // FIXED_NOW = Fri 2026-12-18 12:00 Dhaka
 const TOMORROW = "2026-12-19";
@@ -69,11 +69,12 @@ describe("notifications", () => {
 
   it("tells the patient when a lab report is uploaded or a lab order is cancelled", async () => {
     const patient = await makePatient(db);
-    const { user: admin } = await makeAdmin(db);
+    const { user: admin } = await makeStaff(db);
     const order = () =>
       request(app).post("/api/lab-orders").set(auth(patient.user.firebaseUid)).send({ testCodes: ["cbc"] });
     const a = await order();
     const b = await order();
+    expect((await payLabOrder(app, admin.firebaseUid, a.body.id)).status).toBe(200);
     const up = await request(app)
       .post(`/api/admin/lab-orders/${a.body.id}/report`)
       .set(auth(admin.firebaseUid))

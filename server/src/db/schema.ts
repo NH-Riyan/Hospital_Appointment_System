@@ -39,7 +39,7 @@ export const recordCategoryEnum = pgEnum("record_category", [
   "other",
 ]);
 export const recordSourceEnum = pgEnum("record_source", ["patient", "hospital"]);
-export const labStatusEnum = pgEnum("lab_status", ["pending", "completed", "cancelled"]);
+export const labStatusEnum = pgEnum("lab_status", ["pending", "paid", "completed", "cancelled"]);
 export const relationEnum = pgEnum("relation", ["self", "father", "mother", "child", "spouse", "sibling", "other"]);
 
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -75,6 +75,8 @@ export const patients = pgTable(
     medicalHistory: text("medical_history"),
     allergies: text("allergies"),
     address: text("address"),
+    /** Family members only; the account holder's photo lives on users.photo_url. */
+    photoUrl: text("photo_url"),
     patientCode: text("patient_code")
       .notNull()
       .unique()
@@ -106,6 +108,9 @@ export type DoctorPendingChanges = {
   consultationFee?: number;
   reportReviewFee?: number;
   bio?: string;
+  // Booking settings wait for review too; while anything waits, patients cannot book.
+  bookingDays?: number;
+  schedules?: ScheduleSpec[];
 };
 
 export const doctors = pgTable(
@@ -377,9 +382,31 @@ export const labOrders = pgTable(
     tests: jsonb("tests").$type<{ name: string; price: number }[]>().notNull(),
     status: labStatusEnum("status").notNull().default("pending"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    // Payment is taken by lab staff/admin before the report is uploaded.
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    paidAmount: integer("paid_amount"),
+    paymentMethod: text("payment_method").$type<"cash" | "card" | "bkash">(),
+    paidBy: uuid("paid_by").references(() => users.id),
+    cancelReason: text("cancel_reason"),
     createdAt: createdAt(),
   },
   (t) => [index("lab_orders_appointment_idx").on(t.appointmentId)],
+);
+
+/** Lab test catalog managed by staff/admin. lab_orders keep their own {name, price} snapshots. */
+export const labTests = pgTable(
+  "lab_tests",
+  {
+    code: text("code").primaryKey(),
+    name: text("name").notNull(),
+    price: integer("price").notNull(),
+    category: text("category").$type<(typeof recordCategoryEnum.enumValues)[number]>().notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    // Set once the test has been ordered; such a test can only be disabled, never deleted.
+    everOrdered: boolean("ever_ordered").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("lab_tests_name_lower_unique").on(sql`lower(${t.name})`)],
 );
 
 export const medicalRecords = pgTable("medical_records", {
@@ -469,6 +496,9 @@ export const doctorAssistants = pgTable(
       .references(() => doctors.id, { onDelete: "cascade" }),
     /** Stored lowercased. */
     email: text("email").notNull(),
+    /** Set by the doctor when adding; null for rows created before these fields existed. */
+    name: text("name"),
+    phone: text("phone"),
     createdAt: createdAt(),
   },
   (t) => [unique("doctor_assistants_doctor_email_unique").on(t.doctorId, t.email), index("doctor_assistants_email_idx").on(t.email)],

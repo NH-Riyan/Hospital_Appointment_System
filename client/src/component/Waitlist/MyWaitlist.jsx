@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import DoctorAvatar from "../Appointment/DoctorAvatar";
 import { StatusBadge } from "../UI";
 import { apiErrorMessage, formatDateLabel } from "../../utils/dhakaDate";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { minutesLeft, useLeaveWaitlist, useMyWaitlist } from "./useWaitlist";
+import useT from "../../i18n/useT";
 
 const LEAVE_ERRORS = {
   not_waiting: "এই ওয়েটলিস্ট এন্ট্রি আর সক্রিয় নেই",
@@ -14,6 +15,7 @@ const LEAVE_ERRORS = {
 const firstNameOf = (name) => (name || "").trim().split(/\s+/)[0] || "";
 
 const MyWaitlist = () => {
+  const { t } = useT();
   const { entries, isLoading, isError } = useMyWaitlist();
   const leave = useLeaveWaitlist();
   const [leavingId, setLeavingId] = useState(null);
@@ -38,16 +40,16 @@ const MyWaitlist = () => {
     if (leave.isPending) return;
     const dateLabel = formatDateLabel(entry.date);
     const result = await Swal.fire({
-      title: `Leave the waitlist for ${dateLabel}?`,
+      title: t("Leave the waitlist for {date}?", { date: dateLabel }),
       text: entry.status === "offered"
-        ? "Your held serial will pass to the next person in line."
-        : "You will lose your spot in line.",
+        ? t("Your held serial will pass to the next person in line.")
+        : t("You will lose your spot in line."),
       icon: "warning",
       showCancelButton: true,
       confirmButtonColor: "#a33d3d",
       cancelButtonColor: "#52686d",
-      confirmButtonText: "Yes, leave",
-      cancelButtonText: "Stay in line",
+      confirmButtonText: t("Yes, leave"),
+      cancelButtonText: t("Stay in line"),
     });
     if (!result.isConfirmed) return;
 
@@ -60,7 +62,7 @@ const MyWaitlist = () => {
           const code = err?.response?.data?.error?.code;
           setError(
             (code && LEAVE_ERRORS[code]) ||
-              apiErrorMessage(err, "Could not leave the waitlist. Please try again."),
+              apiErrorMessage(err, t("Could not leave the waitlist. Please try again.")),
           );
         },
         onSettled: () => setLeavingId(null),
@@ -71,7 +73,7 @@ const MyWaitlist = () => {
   return (
     <section className="space-y-3 max-w-5xl" aria-labelledby="my-waitlist-heading">
       <h2 id="my-waitlist-heading" className="app-section-title text-base">
-        Waitlist
+        {t("Waitlist")}
       </h2>
 
       {error && (
@@ -104,7 +106,7 @@ const MyWaitlist = () => {
                       {docName}
                     </p>
                     {memberFirst && (
-                      <StatusBadge tone="neutral">For {memberFirst}</StatusBadge>
+                      <StatusBadge tone="neutral">{t("For {name}", { name: memberFirst })}</StatusBadge>
                     )}
                   </div>
                   <p className="text-[13px] text-muted truncate">
@@ -118,16 +120,16 @@ const MyWaitlist = () => {
                 {isOffered ? (
                   <>
                     <StatusBadge tone="success">
-                      <span className="tabular-nums">Serial held · {mins} min left</span>
+                      <span className="tabular-nums">{t("Serial held · {n} min left", { n: mins })}</span>
                     </StatusBadge>
                     <Link to={bookHref} className="app-action app-action-sm min-h-[40px]">
-                      Book now
+                      {t("Book now")}
                     </Link>
                   </>
                 ) : (
                   <StatusBadge tone="neutral">
                     <span className="tabular-nums">
-                      {entry.position != null ? `#${entry.position} in line` : "Waiting"}
+                      {entry.position != null ? t("#{pos} in line", { pos: entry.position }) : t("Waiting")}
                     </span>
                   </StatusBadge>
                 )}
@@ -138,7 +140,7 @@ const MyWaitlist = () => {
                   onClick={() => handleLeave(entry)}
                   className="inline-flex items-center justify-center min-h-[40px] px-3 rounded-[10px] text-sm font-semibold text-muted hover:text-danger hover:bg-danger-soft/60 disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  {isLeavingThis ? "Leaving…" : "Leave"}
+                  {isLeavingThis ? t("Leaving…") : t("Leave")}
                 </button>
               </div>
             </li>

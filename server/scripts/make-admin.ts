@@ -1,4 +1,5 @@
-import { requireConfig } from "../src/config";
+import { config, requireConfig } from "../src/config";
+import { firebaseEmailVerified } from "../src/auth/verify";
 import { createDb } from "../src/db/client";
 import { promoteToAdmin } from "../src/modules/users/admin-bootstrap";
 
@@ -11,10 +12,15 @@ async function main() {
   }
   const { db, pool } = createDb(requireConfig("DATABASE_URL"));
   try {
-    if (await promoteToAdmin(db, email)) {
+    const result = await promoteToAdmin(db, email, firebaseEmailVerified(config));
+    if (result === "promoted") {
       console.log(`${email} is now an admin`);
+    } else if (result === "unverified") {
+      console.log("this email is not verified yet; open the verification email first, then run this again");
+      process.exitCode = 1;
     } else {
       console.log("user not found; sign up first");
+      process.exitCode = 1;
     }
   } finally {
     await pool.end();

@@ -1,10 +1,11 @@
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { departments } from "../src/db/schema";
+import { eq } from "drizzle-orm";
+import { auditLogs, departments, doctors } from "../src/db/schema";
 import { slugify } from "../src/modules/departments/slug";
 import { DEPARTMENT_NAMES, seedDepartments } from "../src/modules/departments/seed";
-import { auth, makeAdmin, makePatient, resetDb, testDeps } from "./helpers";
+import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps } from "./helpers";
 
 const deps = testDeps();
 const { db } = deps;
@@ -110,5 +111,52 @@ describe("seedDepartments", () => {
     expect(res.body).toHaveLength(16);
     expect(res.body.find((d: any) => d.name === "ENT").slug).toBe("ent");
     expect(res.body.find((d: any) => d.name === "Gynecology & Obstetrics").slug).toBe("gynecology-and-obstetrics");
+  });
+});
+
+describe("DELETE /api/admin/departments/:id", () => {
+  beforeEach(() => resetDb(db));
+
+  async function admin() {
+    const { user } = await makeAdmin(db);
+    return auth(user.firebaseUid);
+  }
+  async function dept(name: string) {
+    const [row] = await db.insert(departments).values({ name, slug: slugify(name) }).returning();
+    return row;
+  }
+
+  it("removes an unused department and records an audit entry", async () => {
+    const h = await admin();
+    const d = await dept("Sleep Medicine");
+    const res = await request(app).delete(`/api/admin/departments/${d.id}`).set(h);
+    expect(res.status).toBe(204);
+    expect(await db.select().from(departments).where(eq(departments.id, d.id))).toHaveLength(0);
+    const [log] = await db.select().from(auditLogs).where(eq(auditLogs.action, "department.delete"));
+    expect(log).toMatchObject({ targetType: "department", targetId: d.id });
+  });
+
+  it("refuses while a doctor belongs to it or has it in pending profile changes", async () => {
+    const h = await admin();
+    const d = await dept("Sleep Medicine");
+    const doc = await makeDoctor(db);
+    await db.update(doctors).set({ departmentId: d.id }).where(eq(doctors.id, doc.doctor.id));
+    const inUse = await request(app).delete(`/api/admin/departments/${d.id}`).set(h);
+    expect(inUse.status).toBe(409);
+    expect(inUse.body.error.code).toBe("department_in_use");
+    expect(inUse.body.error.message).toContain("1 doctor");
+
+    await db.update(doctors).set({ departmentId: null, pendingChanges: { departmentId: d.id } }).where(eq(doctors.id, doc.doctor.id));
+    expect((await request(app).delete(`/api/admin/departments/${d.id}`).set(h)).status).toBe(409);
+    expect(await db.select().from(departments).where(eq(departments.id, d.id))).toHaveLength(1);
+  });
+
+  it("404 for unknown or malformed ids; non-admins 403", async () => {
+    const h = await admin();
+    expect((await request(app).delete("/api/admin/departments/not-a-uuid").set(h)).status).toBe(404);
+    expect((await request(app).delete("/api/admin/departments/00000000-0000-4000-8000-000000000000").set(h)).status).toBe(404);
+    const p = await makePatient(db);
+    const d = await dept("Sleep Medicine");
+    expect((await request(app).delete(`/api/admin/departments/${d.id}`).set(auth(p.user.firebaseUid))).status).toBe(403);
   });
 });

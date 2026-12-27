@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import {
   HiOutlineArrowRight,
   HiOutlineDocumentText,
@@ -29,6 +29,7 @@ import {
 import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { formatTime12 } from "../../utils/time12";
+import { formatSerial } from "../../utils/serial";
 
 function DoctorStatusBanner({ profile, fallbackStatus }) {
   const status = profile?.status || fallbackStatus;
@@ -172,7 +173,7 @@ const DocHome = () => {
   const handleMarkCompleted = async (apt) => {
     const result = await Swal.fire({
       title: "Mark as completed?",
-      text: `Mark ${apt.patient?.fullName || "this patient"}'s appointment (Serial #${apt.serialNo}) as completed?`,
+      text: `Mark ${apt.patient?.fullName || "this patient"}'s appointment (Serial ${formatSerial(apt.serialNo)}) as completed?`,
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#147d78",
@@ -256,7 +257,8 @@ const DocHome = () => {
 
         <DoctorStatusBanner profile={profile} fallbackStatus={me?.doctorStatus} />
 
-        {/* 5 compact stat tiles */}
+        {/* 5 compact stat tiles; a row of zeros says nothing the empty state doesn't. */}
+        {items.length > 0 && (
         <section aria-label="Today's summary">
           <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {statTiles.map((tile) => (
@@ -267,6 +269,7 @@ const DocHome = () => {
             ))}
           </dl>
         </section>
+        )}
 
         {completeError && (
           <div role="alert" className="app-notice app-notice-danger">
@@ -279,12 +282,7 @@ const DocHome = () => {
             {items.length === 0 ? (
               <EmptyState
                 title="No appointments today"
-                description="You have no patients scheduled for today. You can review other dates in the daily queue or check your weekly hours."
-                action={
-                  <Link to="/appointments" className="app-action app-action-secondary">
-                    Open daily queue
-                  </Link>
-                }
+                description="You have no patients scheduled for today. Other dates are in the daily queue above."
               />
             ) : (
               <div className="space-y-6">
@@ -364,7 +362,7 @@ const DocHome = () => {
                                     : "bg-brand-soft border border-[rgb(20_125_120/0.2)] text-brand-strong"
                                 } ${isCancelled ? "line-through" : ""}`}
                               >
-                                #{apt.serialNo}
+                                {formatSerial(apt.serialNo)}
                               </span>
 
                               <div className="min-w-0">
@@ -377,7 +375,7 @@ const DocHome = () => {
                                 </p>
                                 <p className="text-[13px] text-muted flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
                                   {apt.patient?.patientCode && (
-                                    <span className="font-mono">{apt.patient.patientCode}</span>
+                                    <span className="tabular-nums">{apt.patient.patientCode}</span>
                                   )}
                                   <span>{visitTypeLabel(apt.type)}</span>
                                   {est && <span>~{est}</span>}

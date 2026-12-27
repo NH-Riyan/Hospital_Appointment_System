@@ -1,6 +1,8 @@
 import { HiOutlineCalendar, HiOutlineClock, HiOutlineUsers } from "react-icons/hi2";
 import { WEEKDAYS, formatDateLabel } from "../../utils/dhakaDate";
 import { formatRange12, formatTime12 } from "../../utils/time12";
+import useT from "../../i18n/useT";
+import { formatSerial } from "../../utils/serial";
 
 const weekdayShort = (dateStr) => WEEKDAYS[new Date(`${dateStr}T00:00:00Z`).getUTCDay()].slice(0, 3);
 
@@ -16,8 +18,10 @@ const AvailabilityStrip = ({
   onSelectFull,
   disabled = false,
 }) => {
+  const { t } = useT();
+
   if (availability.length === 0) {
-    return <p className="text-sm text-muted">No availability information.</p>;
+    return <p className="text-sm text-muted">{t("No availability information.")}</p>;
   }
 
   const isHeldDate = (date) => Boolean(heldDates?.has(date));
@@ -49,16 +53,19 @@ const AvailabilityStrip = ({
           const isFullSelected = isWaitlist && isSelected;
 
           const statusLabel = day.onLeave
-            ? "Unavailable"
+            ? t("Unavailable")
             : !day.working
-              ? "Off day"
+              ? t("Off day")
               : isHeld
-                ? "Held for you"
+                ? t("Held for you")
                 : isWaitlist
-                  ? "Full · waitlist"
+                  ? t("Full · waitlist")
                   : !day.open
-                    ? "Closed"
-                    : `${day.remaining} of ${day.capacity} left`;
+                    ? t("Closed")
+                    : t("{remaining} of {capacity} left", {
+                        remaining: day.remaining,
+                        capacity: day.capacity,
+                      });
 
           const buttonClass = !isInteractive
             ? "bg-slate-50 border-line text-muted/75 cursor-not-allowed"
@@ -103,7 +110,7 @@ const AvailabilityStrip = ({
                 className={`w-full h-full min-h-[82px] flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-[10px] border text-center transition-[transform,background-color,border-color] duration-150 ease-out ${buttonClass}`}
               >
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                  {weekdayShort(day.date)}
+                  {t(weekdayShort(day.date))}
                 </span>
                 <span className="text-sm font-bold text-ink leading-tight">
                   {formatDateLabel(day.date).replace(/^[A-Za-z]+,\s*/, "")}
@@ -130,33 +137,38 @@ const AvailabilityStrip = ({
             </p>
             <span className="text-xs font-medium text-muted tabular-nums">
               {selectedIsHeld
-                ? "Serial held for you"
-                : `${selectedDay.booked} already booked · ${selectedDay.remaining} of ${selectedDay.capacity} left`}
+                ? t("Serial held for you")
+                : t("{booked} already booked · {remaining} of {capacity} left", {
+                    booked: selectedDay.booked,
+                    remaining: selectedDay.remaining,
+                    capacity: selectedDay.capacity,
+                  })}
             </span>
           </div>
 
-          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-line text-sm">
-            <div>
-              <dt className="text-xs text-muted">Expected serial</dt>
+          {/* Serial and time also sit in the booking summary beside this panel on large screens. */}
+          <dl className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-4 pt-3 border-t border-line text-sm">
+            <div className="lg:hidden">
+              <dt className="text-xs text-muted">{t("Expected serial")}</dt>
               <dd className="text-[15px] font-bold text-navy tabular-nums mt-0.5">
-                #{selectedDay.nextSerial ?? selectedDay.booked + 1}
+                {formatSerial(selectedDay.nextSerial ?? selectedDay.booked + 1)}
               </dd>
             </div>
-            <div>
+            <div className="lg:hidden">
               <dt className="text-xs text-muted flex items-center gap-1">
                 <HiOutlineClock className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                Estimated time
+                {t("Estimated time")}
               </dt>
               <dd className="text-[15px] font-semibold text-ink tabular-nums mt-0.5">
                 {selectedDay.estimatedTime
                   ? `~${formatTime12(selectedDay.estimatedTime)}`
-                  : "Time depends on queue"}
+                  : t("Time depends on queue")}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted flex items-center gap-1">
                 <HiOutlineCalendar className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                Clinic session
+                {t("Clinic session")}
               </dt>
               <dd className="text-[15px] font-semibold text-ink tabular-nums mt-0.5">
                 {formatRange12(selectedDay.startTime, selectedDay.endTime)}
@@ -167,7 +179,7 @@ const AvailabilityStrip = ({
           {selectedDay.avgMinutes != null && (
             <div className="flex items-center gap-1.5 text-xs text-muted tabular-nums">
               <HiOutlineUsers className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
-              <span>Approx. {selectedDay.avgMinutes} min per patient</span>
+              <span>{t("Approx. {n} min per patient", { n: selectedDay.avgMinutes })}</span>
             </div>
           )}
         </div>
@@ -177,8 +189,8 @@ const AvailabilityStrip = ({
         !anyWaitlist && (
           <p className="app-notice app-notice-warning" role="status">
             {availability.length === 1
-              ? "This doctor has no open days today."
-              : `This doctor has no open days in the next ${availability.length} days.`}
+              ? t("This doctor has no open days today.")
+              : t("This doctor has no open days in the next {n} days.", { n: availability.length })}
           </p>
         )
       )}

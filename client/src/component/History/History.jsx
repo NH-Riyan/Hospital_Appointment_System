@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
+import useT from "../../i18n/useT";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import useMe from "../Hooks/useMe";
 import { HiOutlineCalendar } from "react-icons/hi";
@@ -9,8 +10,11 @@ import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from ".
 import DoctorHistory from "../Doctor/DoctorHistory";
 import { formatDateLabel, formatTaka } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
+import { formatSerial } from "../../utils/serial";
 
-const DoctorIdentity = ({ doctor }) => (
+const DoctorIdentity = ({ doctor }) => {
+  const { t } = useT();
+  return (
   <div className="flex items-center gap-3.5 min-w-0">
     {doctor.photoUrl ? (
       <img
@@ -29,14 +33,16 @@ const DoctorIdentity = ({ doctor }) => (
     <div className="min-w-0">
       <div className="flex items-center gap-1.5">
         <p className="font-semibold text-ink text-[15px] truncate">{doctor.name}</p>
-        <MdVerified className="w-4 h-4 text-brand shrink-0" aria-label="Verified doctor" />
+        <MdVerified className="w-4 h-4 text-brand shrink-0" aria-label={t("Verified doctor")} />
       </div>
-      <p className="text-[13px] font-medium text-brand truncate">{doctor.specialty || "General"}</p>
+      <p className="text-[13px] font-medium text-brand truncate">{doctor.specialty || t("General")}</p>
     </div>
   </div>
-);
+  );
+};
 
 const PatientHistory = () => {
+  const { t } = useT();
   const axiosSecure = useAxiosSecure();
   const navigate = useNavigate();
 
@@ -59,23 +65,16 @@ const PatientHistory = () => {
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
         <PageHeader
-          title="My history"
-          description="A record of your completed appointments."
+          title={t("My history")}
+          description={t("A record of your completed appointments.")}
         />
 
-        <dl className="app-stats max-w-xs">
-          <div className="app-stat">
-            <dt>Total visits</dt>
-            <dd>{appointments.length}</dd>
-          </div>
-        </dl>
-
         {isLoading ? (
-          <LoadingState label="Loading your history" />
+          <LoadingState label={t("Loading your history")} />
         ) : isError ? (
-          <ErrorState title="Failed to load your history" onRetry={refetch} />
+          <ErrorState title={t("Failed to load your history")} onRetry={refetch} />
         ) : groups.length === 0 ? (
-          <EmptyState title="No visit history yet" description="Completed appointments will appear here once your visit is done." />
+          <EmptyState title={t("No visit history yet")} description={t("Completed appointments will appear here once your visit is done.")} />
         ) : (
           <div className="space-y-8">
             {groups.map(([dateKey, list]) => (
@@ -88,7 +87,9 @@ const PatientHistory = () => {
                     <span>{formatDateLabel(dateKey)}</span>
                   </h2>
                   <span className="text-[13px] text-muted font-medium whitespace-nowrap tabular-nums">
-                    {list.length} appointment{list.length !== 1 ? "s" : ""}
+                    {list.length === 1
+                      ? t("{n} appointment", { n: list.length })
+                      : t("{n} appointments", { n: list.length })}
                   </span>
                 </div>
 
@@ -96,11 +97,11 @@ const PatientHistory = () => {
                   <table>
                     <thead>
                       <tr>
-                        <th>Doctor</th>
-                        <th>Serial</th>
-                        <th>Fee</th>
-                        <th>Status</th>
-                        <th className="text-right">Action</th>
+                        <th>{t("Doctor")}</th>
+                        <th>{t("Serial")}</th>
+                        <th>{t("Fee")}</th>
+                        <th>{t("Status")}</th>
+                        <th className="text-right">{t("Action")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -110,14 +111,14 @@ const PatientHistory = () => {
                             <DoctorIdentity doctor={apt.doctor} />
                           </td>
                           <td className="font-semibold text-navy whitespace-nowrap tabular-nums">
-                            #{apt.serialNo}
+                            {formatSerial(apt.serialNo)}
                           </td>
                           <td className="font-semibold text-ink whitespace-nowrap tabular-nums">
                             {formatTaka(apt.fee)}
                           </td>
                           <td>
                             <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
-                              {STATUS_LABEL[displayStatus(apt)] || apt.status}
+                              {t(STATUS_LABEL[displayStatus(apt)] || apt.status)}
                             </StatusBadge>
                           </td>
                           <td className="text-right">
@@ -126,7 +127,7 @@ const PatientHistory = () => {
                               onClick={() => navigate(`/dashboard/history-details/${apt.id}`)}
                               className="app-action app-action-secondary app-action-sm"
                             >
-                              View details
+                              {t("View details")}
                             </button>
                           </td>
                         </tr>
@@ -141,16 +142,16 @@ const PatientHistory = () => {
                       <div className="flex items-start justify-between gap-3">
                         <DoctorIdentity doctor={apt.doctor} />
                         <StatusBadge tone={STATUS_TONE[displayStatus(apt)]}>
-                          {STATUS_LABEL[displayStatus(apt)] || apt.status}
+                          {t(STATUS_LABEL[displayStatus(apt)] || apt.status)}
                         </StatusBadge>
                       </div>
                       <dl className="app-panel-soft p-3 grid grid-cols-2 gap-3 text-sm">
                         <div>
-                          <dt className="text-xs text-muted font-medium">Serial</dt>
-                          <dd className="font-semibold text-navy tabular-nums mt-0.5">#{apt.serialNo}</dd>
+                          <dt className="text-xs text-muted font-medium">{t("Serial")}</dt>
+                          <dd className="font-semibold text-navy tabular-nums mt-0.5">{formatSerial(apt.serialNo)}</dd>
                         </div>
                         <div>
-                          <dt className="text-xs text-muted font-medium">Fee</dt>
+                          <dt className="text-xs text-muted font-medium">{t("Fee")}</dt>
                           <dd className="font-semibold text-ink tabular-nums mt-0.5">{formatTaka(apt.fee)}</dd>
                         </div>
                       </dl>
@@ -159,7 +160,7 @@ const PatientHistory = () => {
                         onClick={() => navigate(`/dashboard/history-details/${apt.id}`)}
                         className="app-action app-action-secondary app-action-sm w-full"
                       >
-                        View details
+                        {t("View details")}
                       </button>
                     </li>
                   ))}
@@ -174,8 +175,9 @@ const PatientHistory = () => {
 };
 
 const History = () => {
+  const { t } = useT();
   const { me, isLoading } = useMe();
-  if (isLoading) return <LoadingState label="Loading" />;
+  if (isLoading) return <LoadingState label={t("Loading")} />;
   if (me?.role === "doctor") {
     return <DoctorHistory />;
   }

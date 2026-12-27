@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { apiErrorMessage } from "../../utils/dhakaDate";
+import confirmReviewPause from "./confirmReviewPause";
 
 const DAY_OPTIONS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -10,30 +11,39 @@ const normalizeDays = (value) =>
 
 const BookingWindowSetting = ({
   bookingDays = 7,
+  pendingDays = null,
+  needsReview = false,
+  hasPendingChanges = false,
   id = "section-booking-window",
 }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const currentDays = normalizeDays(bookingDays);
+  // What the doctor last asked for: the waiting value if any, else what patients see.
+  const askedDays = pendingDays == null ? currentDays : normalizeDays(pendingDays);
 
-  const [selectedDays, setSelectedDays] = useState(currentDays);
+  const [selectedDays, setSelectedDays] = useState(askedDays);
   const [saveError, setSaveError] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
 
   useEffect(() => {
-    setSelectedDays(currentDays);
-  }, [currentDays]);
+    setSelectedDays(askedDays);
+  }, [askedDays]);
 
   const saveMutation = useMutation({
     mutationFn: async (days) =>
       (await axiosSecure.put("/doctor/me/booking-days", { days })).data,
     onSuccess: (res) => {
       const nextDays = normalizeDays(res?.bookingDays ?? selectedDays);
-      setSelectedDays(nextDays);
+      const waiting = res?.pendingBookingDays ?? null;
+      setSelectedDays(waiting == null ? nextDays : normalizeDays(waiting));
       setSaveError("");
-      setSavedMsg("Advance booking saved.");
-      queryClient.setQueryData(["doctorProfile"], (old) =>
-        old ? { ...old, bookingDays: nextDays } : old,
+      setSavedMsg(
+        waiting != null
+          ? "Sent for admin review. Patients can't book you until it's approved."
+          : needsReview
+            ? "This matches your current setting, so nothing waits for review."
+            : "Advance booking saved.",
       );
       queryClient.invalidateQueries({ queryKey: ["doctorProfile"] });
     },
@@ -43,14 +53,15 @@ const BookingWindowSetting = ({
     },
   });
 
-  const isUnchanged = selectedDays === currentDays;
+  const isUnchanged = selectedDays === askedDays;
   const isLowering = selectedDays < currentDays;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (isUnchanged || saveMutation.isPending) return;
     setSavedMsg("");
     setSaveError("");
+    if (!(await confirmReviewPause({ needsReview, alreadyWaiting: hasPendingChanges }))) return;
     saveMutation.mutate(selectedDays);
   };
 
@@ -90,6 +101,11 @@ const BookingWindowSetting = ({
                 </option>
               ))}
             </select>
+            {pendingDays != null && (
+              <p className="app-help">
+                Waiting for admin approval. Patients see {currentDays === 1 ? "today only" : `${currentDays} days`} until then.
+              </p>
+            )}
             {isLowering && (
               <p className="app-help">
                 Patients already booked further ahead keep their visits.
@@ -102,7 +118,7 @@ const BookingWindowSetting = ({
             disabled={isUnchanged || saveMutation.isPending}
             className="app-action sm:mt-[26px]"
           >
-            {saveMutation.isPending ? "Saving…" : "Save"}
+            {saveMutation.isPending ? "Saving…" : needsReview ? "Submit for review" : "Save"}
           </button>
         </div>
 

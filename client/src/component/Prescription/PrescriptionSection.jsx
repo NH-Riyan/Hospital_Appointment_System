@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { HiOutlineClipboardDocumentList } from "react-icons/hi2";
+import useT from "../../i18n/useT";
 import PrescriptionEditor from "./PrescriptionEditor";
 import PrescriptionView from "./PrescriptionView";
 import OrderPrescribedTests from "./OrderPrescribedTests";
@@ -22,6 +23,7 @@ const editableUntil = (apt) => {
 
 /** The visit's prescription: an editor for the visit's doctor, a printable slip for everyone else. */
 const PrescriptionSection = ({ appointment, role }) => {
+  const { t } = useT();
   const ref = useRef(null);
   const { hash } = useLocation();
   const { status, prescription } = appointment;
@@ -80,7 +82,7 @@ const PrescriptionSection = ({ appointment, role }) => {
                   to={`/makeappointment/${appointment.doctor.id}?date=${followUp}`}
                   className="app-action app-action-sm"
                 >
-                  Book follow-up
+                  {t("Book follow-up")}
                 </Link>
               )}
               <OrderPrescribedTests appointment={appointment} />
@@ -90,7 +92,7 @@ const PrescriptionSection = ({ appointment, role }) => {
       />
     );
   } else if (status === "completed") {
-    note = "The doctor did not add a prescription to this visit.";
+    note = t("The doctor did not add a prescription to this visit.");
   }
 
   const visible = Boolean(body || note);
@@ -113,7 +115,7 @@ const PrescriptionSection = ({ appointment, role }) => {
           <HiOutlineClipboardDocumentList className="w-[18px] h-[18px]" />
         </span>
         <h2 id="prescription-heading" className="app-section-title">
-          Prescription
+          {t("Prescription")}
         </h2>
       </div>
       {note && <p className="text-sm text-muted">{note}</p>}

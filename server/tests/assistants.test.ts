@@ -2,11 +2,28 @@ import request from "supertest";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { auditLogs, patients, users } from "../src/db/schema";
-import { auth, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
+import { auditLogs, doctorAssistants, patients, users } from "../src/db/schema";
+import { AccountExistsError, type AccountAdmin } from "../src/auth/verify";
+import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps, type ScheduleInput } from "./helpers";
+
+// Fake Firebase accounts: the uid is the email's local part, so auth("asst1") signs in as asst1@test.local.
+const created: string[] = [];
+let failNextCreate: Error | null = null;
+const accounts: AccountAdmin = {
+  async createUser({ email }) {
+    if (failNextCreate) {
+      const err = failNextCreate;
+      failNextCreate = null;
+      throw err;
+    }
+    created.push(email);
+    return { uid: email.split("@")[0] };
+  },
+  async setDisabled() {},
+};
 
 // FIXED_NOW = Fri 2026-12-18 12:00 Dhaka
-const deps = testDeps();
+const deps = testDeps({ accounts });
 const { db } = deps;
 const app = createApp(deps);
 const TODAY = "2026-12-18";
@@ -16,17 +33,21 @@ const allDays = (): ScheduleInput[] =>
 
 beforeEach(async () => {
   await resetDb(db);
+  created.length = 0;
+  failNextCreate = null;
 });
 
-/** A doctor with an assistant (uid "asst1", email asst1@test.local) who has registered. */
+/** A doctor with an assistant (uid "asst1", email asst1@test.local); adding the email makes the account. */
 async function setup() {
   const d = await makeDoctor(db, { schedules: allDays() });
   const dh = auth(d.user.firebaseUid);
-  const add = await request(app).post("/api/doctor/me/assistants").set(dh).send({ email: "ASST1@test.local " });
+  const add = await request(app).post("/api/doctor/me/assistants").set(dh).send({ email: "ASST1@test.local ", name: "Rahim Uddin", phone: "01711112222" });
   expect(add.status).toBe(201);
-  const reg = await request(app).post("/api/auth/register").set(auth("asst1")).send({ role: "assistant", name: "Rahim" });
-  expect(reg.status).toBe(201);
-  expect(reg.body.assistantFor).toEqual([expect.objectContaining({ id: d.doctor.id })]);
+  expect(add.body.accountCreated).toBe(true);
+  const me = await request(app).get("/api/me").set(auth("asst1"));
+  expect(me.status).toBe(200);
+  expect(me.body).toMatchObject({ role: "assistant", name: "Rahim Uddin" });
+  expect(me.body.assistantFor).toEqual([expect.objectContaining({ id: d.doctor.id })]);
   return { d, dh, ah: auth("asst1"), inviteId: add.body.id as string };
 }
 
@@ -43,7 +64,7 @@ describe("doctor manages assistants", () => {
   it("adds, lists and removes; removing ends access at once", async () => {
     const { d, dh, ah, inviteId } = await setup();
     const list = await request(app).get("/api/doctor/me/assistants").set(dh);
-    expect(list.body).toEqual([expect.objectContaining({ id: inviteId, email: "asst1@test.local", name: "Rahim", registered: true })]);
+    expect(list.body).toEqual([expect.objectContaining({ id: inviteId, email: "asst1@test.local", name: "Rahim Uddin", phone: "01711112222", registered: true })]);
 
     expect((await request(app).get(`/api/assistant/doctors/${d.doctor.id}/day`).set(ah)).status).toBe(200);
     expect((await request(app).delete(`/api/doctor/me/assistants/${inviteId}`).set(dh)).status).toBe(204);
@@ -58,7 +79,8 @@ describe("doctor manages assistants", () => {
     const d = await makeDoctor(db);
     const dh = auth(d.user.firebaseUid);
     const patient = await makePatient(db);
-    const post = (email: unknown) => request(app).post("/api/doctor/me/assistants").set(dh).send({ email });
+    const post = (email: unknown) =>
+      request(app).post("/api/doctor/me/assistants").set(dh).send({ email, name: "Test Assistant", phone: "01711112222" });
     expect((await post("a@x.test")).status).toBe(201);
     expect((await post("A@x.test")).body.error.code).toBe("already_added");
     expect((await post(patient.user.email)).body.error.code).toBe("email_in_use");
@@ -74,10 +96,78 @@ describe("doctor manages assistants", () => {
     expect((await request(app).get("/api/doctor/me/assistants").set(auth(patient.user.firebaseUid))).status).toBe(403);
   });
 
-  it("only invited emails can register as assistants", async () => {
+  it("requires name and phone, and stores them", async () => {
+    const d = await makeDoctor(db);
+    const dh = auth(d.user.firebaseUid);
+    const post = (body: object) => request(app).post("/api/doctor/me/assistants").set(dh).send(body);
+    expect((await post({ email: "n@x.test" })).status).toBe(400);
+    expect((await post({ email: "n@x.test", name: "Nur Alam" })).status).toBe(400);
+    expect((await post({ email: "n@x.test", phone: "01711112222" })).status).toBe(400);
+    expect((await post({ email: "n@x.test", name: "N", phone: "01711112222" })).status).toBe(400);
+    for (const phone of ["abc", "0171111222", "017111122223", "+8801711112222", "02711112222"]) {
+      const bad = await post({ email: "n@x.test", name: "Nur Alam", phone });
+      expect(bad.status).toBe(400);
+      expect(JSON.stringify(bad.body)).toContain("11-digit mobile number that starts with 01");
+    }
+    const ok = await post({ email: "n@x.test", name: "  Nur Alam ", phone: " 01711-112 222 " });
+    expect(ok.status).toBe(201);
+    expect(ok.body).toMatchObject({ email: "n@x.test", name: "Nur Alam", phone: "01711112222", registered: true });
+    const [row] = await db.select().from(doctorAssistants).where(eq(doctorAssistants.email, "n@x.test"));
+    expect(row).toMatchObject({ name: "Nur Alam", phone: "01711112222" });
+    const [audit] = await db.select().from(auditLogs).where(eq(auditLogs.action, "assistant.add"));
+    expect(audit.metadata).toMatchObject({ email: "n@x.test", name: "Nur Alam", phone: "01711112222" });
+  });
+
+  it("list falls back to the account name for old rows without a name", async () => {
+    const d = await makeDoctor(db);
+    await db.insert(doctorAssistants).values({ doctorId: d.doctor.id, email: "old@x.test" });
+    await db.insert(users).values({ firebaseUid: "old1", email: "old@x.test", role: "assistant", name: "Old Account" });
+    await db.insert(doctorAssistants).values({ doctorId: d.doctor.id, email: "bare@x.test" });
+    const list = (await request(app).get("/api/doctor/me/assistants").set(auth(d.user.firebaseUid))).body;
+    expect(list).toEqual([
+      expect.objectContaining({ email: "old@x.test", name: "Old Account", phone: null, registered: true }),
+      expect.objectContaining({ email: "bare@x.test", name: null, phone: null, registered: false }),
+    ]);
+  });
+
+  it("nobody signs up as an assistant; the account comes from being added", async () => {
     const res = await request(app).post("/api/auth/register").set(auth("stranger")).send({ role: "assistant", name: "X" });
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe("not_invited");
+    expect(res.status).toBe(400);
+  });
+
+  it("adding an email that already has an assistant account only links it", async () => {
+    const { ah } = await setup();
+    const other = await makeDoctor(db);
+    const add = await request(app)
+      .post("/api/doctor/me/assistants")
+      .set(auth(other.user.firebaseUid))
+      .send({ email: "asst1@test.local", name: "Rahim Uddin", phone: "01711112222" });
+    expect(add.status).toBe(201);
+    expect(add.body.accountCreated).toBe(false);
+    expect(created).toEqual(["asst1@test.local"]);
+    expect((await request(app).get("/api/assistant/doctors").set(ah)).body).toHaveLength(2);
+  });
+
+  it("when the account cannot be made, nothing is left linked", async () => {
+    const d = await makeDoctor(db);
+    const dh = auth(d.user.firebaseUid);
+    failNextCreate = new AccountExistsError("email exists");
+    const res = await request(app).post("/api/doctor/me/assistants").set(dh).send({ email: "x@x.test", name: "Xavier Roy", phone: "01711112222" });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("email_in_use");
+    expect(await db.select().from(doctorAssistants)).toHaveLength(0);
+    expect(await db.select().from(users).where(eq(users.email, "x@x.test"))).toHaveLength(0);
+  });
+
+  it("without account support on the server a new email is refused and nothing is linked", async () => {
+    const bare = createApp(testDeps());
+    const d = await makeDoctor(db);
+    const res = await request(bare)
+      .post("/api/doctor/me/assistants")
+      .set(auth(d.user.firebaseUid))
+      .send({ email: "y@x.test", name: "Yasin Ali", phone: "01711112222" });
+    expect(res.status).toBe(503);
+    expect(await db.select().from(doctorAssistants)).toHaveLength(0);
   });
 });
 
@@ -161,5 +251,35 @@ describe("assistant works the doctor's list", () => {
     const res = await request(app).post(`/api/doctor/appointments/${id}/check-in`).set(auth(d.user.firebaseUid));
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("checked_in");
+  });
+});
+
+describe("admin sees a doctor's assistants", () => {
+  it("lists them with name and phone; 404 for unknown doctor; admin only", async () => {
+    const d = await makeDoctor(db);
+    const other = await makeDoctor(db);
+    const dh = auth(d.user.firebaseUid);
+    await request(app).post("/api/doctor/me/assistants").set(dh).send({ email: "a@x.test", name: "Anis Khan", phone: "01711112222" });
+    await db.insert(doctorAssistants).values({ doctorId: d.doctor.id, email: "old@x.test" });
+    await db.insert(users).values({ firebaseUid: "old2", email: "old@x.test", role: "assistant", name: "Old Account" });
+    const admin = await makeAdmin(db);
+    const ah = auth(admin.user.firebaseUid);
+
+    const res = await request(app).get(`/api/admin/doctors/${d.doctor.id}/assistants`).set(ah);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      expect.objectContaining({ email: "a@x.test", name: "Anis Khan", phone: "01711112222", registered: true }),
+      expect.objectContaining({ email: "old@x.test", name: "Old Account", phone: null, registered: true }),
+    ]);
+    expect((await request(app).get(`/api/admin/doctors/${other.doctor.id}/assistants`).set(ah)).body).toEqual([]);
+    const missing = await request(app).get("/api/admin/doctors/00000000-0000-4000-8000-000000000000/assistants").set(ah);
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe("not_found");
+
+    const [staff] = await db.insert(users).values({ firebaseUid: "staff9", email: "staff9@test.local", role: "staff", name: "Staff" }).returning();
+    const patient = await makePatient(db);
+    for (const uid of [staff.firebaseUid, d.user.firebaseUid, patient.user.firebaseUid]) {
+      expect((await request(app).get(`/api/admin/doctors/${d.doctor.id}/assistants`).set(auth(uid))).status).toBe(403);
+    }
   });
 });

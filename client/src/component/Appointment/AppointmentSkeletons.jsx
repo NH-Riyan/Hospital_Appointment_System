@@ -1,9 +1,13 @@
+import useT from "../../i18n/useT";
+
 const Bar = ({ className = "" }) => (
   <div className={`animate-pulse rounded-[8px] bg-[#e5ecea] ${className}`} aria-hidden="true" />
 );
 
-export const AppointmentListSkeleton = () => (
-  <div className="space-y-6" role="status" aria-live="polite" aria-label="Loading your appointments">
+export const AppointmentListSkeleton = () => {
+  const { t } = useT();
+  return (
+  <div className="space-y-6" role="status" aria-live="polite" aria-label={t("Loading your appointments")}>
     {/* Next up hero skeleton */}
     <div className="app-surface p-5 sm:p-6 space-y-5">
       <Bar className="w-20 h-4" />
@@ -52,10 +56,13 @@ export const AppointmentListSkeleton = () => (
       ))}
     </div>
   </div>
-);
+  );
+};
 
-export const AppointmentDetailsSkeleton = () => (
-  <div className="bg-canvas min-h-screen" role="status" aria-live="polite" aria-label="Loading appointment">
+export const AppointmentDetailsSkeleton = () => {
+  const { t } = useT();
+  return (
+  <div className="bg-canvas min-h-screen" role="status" aria-live="polite" aria-label={t("Loading appointment")}>
     <div className="app-content space-y-6">
       <Bar className="w-36 h-5" />
       <div className="app-surface p-5 sm:p-6 space-y-5">
@@ -78,4 +85,5 @@ export const AppointmentDetailsSkeleton = () => (
       </div>
     </div>
   </div>
-);
+  );
+};

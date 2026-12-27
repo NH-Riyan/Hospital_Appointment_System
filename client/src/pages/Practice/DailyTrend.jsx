@@ -44,7 +44,8 @@ export default function DailyTrend({ days, month, today }) {
   const shown = points.filter((p) => !p.future);
   const visible = SERIES.filter((s) => !hidden.includes(s.key));
   const totals = Object.fromEntries(
-    SERIES.map((s) => [s.key, shown.reduce((sum, p) => sum + (p[s.key] || 0), 0)]),
+    // Whole-month totals, so the chips agree with the monthly chart above (it counts later days too).
+    SERIES.map((s) => [s.key, points.reduce((sum, p) => sum + (p[s.key] || 0), 0)]),
   );
 
   const peak = Math.max(0, ...shown.flatMap((p) => visible.map((s) => p[s.key] || 0)));

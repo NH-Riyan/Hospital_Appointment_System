@@ -1,168 +1,230 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
-  HiOutlineArrowRight,
+  HiChevronRight,
+  HiOutlineArrowPath,
   HiOutlineBeaker,
-  HiOutlineCalendarDays,
+  HiOutlineCheck,
   HiOutlineCheckCircle,
+  HiOutlineClock,
+  HiOutlineDocumentArrowUp,
   HiOutlineDocumentCheck,
+  HiOutlineUserGroup,
+  HiOutlineUserMinus,
   HiOutlineUserPlus,
+  HiOutlineXCircle,
 } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import { formatCheckedTime12 } from "../../component/Admin/adminTime";
 import StatsCounter from "../../component/UI/StatsCounter";
-import {
-  ErrorState,
-  LoadingState,
-  PageHeader,
-  StatusBadge,
-} from "../../component/UI";
-import {
-  apiErrorMessage,
-  dhakaToday,
-  formatDateLabel,
-} from "../../utils/dhakaDate";
+import { ErrorState, LoadingState, PageHeader } from "../../component/UI";
+import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
 
-function QueueCard({
-  title,
-  description,
-  unit,
-  to,
-  count,
-  actionLabel,
-  Icon,
-  isLoading,
-  isError,
-  onRetry,
-  checkedAt,
-}) {
-  if (isError) {
-    return (
-      <div className="app-surface p-5 flex flex-col justify-between gap-3">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-[16px] font-semibold text-ink">{title}</h3>
-          <span className="app-icon-chip" aria-hidden="true">
-            <Icon className="w-[18px] h-[18px]" />
-          </span>
-        </div>
-        <p className="text-sm text-danger">Could not load queue count.</p>
-        <div>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="app-action app-action-secondary app-action-sm"
-          >
-            Try again
-          </button>
-        </div>
-      </div>
-    );
-  }
+// The previous "Live console" layout is kept unrouted in AdminHomeConsole.jsx.
 
-  const isEmpty = !isLoading && count === 0;
-  const checkedLabel = formatCheckedTime12(checkedAt);
+// Long form for the Today panel, e.g. "Wednesday, 23 December".
+const longDay = (iso) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
 
-  return (
-    <Link
-      to={to}
-      className="app-surface app-card-link group p-5 flex flex-col"
-    >
-      {/* Identity + status share the top row, away from the footer rule. */}
-      <div className="flex items-start justify-between gap-3">
-        <span className="app-icon-chip shrink-0" aria-hidden="true">
-          <Icon className="w-[18px] h-[18px]" />
-        </span>
-        {!isLoading &&
-          (isEmpty ? (
-            <StatusBadge tone="success">All caught up</StatusBadge>
-          ) : (
-            <StatusBadge tone="warning">Needs action</StatusBadge>
-          ))}
-      </div>
+/* ---------- Today: the day's figures as glass tiles on the teal panel ---------- */
 
-      <h3 className="mt-3.5 text-[15px] font-semibold text-ink">{title}</h3>
-      <p className="mt-0.5 text-[13px] leading-snug text-muted">{description}</p>
+const DAY_TILES = [
+  { key: "completed", label: "Completed", Icon: HiOutlineCheckCircle, tint: "text-[#9ff0cf]" },
+  { key: "waiting", label: "Still waiting", Icon: HiOutlineClock, tint: "text-white" },
+  { key: "noShow", label: "No-show", Icon: HiOutlineUserMinus, tint: "text-[#f6c47a]" },
+  { key: "cancelled", label: "Cancelled", Icon: HiOutlineXCircle, tint: "text-[#f6aeab]" },
+];
 
-      <p className="mt-4 mb-4 flex items-baseline gap-2">
-        <span className="font-display text-[34px] font-bold leading-none tracking-[-0.025em] text-ink">
-          {isLoading ? "—" : <StatsCounter value={count} />}
-        </span>
-        <span className="text-[13px] font-medium text-muted">{unit}</span>
-      </p>
+function TodayPanel({ day, approvedDoctors }) {
+  const booked = day.appointments ?? 0; // cancelled bookings are not counted here
+  const figures = {
+    completed: day.completed ?? 0,
+    noShow: day.noShow ?? 0,
+    cancelled: day.cancelled ?? 0,
+  };
+  figures.waiting = Math.max(0, booked - figures.completed - figures.noShow);
 
-      <div className="mt-auto pt-3.5 border-t border-line flex items-center justify-between gap-3 text-[13px]">
-        <span className="inline-flex items-center gap-1.5 text-muted tabular-nums min-w-0">
-          <HiOutlineCheckCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          {isLoading ? "Checking…" : checkedLabel ? `Checked ${checkedLabel}` : "Checked"}
-        </span>
-        <span className="inline-flex items-center gap-1 font-semibold text-brand-strong shrink-0">
-          {isEmpty ? "Open" : actionLabel}
-          <HiOutlineArrowRight
-            className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
-            aria-hidden="true"
-          />
-        </span>
-      </div>
-    </Link>
-  );
-}
-
-function OverviewLinkCard() {
   return (
     <section
-      aria-labelledby="admin-overview-link-heading"
-      className="app-surface p-5 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6"
+      aria-labelledby="today-heading"
+      className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#147d78] to-[#0e5652] p-6 text-white shadow-[0_18px_40px_-24px_rgb(15_92_88/0.7)] sm:p-8 lg:col-span-8"
     >
-      <div className="flex items-start gap-3.5 sm:flex-1 min-w-0">
-        <span className="app-icon-chip shrink-0" aria-hidden="true">
-          <HiOutlineCalendarDays className="w-[18px] h-[18px]" />
-        </span>
-        <div className="min-w-0">
-          <h2 id="admin-overview-link-heading" className="text-[16px] font-semibold text-ink">
-            Appointments overview
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="today-heading" className="text-sm font-medium text-white/75">
+            Today
           </h2>
-          <p className="mt-0.5 text-sm text-muted max-w-[52ch]">
-            Doctor-wise counts, daily volume and the full booking log: who booked, who cancelled and when.
+          <p className="mt-0.5 font-display text-lg font-semibold">{longDay(day.date)}</p>
+        </div>
+      </div>
+
+      <p className="mt-7 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="font-display text-[64px] font-medium leading-[0.9] tracking-[-0.05em] tabular-nums">
+          <StatsCounter value={booked} />
+        </span>
+        <span className="text-lg text-white/85">
+          {booked === 1 ? "appointment booked for today" : "appointments booked for today"}
+        </span>
+      </p>
+
+      <dl className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {DAY_TILES.map(({ key, label, Icon, tint }) => {
+          const value = figures[key];
+          return (
+            <div
+              key={key}
+              className="rounded-2xl bg-white/[0.08] px-4 py-3.5 ring-1 ring-inset ring-white/15 backdrop-blur-sm"
+            >
+              <dt className="flex items-center gap-2 text-[13px] text-white/80">
+                <Icon className={`h-[18px] w-[18px] ${value > 0 ? tint : "text-white/40"}`} aria-hidden="true" />
+                {label}
+              </dt>
+              <dd
+                className={`mt-2 font-display text-[40px] font-medium leading-none tracking-[-0.04em] tabular-nums ${
+                  value > 0 ? "text-white" : "text-white/40"
+                }`}
+              >
+                <StatsCounter value={value} />
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+
+      <div className="mt-6 grid grid-cols-2 gap-3">
+        <div className="flex items-center gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/12" aria-hidden="true">
+            <HiOutlineUserGroup className="h-5 w-5" />
+          </span>
+          <p>
+            <span className="block text-[13px] text-white/75">Doctors on duty</span>
+            <span className="font-display text-2xl font-medium tabular-nums">{day.doctorsAvailable ?? 0}</span>
+            <span className="ml-1.5 text-sm text-white/70 tabular-nums">of {approvedDoctors} approved</span>
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/12" aria-hidden="true">
+            <HiOutlineBeaker className="h-5 w-5" />
+          </span>
+          <p>
+            <span className="block text-[13px] text-white/75">Lab reports uploaded</span>
+            <span className="font-display text-2xl font-medium tabular-nums">{day.labReports ?? 0}</span>
           </p>
         </div>
       </div>
-
-      <Link to="/admin/appointments" className="app-action app-action-secondary shrink-0 self-start sm:self-center">
-        Open appointments overview
-        <HiOutlineArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-      </Link>
     </section>
   );
 }
 
-// One surface per group, cells split by hairlines instead of separate tiles.
-function StatGroup({ id, title, meta, action, items }) {
+/* ---------- Queue: work waiting on the admin; the count leads each row ---------- */
+
+function QueueRow({ to, Icon, title, hint, count, loading, failed }) {
+  const waiting = !loading && !failed && count > 0;
+  const clear = !loading && !failed && count === 0;
   return (
-    <section className="space-y-3" aria-labelledby={id}>
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-        <div>
-          <h2 id={id} className="app-section-title">
+    <li>
+      <Link
+        to={to}
+        className="group flex items-center gap-4 rounded-xl px-3 py-3 transition-colors hover:bg-[#f3f7f6] focus-visible:outline-2 focus-visible:outline-brand"
+      >
+        <span
+          className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl font-display text-[22px] font-semibold tabular-nums ${
+            waiting
+              ? "bg-[#fdf0e1] text-[#a75d16] ring-1 ring-inset ring-[#f3d3ad]"
+              : failed
+                ? "bg-[#fbeceb] text-danger"
+                : "bg-canvas text-[#9aaba8]"
+          }`}
+        >
+          {loading ? "–" : failed ? "!" : clear ? <HiOutlineCheck className="h-5 w-5 text-[#1f6f4a]" aria-hidden="true" /> : count}
+          {clear && <span className="sr-only">0</span>}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 text-[15px] font-semibold text-ink">
+            <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
             {title}
+          </span>
+          <span className={`mt-0.5 block truncate text-[13px] ${failed ? "text-danger" : "text-muted"}`}>
+            {failed ? "Could not load this count" : clear ? "Nothing waiting" : hint}
+          </span>
+        </span>
+        <HiChevronRight
+          className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5"
+          aria-hidden="true"
+        />
+      </Link>
+    </li>
+  );
+}
+
+function QueuePanel({ rows, loading, failed, onRetry }) {
+  const waiting = rows.reduce((t, r) => t + (r.failed || r.loading ? 0 : r.count), 0);
+  const calm = !loading && waiting === 0;
+  return (
+    <section aria-labelledby="queue-heading" className="app-surface flex flex-col overflow-hidden lg:col-span-4">
+      <div className="flex items-end justify-between gap-3 px-5 pb-3 pt-5">
+        <div>
+          <h2 id="queue-heading" className="font-display text-[17px] font-semibold text-ink">
+            Your queue
           </h2>
-          {meta && <p className="text-sm text-muted mt-0.5">{meta}</p>}
+          <p className="mt-0.5 text-[13px] text-muted" role="status">
+            {loading
+              ? "Checking…"
+              : calm
+                ? "Nothing is waiting on you"
+                : <><span className="sr-only">{waiting} </span>{waiting === 1 ? "Item waiting on you" : "Items waiting on you"}</>}
+          </p>
         </div>
-        {action}
+        {failed ? (
+          <button type="button" onClick={onRetry} className="app-action app-action-secondary app-action-sm">
+            Try again
+          </button>
+        ) : (
+          <span
+            className={`font-display text-[44px] font-medium leading-none tracking-[-0.05em] tabular-nums ${
+              calm ? "text-[#1f6f4a]" : loading ? "text-[#c9d3d1]" : "text-[#a75d16]"
+            }`}
+            aria-hidden="true"
+          >
+            {loading ? "–" : waiting}
+          </span>
+        )}
       </div>
-      <dl className="app-surface grid grid-cols-2 lg:grid-cols-4 overflow-hidden">
+      <ul className="flex-1 space-y-1 px-2 pb-3" role="list">
+        {rows.map((r) => (
+          <QueueRow key={r.title} {...r} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/* ---------- People: all-time directory in one divided strip ---------- */
+
+function PeopleStrip({ items }) {
+  return (
+    <section aria-labelledby="people-heading" className="space-y-3">
+      <h2 id="people-heading" className="font-display text-[17px] font-semibold text-ink">
+        People on MediCare
+      </h2>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[14px] border border-line bg-line shadow-[var(--card-shadow)] lg:grid-cols-5">
         {items.map((item, i) => (
           <div
             key={item.label}
-            className={`px-5 py-4 min-w-0 border-line ${i % 2 === 1 ? "border-l" : ""} ${
-              i >= 2 ? "border-t lg:border-t-0" : ""
-            } ${i === 2 ? "lg:border-l" : ""}`}
+            className={`min-w-0 bg-surface px-5 py-5 text-center ${
+              items.length % 2 === 1 && i === items.length - 1 ? "col-span-2 lg:col-span-1" : ""
+            }`}
           >
             <dt className="text-[13px] font-medium text-muted">{item.label}</dt>
-            <dd className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.025em] text-ink tabular-nums">
+            <dd className="mt-2 font-display text-[30px] font-medium leading-none tracking-[-0.04em] text-ink tabular-nums">
               <StatsCounter value={item.value} />
             </dd>
-            {item.sub && (
-              <p className="mt-1.5 text-xs text-muted tabular-nums">{item.sub}</p>
-            )}
+            {item.sub && <p className="mt-1.5 text-xs text-muted tabular-nums">{item.sub}</p>}
           </div>
         ))}
       </dl>
@@ -170,176 +232,140 @@ function StatGroup({ id, title, meta, action, items }) {
   );
 }
 
+/* ---------- Page ---------- */
+
 const AdminHome = () => {
   const axiosSecure = useAxiosSecure();
   const today = dhakaToday();
 
-  const {
-    data: stats,
-    isLoading: statsLoading,
-    isError: statsError,
-    error: statsErrObj,
-    dataUpdatedAt: statsUpdatedAt,
-    refetch: refetchStats,
-  } = useQuery({
+  const stats = useQuery({
     queryKey: ["adminStats"],
     queryFn: async () => (await axiosSecure.get("/admin/stats")).data,
   });
-
-  const {
-    data: changeRequests = [],
-    isLoading: changesLoading,
-    isError: changesError,
-    dataUpdatedAt: changesUpdatedAt,
-    refetch: refetchChanges,
-  } = useQuery({
+  const changes = useQuery({
     queryKey: ["adminDoctorChangeRequests"],
-    queryFn: async () =>
-      (await axiosSecure.get("/admin/doctors/change-requests")).data,
+    queryFn: async () => (await axiosSecure.get("/admin/doctors/change-requests")).data,
   });
-
-  const {
-    data: pendingOrdersData,
-    isLoading: ordersLoading,
-    isError: ordersError,
-    dataUpdatedAt: ordersUpdatedAt,
-    refetch: refetchOrders,
-  } = useQuery({
+  const orders = useQuery({
     queryKey: ["adminLabOrders", "pending", "count"],
     queryFn: async () =>
-      (
-        await axiosSecure.get("/admin/lab-orders", {
-          params: { status: "pending", limit: 1 },
-        })
-      ).data,
+      (await axiosSecure.get("/admin/lab-orders", { params: { status: "pending", limit: 1 } })).data,
   });
 
-  const pendingOrdersCount = pendingOrdersData?.counts?.pending ?? 0;
+  const s = stats.data;
+  const doctorsTotal = s?.doctors?.total ?? 0;
+  const approvedDoctors = s?.doctors?.approved ?? 0;
 
-  const doctorsTotal = stats?.doctors?.total ?? 0;
-  const approvedDoctors = stats?.doctors?.approved ?? 0;
-  const todayStats = stats?.today ?? {};
-  const waitingToday = Math.max(
-    0,
-    (todayStats.appointments ?? 0) - (todayStats.completed ?? 0) - (todayStats.noShow ?? 0),
-  );
+  const queueRows = [
+    {
+      to: "/docList?tab=pending",
+      Icon: HiOutlineUserPlus,
+      title: "Doctor approvals",
+      hint: "New applications to verify",
+      count: s?.doctors?.pending ?? 0,
+      loading: stats.isLoading,
+      failed: stats.isError,
+    },
+    {
+      to: "/docList?tab=changes",
+      Icon: HiOutlineDocumentCheck,
+      title: "Profile changes",
+      hint: "Edits doctors want to publish",
+      count: changes.data?.length ?? 0,
+      loading: changes.isLoading,
+      failed: changes.isError,
+    },
+    {
+      to: "/reports",
+      Icon: HiOutlineBeaker,
+      title: "Lab orders to collect",
+      hint: "Waiting for payment",
+      count: orders.data?.counts?.pending ?? 0,
+      loading: orders.isLoading,
+      failed: orders.isError,
+    },
+    {
+      to: "/reports?status=paid",
+      Icon: HiOutlineDocumentArrowUp,
+      title: "Reports to upload",
+      hint: "Paid, waiting for the report",
+      count: orders.data?.counts?.paid ?? 0,
+      loading: orders.isLoading,
+      failed: orders.isError,
+    },
+  ];
 
-  const directoryItems = [
-    { label: "Total doctors", value: doctorsTotal },
+  const people = [
+    { label: "Doctors", value: doctorsTotal },
     {
       label: "Approved doctors",
       value: approvedDoctors,
       sub: doctorsTotal > 0 ? `${Math.round((approvedDoctors / doctorsTotal) * 100)}% of doctors` : null,
     },
-    { label: "Pending doctors", value: stats?.doctors?.pending ?? 0, sub: "Waiting for review" },
-    { label: "Patient accounts", value: stats?.patients?.total ?? 0, sub: "Registered users, excluding doctors" },
+    { label: "Pending doctors", value: s?.doctors?.pending ?? 0, sub: "Waiting for review" },
+    { label: "Patient accounts", value: s?.patients?.total ?? 0, sub: "Excluding doctors" },
+    { label: "Staff", value: s?.staff?.total ?? 0, sub: s?.staff ? `${s.staff.active} active` : null },
   ];
 
-  const todayItems = [
-    {
-      label: "Doctors on duty",
-      value: todayStats.doctorsAvailable ?? 0,
-      sub: `of ${approvedDoctors} approved`,
-    },
-    {
-      label: "Appointments",
-      value: todayStats.appointments ?? 0,
-      sub: `${waitingToday} still waiting`,
-    },
-    { label: "Completed", value: todayStats.completed ?? 0 },
-    {
-      label: "Cancelled",
-      value: todayStats.cancelled ?? 0,
-      sub: todayStats.noShow ? `${todayStats.noShow} no-show` : null,
-    },
-  ];
+  const refreshing = stats.isFetching || changes.isFetching || orders.isFetching;
+  const lastUpdate = Math.max(stats.dataUpdatedAt || 0, changes.dataUpdatedAt || 0, orders.dataUpdatedAt || 0);
+  const updated = lastUpdate ? formatCheckedTime12(lastUpdate) : null;
+  const refreshAll = () => {
+    stats.refetch();
+    changes.refetch();
+    orders.refetch();
+  };
 
   return (
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-8">
         <PageHeader
-          title="Administrator workspace"
-          description={`Hospital overview for ${formatDateLabel(stats?.today?.date || today)}`}
+          title="Overview"
+          description="What the hospital is doing today, and what is waiting on you."
           action={
-            <Link to="/admin/users" className="app-action">
-              Search users
-            </Link>
+            <span className="flex items-center gap-2 text-[13px] text-muted tabular-nums">
+              {updated && <span>Updated {updated}</span>}
+              <button
+                type="button"
+                onClick={refreshAll}
+                disabled={refreshing}
+                aria-label="Refresh overview"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-[color,transform] duration-150 hover:text-ink active:scale-[0.94] disabled:opacity-60"
+              >
+                <HiOutlineArrowPath
+                  className={`h-4 w-4 ${refreshing ? "motion-safe:animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </span>
           }
         />
 
-        {/* Actionable Queues First */}
-        <section className="space-y-3" aria-labelledby="admin-queues-heading">
-          <h2 id="admin-queues-heading" className="app-section-title">
-            Needs attention
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <QueueCard
-              title="Doctor approvals"
-              description="New doctor applications to verify"
-              unit="pending"
-              to="/docList?tab=pending"
-              count={stats?.doctors?.pending ?? 0}
-              actionLabel="Review applications"
-              Icon={HiOutlineUserPlus}
-              isLoading={statsLoading}
-              isError={statsError}
-              onRetry={refetchStats}
-              checkedAt={statsUpdatedAt}
-            />
-            <QueueCard
-              title="Profile changes"
-              description="Edits approved doctors want to publish"
-              unit="requests"
-              to="/docList?tab=changes"
-              count={changeRequests.length}
-              actionLabel="Review changes"
-              Icon={HiOutlineDocumentCheck}
-              isLoading={changesLoading}
-              isError={changesError}
-              onRetry={refetchChanges}
-              checkedAt={changesUpdatedAt}
-            />
-            <QueueCard
-              title="Pending lab orders"
-              description="Tests waiting for a report upload"
-              unit="orders"
-              to="/reports"
-              count={pendingOrdersCount}
-              actionLabel="Submit reports"
-              Icon={HiOutlineBeaker}
-              isLoading={ordersLoading}
-              isError={ordersError}
-              onRetry={refetchOrders}
-              checkedAt={ordersUpdatedAt}
-            />
-          </div>
-        </section>
-
-        {statsLoading ? (
-          <LoadingState label="Loading hospital statistics" />
-        ) : statsError ? (
-          <ErrorState
-            title="Failed to load hospital statistics"
-            description={apiErrorMessage(statsErrObj, "Check your connection and try again.")}
-            onRetry={refetchStats}
+        <div className="grid gap-5 lg:grid-cols-12">
+          {stats.isLoading ? (
+            <div className="lg:col-span-8">
+              <LoadingState label="Loading today's figures" />
+            </div>
+          ) : stats.isError ? (
+            <div className="lg:col-span-8">
+              <ErrorState
+                title="Could not load today's figures"
+                description={apiErrorMessage(stats.error, "Check your connection and try again.")}
+                onRetry={stats.refetch}
+              />
+            </div>
+          ) : (
+            <TodayPanel day={{ date: today, ...s.today }} approvedDoctors={approvedDoctors} />
+          )}
+          <QueuePanel
+            rows={queueRows}
+            loading={stats.isLoading || changes.isLoading || orders.isLoading}
+            failed={stats.isError || changes.isError || orders.isError}
+            onRetry={refreshAll}
           />
-        ) : (
-          <>
-            <StatGroup
-              id="admin-today-heading"
-              title="Today"
-              meta={formatDateLabel(todayStats.date || today)}
-              items={todayItems}
-            />
-            <OverviewLinkCard />
-            <StatGroup
-              id="admin-directory-heading"
-              title="Doctors and patients"
-              meta="All-time totals"
-              items={directoryItems}
-            />
-          </>
-        )}
+        </div>
+
+        {!stats.isLoading && !stats.isError && <PeopleStrip items={people} />}
       </div>
     </div>
   );

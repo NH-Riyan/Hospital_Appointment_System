@@ -4,9 +4,10 @@ import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireUser } from "../../auth/middleware";
 import type { Db } from "../../db/client";
-import { doctorAssistants, doctors, patients, users } from "../../db/schema";
+import { doctors, patients, users } from "../../db/schema";
 import { assistedDoctors } from "../assistants/service";
 import { HttpError } from "../../lib/errors";
+import { optionalBdPhone } from "../../lib/phone";
 import { parse } from "../../lib/validate";
 
 // https only: it is rendered as <img src>.
@@ -18,9 +19,10 @@ const photoUrlSchema = z
   .refine((u) => u.startsWith("https://"), "photoUrl must be an https URL");
 
 const registerSchema = z.object({
-  role: z.enum(["patient", "doctor", "assistant"]),
+  // Assistants and lab staff never sign up: the admin or a doctor makes their accounts.
+  role: z.enum(["patient", "doctor"]),
   name: z.string().trim().min(1).max(120),
-  phone: z.string().trim().max(20).optional(),
+  phone: optionalBdPhone,
   photoUrl: photoUrlSchema.optional(),
 });
 
@@ -69,15 +71,6 @@ export function usersRouter(deps: AppDeps): Router {
       .where(or(eq(users.firebaseUid, firebase.uid), eq(users.email, firebase.email)))
       .limit(1);
     if (existing) throw exists();
-    // An assistant account is only for an email a doctor has added as their assistant.
-    if (body.role === "assistant") {
-      const [invite] = await db
-        .select({ id: doctorAssistants.id })
-        .from(doctorAssistants)
-        .where(eq(doctorAssistants.email, firebase.email.toLowerCase()))
-        .limit(1);
-      if (!invite) throw new HttpError(403, "not_invited", "No doctor has added this email as an assistant yet");
-    }
 
     let created;
     try {

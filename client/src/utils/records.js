@@ -16,10 +16,12 @@ export const categoryLabel = (value) => CATEGORIES.find(([v]) => v === value)?.[
 
 export function deriveLabReportCategory(tests, catalog = []) {
   if (!Array.isArray(tests) || tests.length === 0) return "other";
+  // Code first, so a renamed test keeps its category; older order rows may lack a code.
+  const byCode = new Map(catalog.map((item) => [item.code, item.category]));
   const byName = new Map(catalog.map((item) => [item.name, item.category]));
   const categories = new Set();
   for (const t of tests) {
-    const cat = t?.name ? byName.get(t.name) : undefined;
+    const cat = (t?.code ? byCode.get(t.code) : undefined) ?? (t?.name ? byName.get(t.name) : undefined);
     if (!cat) return "other";
     categories.add(cat);
   }

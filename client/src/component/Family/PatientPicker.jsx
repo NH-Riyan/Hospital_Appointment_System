@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { RELATION_LABELS } from "./useFamily";
+import useT from "../../i18n/useT";
 
 const initialOf = (name) => (name || "?").trim().charAt(0).toUpperCase() || "?";
 
@@ -9,6 +10,7 @@ const initialOf = (name) => (name || "?").trim().charAt(0).toUpperCase() || "?";
  * for an account without family members.
  */
 const PatientPicker = ({ family, value, onChange, legend = "Who is this for?" }) => {
+  const { t } = useT();
   const groupName = useId();
   const hintId = useId();
 
@@ -17,12 +19,12 @@ const PatientPicker = ({ family, value, onChange, legend = "Who is this for?" })
 
   return (
     <fieldset aria-describedby={chosen ? hintId : undefined}>
-      <legend className="text-[15px] font-semibold text-ink">{legend}</legend>
+      <legend className="text-[15px] font-semibold text-ink">{t(legend)}</legend>
       <div className="mt-2.5 flex flex-wrap gap-2">
         {family.map((person) => {
           const isSelf = person.relation === "self";
           const active = value === person.id;
-          const relation = isSelf ? "You" : RELATION_LABELS[person.relation] || person.relation;
+          const relation = isSelf ? t("You") : t(RELATION_LABELS[person.relation] || person.relation);
           return (
             <label
               key={person.id}
@@ -56,7 +58,9 @@ const PatientPicker = ({ family, value, onChange, legend = "Who is this for?" })
       </div>
       {chosen && (
         <p id={hintId} className="mt-2 text-xs text-muted">
-          Patient code for {chosen.relation === "self" ? "you" : chosen.fullName}:{" "}
+          {chosen.relation === "self"
+            ? t("Patient code for you:")
+            : t("Patient code for {name}:", { name: chosen.fullName })}{" "}
           <span className="font-medium text-ink tabular-nums">{chosen.patientCode}</span>
         </p>
       )}

@@ -1,29 +1,34 @@
 import { Link } from "react-router";
-import { HiOutlineDocumentText } from "react-icons/hi2";
+import {
+  HiOutlineClipboardDocumentList,
+  HiOutlineDocumentCheck,
+  HiOutlineDocumentText,
+} from "react-icons/hi2";
+import useT from "../../i18n/useT";
 import { StatusBadge } from "../UI";
 import DoctorAvatar from "./DoctorAvatar";
 import { STATUS_LABEL, STATUS_TONE, displayStatus, canCancelAppointment } from "../../utils/appointments";
-import { dhakaToday } from "../../utils/dhakaDate";
+import { dhakaToday, formatTaka } from "../../utils/dhakaDate";
 import { doctorDisplayName } from "../../utils/doctorName";
 import { formatTime12 } from "../../utils/time12";
 import { relativeDay } from "../../utils/relativeDay";
-import { visitTypeLabel } from "../../utils/appointmentDisplay";
+import { parseDateBlock, visitTypeLabel } from "../../utils/appointmentDisplay";
+import { formatSerial } from "../../utils/serial";
 
-function formatFee(amount) {
-  if (amount == null || amount === "") return "";
-  const num = Number(amount);
-  return Number.isFinite(num) ? `৳${num.toLocaleString("en-US")}` : `৳${amount}`;
+function translateRelativeDay(rel, t) {
+  if (!rel) return "";
+  let m = rel.match(/^In (\d+) days$/);
+  if (m) return t("In {n} days", { n: m[1] });
+  m = rel.match(/^(\d+) days ago$/);
+  if (m) return t("{n} days ago", { n: m[1] });
+  m = rel.match(/^(\d+) weeks ago$/);
+  if (m) return t("{n} weeks ago", { n: m[1] });
+  return t(rel);
 }
 
-function shortDate(iso) {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-}
-
-function queueInfo(appointment) {
+function queueInfo(appointment, t) {
   if (appointment.status === "in_progress") {
-    return { text: "You're with the doctor now", isInProgress: true };
+    return { text: t("You're with the doctor now"), isInProgress: true };
   }
   const q = appointment.queue;
   if (
@@ -35,28 +40,22 @@ function queueInfo(appointment) {
   }
   const isToday = appointment.date === dhakaToday();
   if (isToday && q.nowServing != null) {
-    const rest = q.ahead === 0 ? "You're next" : `${q.ahead} ahead of you`;
-    return { text: `Now serving #${q.nowServing} · ${rest}`, isInProgress: false };
+    return {
+      text:
+        q.ahead === 0
+          ? t("Now serving {n} · You're next", { n: formatSerial(q.nowServing) })
+          : t("Now serving {n} · {ahead} ahead of you", { n: formatSerial(q.nowServing), ahead: q.ahead }),
+      isInProgress: false,
+    };
   }
   return {
-    text: q.ahead === 0 ? "First in line" : `${q.ahead} ahead of you`,
+    text: q.ahead === 0 ? t("First in line") : t("{ahead} ahead of you", { ahead: q.ahead }),
     isInProgress: false,
   };
 }
 
-/** One labelled fact: small muted label above a semibold value. */
-function Fact({ label, children }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[12px] text-muted leading-tight">{label}</dt>
-      <dd className="text-[14px] font-semibold text-ink tabular-nums leading-snug truncate">{children}</dd>
-    </div>
-  );
-}
-
 /**
- * An appointment shown as a clinic serial slip: details on the left,
- * the serial number on a tear-off stub on the right.
+ * A full-width appointment row card: date block left, visit details middle, actions right.
  */
 const NextUpCard = ({
   appointment,
@@ -66,121 +65,185 @@ const NextUpCard = ({
   isCancelling = false,
   disableCancel = false,
 }) => {
+  const { t } = useT();
   const docName = doctorDisplayName(appointment.doctor?.name);
   const shownStatus = displayStatus(appointment);
   const isSkipped = shownStatus === "skipped";
   const isCancelled = appointment.status === "cancelled";
-  const rel = relativeDay(appointment.date);
+  const dateParts = parseDateBlock(appointment.date);
+  const rel = translateRelativeDay(relativeDay(appointment.date), t);
   const est = appointment.estimatedTime ? formatTime12(appointment.estimatedTime) : "";
-  const fee = formatFee(appointment.fee);
-  const queue = queueInfo(appointment);
+  const fee =
+    appointment.fee != null && appointment.fee !== "" ? formatTaka(appointment.fee) : "";
+  const queue = queueInfo(appointment, t);
   const isInProgress = Boolean(queue?.isInProgress);
   const showCancel = canCancelAppointment(appointment);
   const recordCount = appointment.records?.length ?? 0;
 
+  const showNextUp = isNextUp && !isCancelled && !isInProgress && !isSkipped;
+
   return (
     <article
-      className={`app-surface app-ticket-hero app-slip ${isInProgress ? "app-slip-active" : isCancelled ? "app-slip-muted" : ""}`}
-      aria-label={`Appointment with ${docName}, serial ${appointment.serialNo}`}
+      className="app-surface app-ticket-hero p-4 sm:p-5"
+      aria-label={t("Appointment with {name}, serial {serial}", {
+        name: docName,
+        serial: appointment.serialNo,
+      })}
     >
-      {/* Details */}
-      <div className="app-slip-body p-4 sm:p-5 space-y-3 min-w-0">
-        <div className="flex items-start gap-3">
+      <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3.5 gap-y-3 sm:grid-cols-[88px_minmax(0,1fr)_auto] lg:grid-cols-[88px_minmax(0,1fr)_minmax(0,1fr)_auto] sm:gap-x-5 sm:gap-y-2.5 sm:items-center">
+        {/* LEFT: Date block */}
+        <div
+          className={`sm:row-span-3 lg:row-span-2 rounded-[12px] text-center py-3 px-1.5 flex flex-col justify-center self-start sm:self-center ${
+            showNextUp ? "bg-brand text-white" : "bg-[#e8f3f2]"
+          }`}
+        >
+          {showNextUp && <span className="sr-only">{t("Next up")}</span>}
+          {dateParts.weekday && (
+            <span className={`text-[12px] font-medium leading-tight ${showNextUp ? "text-white/80" : "text-muted"}`}>
+              {t(dateParts.weekday)}
+            </span>
+          )}
+          <span className={`font-display text-[28px] font-bold leading-tight tabular-nums mt-0.5 ${showNextUp ? "text-white" : "text-ink"}`}>
+            {dateParts.day}
+          </span>
+          {dateParts.month && (
+            <span className={`text-[13px] font-semibold leading-tight ${showNextUp ? "text-white" : "text-brand"}`}>
+              {dateParts.month}
+            </span>
+          )}
+          {rel && (
+            <span
+              className={`text-[12px] leading-tight mt-1.5 ${
+                showNextUp ? "text-white font-semibold" : isCancelled ? "text-muted" : "text-brand-strong font-medium"
+              }`}
+            >
+              {rel}
+            </span>
+          )}
+        </div>
+
+        {/* MIDDLE top: Doctor header */}
+        <div className="min-w-0 flex items-start sm:items-center gap-3 sm:col-start-2 sm:row-start-1 self-end">
           <DoctorAvatar doctor={appointment.doctor} size="md" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-display text-[17px] font-semibold text-ink leading-snug truncate">
+            <div className="flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
+              <h3 className="font-display text-[16px] sm:text-[17px] font-semibold text-ink leading-snug truncate max-w-full">
                 {docName}
               </h3>
-              {forName && <StatusBadge tone="neutral">For {forName}</StatusBadge>}
+              <StatusBadge tone={STATUS_TONE[shownStatus]}>
+                {t(STATUS_LABEL[shownStatus] || appointment.status)}
+              </StatusBadge>
+              {forName && (
+                <StatusBadge tone="neutral">{t("For {name}", { name: forName })}</StatusBadge>
+              )}
             </div>
-            <p className="text-[13px] font-medium text-brand truncate">
-              {appointment.doctor?.specialty || appointment.doctor?.departmentName || "General"}
+            <p className="text-[13px] font-medium text-brand truncate mt-0.5">
+              {appointment.doctor?.specialty || appointment.doctor?.departmentName || t("General")}
             </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {isNextUp && !isCancelled && !isInProgress && !isSkipped && (
-              <span className="hidden sm:inline text-[12px] font-semibold text-brand-strong">Next up</span>
-            )}
-            <StatusBadge tone={STATUS_TONE[shownStatus]}>
-              {STATUS_LABEL[shownStatus] || appointment.status}
-            </StatusBadge>
           </div>
         </div>
 
-        <dl className="grid grid-cols-3 gap-3 pt-3 border-t border-line">
-          <Fact label={rel || "Date"}>{shortDate(appointment.date)}</Fact>
-          <Fact label="Estimated time">{est ? `~${est}` : "By queue"}</Fact>
-          <Fact label={visitTypeLabel(appointment.type)}>{fee || "—"}</Fact>
+        {/* Key numbers: serial (largest), time, fee */}
+        <dl className="col-span-2 sm:col-span-1 sm:col-start-2 sm:row-start-2 lg:col-start-3 lg:row-start-1 lg:row-span-2 lg:self-center lg:justify-self-start lg:pl-4 flex items-start gap-8 sm:gap-10">
+          <div>
+            <dt className="text-[12px] font-medium text-muted leading-tight">{t("Serial")}</dt>
+            <dd
+              className={`font-display text-[30px] font-bold leading-none tabular-nums mt-1.5 ${
+                isCancelled ? "text-muted line-through" : "text-brand-strong"
+              }`}
+            >
+              {formatSerial(appointment.serialNo)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[12px] font-medium text-muted leading-tight">{t("Est. time")}</dt>
+            <dd className="text-[17px] font-semibold text-ink tabular-nums leading-tight mt-2.5 whitespace-nowrap">
+              {est ? `~${est}` : t("By queue")}
+            </dd>
+          </div>
+          {fee && (
+            <div>
+              <dt className="text-[12px] font-medium text-muted leading-tight">{t("Fee")}</dt>
+              <dd className="text-[17px] font-semibold text-ink tabular-nums leading-tight mt-2.5 whitespace-nowrap">
+                {fee}
+              </dd>
+            </div>
+          )}
         </dl>
 
-        {isSkipped && (
-          <p role="status" className="app-notice app-notice-warning">
-            Your turn passed while you were away. Tell the chamber when you arrive and the doctor can still see you.
-          </p>
-        )}
+        {/* MIDDLE bottom: visit type, queue, indicators, notices */}
+        <div className="col-span-2 sm:col-span-1 sm:col-start-2 sm:row-start-3 lg:row-start-2 space-y-2 min-w-0 self-start">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
+            <span className="inline-flex items-center gap-1.5 text-muted">
+              <HiOutlineClipboardDocumentList className="w-4 h-4 shrink-0" aria-hidden="true" />
+              {t(visitTypeLabel(appointment.type))}
+            </span>
+          {(queue || appointment.prescription || recordCount > 0) && (
+            <>
+              {queue && (
+                <span
+                  className={`tabular-nums ${
+                    isInProgress
+                      ? "font-semibold text-[#1b5e3f]"
+                      : "font-medium text-brand-strong"
+                  }`}
+                >
+                  {queue.text}
+                </span>
+              )}
+              {appointment.prescription && (
+                <Link
+                  to={`/appointment-details/${appointment.id}#prescription`}
+                  className="relative z-10 inline-flex items-center gap-1 font-medium text-brand hover:text-brand-strong hover:underline"
+                >
+                  <HiOutlineDocumentCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {t("Prescription")}
+                </Link>
+              )}
+              {recordCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-muted tabular-nums">
+                  <HiOutlineDocumentText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {recordCount === 1
+                    ? t("{n} record", { n: recordCount })
+                    : t("{n} records", { n: recordCount })}
+                </span>
+              )}
+            </>
+          )}
+          </div>
 
-        {isCancelled && appointment.cancelReason && (
-          <p className="text-[13px] text-muted break-words">
-            Cancelled by the doctor: {appointment.cancelReason}
-          </p>
-        )}
+          {isSkipped && (
+            <p role="status" className="app-notice app-notice-warning">
+              {t("Your turn passed while you were away. Tell the chamber when you arrive and the doctor can still see you.")}
+            </p>
+          )}
 
-        <div className="flex items-center gap-2 pt-1">
+          {isCancelled && appointment.cancelReason && (
+            <p className="text-[13px] text-muted break-words">
+              {t("Cancelled by the doctor: {reason}", { reason: appointment.cancelReason })}
+            </p>
+          )}
+        </div>
+
+        {/* RIGHT: Action buttons */}
+        <div className="col-span-2 sm:col-span-1 sm:col-start-3 lg:col-start-4 sm:row-start-1 sm:row-span-3 lg:row-span-2 flex flex-row sm:flex-col gap-2 sm:min-w-[140px] pt-1 sm:pt-0">
           <Link
             to={`/appointment-details/${appointment.id}`}
-            className="app-action app-action-sm app-stretched-link"
+            className="app-action app-action-sm app-stretched-link flex-1 sm:flex-none w-full"
           >
-            View details
+            {t("View details")}
           </Link>
-          {appointment.prescription && (
-            <Link
-              to={`/appointment-details/${appointment.id}#prescription`}
-              className="app-action app-action-secondary app-action-sm relative z-10"
-            >
-              Prescription
-            </Link>
-          )}
           {showCancel && (
             <button
               type="button"
               disabled={disableCancel}
               onClick={() => onCancel(appointment)}
-              className="app-action app-action-sm app-action-danger relative z-10"
+              className="app-action app-action-sm app-action-danger relative z-10 flex-1 sm:flex-none w-full"
             >
-              {isCancelling ? "Cancelling…" : "Cancel"}
+              {isCancelling ? t("Cancelling…") : t("Cancel")}
             </button>
           )}
-          {recordCount > 0 && (
-            <span className="ml-auto inline-flex items-center gap-1 text-[13px] text-muted tabular-nums">
-              <HiOutlineDocumentText className="w-4 h-4" aria-hidden="true" />
-              {recordCount} {recordCount === 1 ? "record" : "records"}
-            </span>
-          )}
         </div>
-      </div>
-
-      {/* Tear-off stub with the serial number */}
-      <div className="app-slip-stub" aria-label={`Serial number ${appointment.serialNo}`}>
-        <span className="text-[12px] font-medium text-muted">Serial</span>
-        <span
-          className={`font-display text-[36px] font-bold leading-none tabular-nums ${
-            isCancelled ? "text-muted line-through" : "text-brand-strong"
-          }`}
-        >
-          #{appointment.serialNo}
-        </span>
-        {queue && (
-          <span
-            className={`text-center leading-snug tabular-nums ${
-              isInProgress
-                ? "text-[13px] font-bold text-[#1b5e3f]"
-                : "text-[12px] font-semibold text-brand-strong"
-            }`}
-          >
-            {queue.text}
-          </span>
-        )}
       </div>
     </article>
   );

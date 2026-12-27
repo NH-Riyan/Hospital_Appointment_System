@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import { FaStar, FaTrash, FaUserCircle } from "react-icons/fa";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import useMe from "../Hooks/useMe";
@@ -10,8 +10,10 @@ import {
   dhakaToday,
   formatDateLabel,
 } from "../../utils/dhakaDate";
+import useT from "../../i18n/useT";
 
 const Reviews = () => {
+  const { t } = useT();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const { me } = useMe();
@@ -65,6 +67,9 @@ const Reviews = () => {
     }
   };
 
+  // A single review reads as weak proof: show the section only from three reviews up.
+  if (!isLoading && !isError && reviews.length < 3) return null;
+
   const displayedReviews = showAll ? reviews : reviews.slice(0, 3);
 
   return (
@@ -72,28 +77,28 @@ const Reviews = () => {
       <div>
         <div className="mb-6">
           <h2 className="app-section-title text-xl sm:text-2xl font-bold text-ink">
-            What Our Patients Say
+            {t("What our patients say")}
           </h2>
           <p className="text-sm text-muted mt-1 max-w-2xl">
-            Real experiences from patients using our hospital platform.
+            {t("Real experiences from patients using our hospital platform.")}
           </p>
         </div>
 
         {isLoading ? (
-          <LoadingState label="Loading patient reviews" />
+          <LoadingState label={t("Loading patient reviews")} />
         ) : isError ? (
           <ErrorState
-            title="Failed to load reviews"
+            title={t("Failed to load reviews")}
             description={apiErrorMessage(
               error,
-              "Check your connection and try again.",
+              t("Check your connection and try again."),
             )}
             onRetry={refetch}
           />
         ) : reviews.length === 0 ? (
           <EmptyState
-            title="No reviews yet"
-            description="Patient feedback will appear here once submitted."
+            title={t("No reviews yet")}
+            description={t("Patient feedback will appear here once submitted.")}
           />
         ) : (
           <>
@@ -149,7 +154,7 @@ const Reviews = () => {
                       {review.userPhotoUrl ? (
                         <img
                           src={review.userPhotoUrl}
-                          alt={review.userName || "Patient"}
+                          alt={review.userName || t("Patient")}
                           className="w-10 h-10 rounded-full object-cover border border-line shrink-0"
                         />
                       ) : (
@@ -159,7 +164,7 @@ const Reviews = () => {
                       )}
                       <div className="min-w-0">
                         <p className="font-semibold text-sm text-ink truncate">
-                          {review.userName || "Patient"}
+                          {review.userName || t("Patient")}
                         </p>
                         {dateLabel && (
                           <p className="text-xs text-muted">{dateLabel}</p>
@@ -178,7 +183,7 @@ const Reviews = () => {
                   onClick={() => setShowAll((prev) => !prev)}
                   className="app-action app-action-secondary"
                 >
-                  {showAll ? "Show Less" : "Show More"}
+                  {showAll ? t("Show less") : t("Show more")}
                 </button>
               </div>
             )}

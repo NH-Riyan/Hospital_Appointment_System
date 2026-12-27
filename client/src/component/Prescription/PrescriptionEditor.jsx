@@ -6,7 +6,7 @@ import { formatLongDate } from "../../utils/appointmentDisplay";
 import usePatientHealth from "../PatientHealth/usePatientHealth";
 import { allergyTerms, matchAllergy } from "../PatientHealth/allergyMatch";
 import { confirmAiWarnings } from "../PatientHealth/aiAllergyDialog";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 
 const MAX_MEDICINES = 20;
 const MAX_TESTS = 20;

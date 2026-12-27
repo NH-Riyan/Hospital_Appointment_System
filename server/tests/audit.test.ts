@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { auditLogs, departments, doctorDocuments, doctors, labOrders, users } from "../src/db/schema";
-import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps } from "./helpers";
+import { auth, makeAdmin, makeDoctor, makePatient, payLabOrder, resetDb, testDeps } from "./helpers";
 
 const deps = testDeps();
 const { db } = deps;
@@ -112,6 +112,7 @@ describe("admin audit log", () => {
       .insert(labOrders)
       .values({ patientId: patient.id, tests: [{ name: "Complete Blood Count (CBC)", price: 500 }] })
       .returning();
+    expect((await payLabOrder(app, staffUser.firebaseUid, order.id, "card")).status).toBe(200);
     const repRes = await request(app)
       .post(`/api/admin/lab-orders/${order.id}/report`)
       .set(auth(staffUser.firebaseUid))
@@ -123,11 +124,14 @@ describe("admin audit log", () => {
       "department.create",
       "department.rename",
       "user.deactivate",
+      "lab_order.payment",
       "lab_order.report",
     ]);
     expect(rows[3].actorRole).toBe("staff");
-    expect(rows[3].metadata).toMatchObject({ category: "blood_test", title: "Complete Blood Count (CBC) report" });
-    expect(rows[3].summary).toContain(patient.patientCode);
+    expect(rows[3].metadata).toEqual({ amount: 500, method: "card" });
+    expect(rows[4].actorRole).toBe("staff");
+    expect(rows[4].metadata).toMatchObject({ category: "blood_test", title: "Complete Blood Count (CBC) report" });
+    expect(rows[4].summary).toContain(patient.patientCode);
   });
 
   it("paginates and filters by action prefix and q", async () => {

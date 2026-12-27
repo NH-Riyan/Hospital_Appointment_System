@@ -1,12 +1,13 @@
 import { useContext, useEffect, useState } from "react";
 import axios from "axios";
 import { useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import { AuthContext } from "../../Context/AuthContext";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import useMe from "../Hooks/useMe";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 
+import useT from "../../i18n/useT";
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -18,6 +19,7 @@ const getInitials = (name) => {
 };
 
 const ProfilePhotoEditor = ({ embedded = false }) => {
+  const { t } = useT();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const { updateUserProfile } = useContext(AuthContext);
@@ -48,11 +50,11 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
     setSuccessMsg("");
 
     if (!ALLOWED_TYPES.has(file.type)) {
-      setValidationError("Please choose a JPG, PNG, or WebP image.");
+      setValidationError(t("Please choose a JPG, PNG, or WebP image."));
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
-      setValidationError("Photo must be 2 MB or smaller.");
+      setValidationError(t("Photo must be 2 MB or smaller."));
       return;
     }
 
@@ -77,9 +79,9 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
       }
 
       queryClient.invalidateQueries({ queryKey: ["me"] });
-      setSuccessMsg("Photo updated.");
+      setSuccessMsg(t("Photo updated."));
     } catch (err) {
-      setApiError(apiErrorMessage(err, "Could not update photo."));
+      setApiError(apiErrorMessage(err, t("Could not update photo.")));
     } finally {
       setBusyAction(null);
     }
@@ -92,14 +94,14 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
     setSuccessMsg("");
 
     const result = await Swal.fire({
-      title: "Remove profile photo?",
-      text: "Your initials will be shown instead.",
+      title: t("Remove profile photo?"),
+      text: t("Your initials will be shown instead."),
       icon: "warning",
       showCancelButton: true,
       confirmButtonColor: "#a33d3d",
       cancelButtonColor: "#5d7079",
-      confirmButtonText: "Remove photo",
-      cancelButtonText: "Cancel",
+      confirmButtonText: t("Remove photo"),
+      cancelButtonText: t("Cancel"),
     });
     if (!result.isConfirmed) return;
 
@@ -115,7 +117,7 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
 
       queryClient.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
-      setApiError(apiErrorMessage(err, "Could not update photo."));
+      setApiError(apiErrorMessage(err, t("Could not update photo.")));
     } finally {
       setBusyAction(null);
     }
@@ -128,7 +130,7 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
           {showPhoto ? (
             <img
               src={me.photoUrl}
-              alt={displayName || "Profile photo"}
+              alt={displayName || t("Profile photo")}
               className="w-full h-full object-cover"
               onError={() => setPhotoFailed(true)}
             />
@@ -144,7 +146,7 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
             {displayName && (
               <p className="font-semibold text-ink break-words">{displayName}</p>
             )}
-            <p className="app-help">JPG, PNG or WebP, up to 2 MB.</p>
+            <p className="app-help">{t("JPG, PNG or WebP, up to 2 MB.")}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -161,7 +163,7 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
                 onChange={handleFileChange}
                 className="sr-only"
               />
-              <span>{busyAction === "uploading" ? "Uploading…" : "Change photo"}</span>
+              <span>{busyAction === "uploading" ? t("Uploading…") : t("Change photo")}</span>
             </label>
 
             {hasPhoto && (
@@ -171,7 +173,7 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
                 onClick={handleRemove}
                 className="app-action app-action-danger app-action-sm"
               >
-                {busyAction === "removing" ? "Removing…" : "Remove photo"}
+                {busyAction === "removing" ? t("Removing…") : t("Remove photo")}
               </button>
             )}
           </div>
@@ -202,7 +204,7 @@ const ProfilePhotoEditor = ({ embedded = false }) => {
 
   return (
     <section className="app-surface p-5 sm:p-6 space-y-4">
-      <h2 className="app-section-title">Profile photo</h2>
+      <h2 className="app-section-title">{t("Profile photo")}</h2>
       {content}
     </section>
   );

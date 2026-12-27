@@ -24,6 +24,8 @@ export const cardColumns = {
   reportReviewFee: doctors.reportReviewFee,
   ratingAverage,
   ratingCount,
+  // A change waiting for admin review pauses booking; the card itself stays listed.
+  underReview: sql<boolean>`(${doctors.pendingChanges} is not null)`,
 };
 
 export type DoctorCardDto = {
@@ -39,6 +41,7 @@ export type DoctorCardDto = {
   /** One decimal, null until the first review. */
   ratingAverage: number | null;
   ratingCount: number;
+  underReview: boolean;
 };
 
 const SORTS = ["name_asc", "fee_asc", "fee_desc", "experience_desc", "rating_desc"] as const;
@@ -122,6 +125,7 @@ export async function searchDoctors(db: Db, query: SearchQuery, now: Date) {
     loadScheduleState(db, ids),
   ]);
   const open = rows
+    .filter((r) => !r.underReview)
     .filter((r) => !leaves.has(`${r.id}|${date}`))
     .filter((r) => bookingWindow(now, r.bookingDays).includes(date))
     .filter((r) => {

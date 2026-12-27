@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import {
   HiOutlineCalendar,
   HiOutlineChevronLeft,
@@ -27,6 +27,7 @@ import {
   formatDateLabel,
 } from "../../utils/dhakaDate";
 import { formatTime12 } from "../../utils/time12";
+import { formatSerial } from "../../utils/serial";
 
 const FILTERS = [
   ["all", "All"],
@@ -224,7 +225,7 @@ const DocAppointments = () => {
   const handleMarkCompleted = async (apt) => {
     const result = await Swal.fire({
       title: "Mark as completed?",
-      text: `Mark ${apt.patient?.fullName || "this patient"}'s appointment (Serial #${apt.serialNo}) as completed?`,
+      text: `Mark ${apt.patient?.fullName || "this patient"}'s appointment (Serial ${formatSerial(apt.serialNo)}) as completed?`,
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#147d78",
@@ -375,7 +376,7 @@ const DocAppointments = () => {
                       />
                     )}
                     {inProgressApt
-                      ? `Now serving serial ${inProgressApt.serialNo}`
+                      ? `Now serving serial ${formatSerial(inProgressApt.serialNo)}`
                       : "Nobody with you right now"}
                   </span>
                 </>
@@ -401,9 +402,7 @@ const DocAppointments = () => {
                   <HiOutlineCalendar className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="sr-only">Select appointment date</span>
                 </label>
-                <span className="hidden sm:inline text-sm font-semibold text-ink whitespace-nowrap">
-                  {formatDateLabel(date)}
-                </span>
+                {/* The heading already spells the date out; the picker shows it once here. */}
                 <input
                   id="doc-appointments-date"
                   type="date"
@@ -490,7 +489,7 @@ const DocAppointments = () => {
           <div
             role="region"
             aria-label="End-of-session no-show action"
-            className="app-surface max-w-5xl px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            className="app-surface px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
             <div className="min-w-0 space-y-0.5">
               <p className="text-sm font-semibold text-ink tabular-nums">
@@ -571,7 +570,7 @@ const DocAppointments = () => {
             }
           />
         ) : (
-          <ul className="space-y-3 max-w-5xl" role="list">
+          <ul className="space-y-3" role="list">
             {visibleItems.map((apt) => {
               const isMuted = !isWaitingAppointment(apt);
               const isActionPending =

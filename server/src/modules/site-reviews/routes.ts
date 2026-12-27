@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireUser } from "../../auth/middleware";
 import { siteReviews, users } from "../../db/schema";
+import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { parse } from "../../lib/validate";
@@ -58,12 +59,26 @@ export function siteReviewsRouter(deps: AppDeps): Router {
     const notFound = new HttpError(404, "not_found", "Review not found");
     const id = String(req.params.id);
     if (!isUuid(id)) throw notFound;
-    const [review] = await db.select({ userId: siteReviews.userId }).from(siteReviews).where(eq(siteReviews.id, id));
+    const [review] = await db
+      .select({ userId: siteReviews.userId, rating: siteReviews.rating, text: siteReviews.text, authorName: users.name })
+      .from(siteReviews)
+      .innerJoin(users, eq(users.id, siteReviews.userId))
+      .where(eq(siteReviews.id, id));
     if (!review) throw notFound;
-    if (review.userId !== req.user!.id && req.user!.role !== "admin") {
+    const own = review.userId === req.user!.id;
+    if (!own && req.user!.role !== "admin") {
       throw new HttpError(403, "forbidden", "Not allowed");
     }
     await db.delete(siteReviews).where(eq(siteReviews.id, id));
+    if (!own) {
+      await recordAudit(db, req, {
+        action: "site_review.delete",
+        targetType: "site_review",
+        targetId: id,
+        summary: `Deleted a ${review.rating}-star site review by ${review.authorName}`,
+        metadata: { rating: review.rating, text: review.text.slice(0, 200) },
+      });
+    }
     res.status(204).end();
   });
 

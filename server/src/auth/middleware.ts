@@ -13,7 +13,8 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
-      firebase?: { uid: string; email: string };
+      /** authTime: last sign-in or password re-check, in seconds since the epoch. */
+      firebase?: { uid: string; email: string; authTime?: number };
       user?: ReqUser;
     }
   }
@@ -26,7 +27,7 @@ export function authenticate(deps: Pick<AppDeps, "db" | "verifyToken">): Request
       const header = req.headers.authorization;
       const match = header ? /^Bearer\s+(.+)$/i.exec(header) : null;
       if (!match) throw new HttpError(401, "unauthenticated", "Missing bearer token");
-      let identity: { uid: string; email: string; emailVerified: boolean };
+      let identity: { uid: string; email: string; emailVerified: boolean; authTime?: number };
       try {
         identity = await deps.verifyToken(match[1].trim());
       } catch {
@@ -36,7 +37,7 @@ export function authenticate(deps: Pick<AppDeps, "db" | "verifyToken">): Request
       if (config.REQUIRE_EMAIL_VERIFICATION && !identity.emailVerified) {
         throw new HttpError(403, "email_not_verified", "Verify your email address, then sign in again");
       }
-      req.firebase = { uid: identity.uid, email: identity.email };
+      req.firebase = { uid: identity.uid, email: identity.email, authTime: identity.authTime };
       const [row] = await deps.db.select().from(users).where(eq(users.firebaseUid, identity.uid)).limit(1);
       if (row) {
         if (!row.isActive) throw new HttpError(403, "account_disabled", "This account has been disabled");

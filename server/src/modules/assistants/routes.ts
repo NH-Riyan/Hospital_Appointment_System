@@ -1,12 +1,14 @@
 import { Router } from "express";
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
+import { AccountExistsError } from "../../auth/verify";
 import { doctorAssistants, doctors, users } from "../../db/schema";
 import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
+import { bdPhone } from "../../lib/phone";
 import { dhakaToday, isDateString } from "../../lib/time";
 import { parse } from "../../lib/validate";
 import {
@@ -17,9 +19,15 @@ import {
   undoCheckInVisit,
   type VisitRow,
 } from "../appointments/visit-actions";
-import { MAX_ASSISTANTS, assistantAppointment, assistantDay, assistedDoctors, requireAssisting } from "./service";
+import { MAX_ASSISTANTS, MAX_DOCTORS_PER_ASSISTANT, assistantAppointment, assistantDay, assistantItem, assistedDoctors, listDoctorAssistants, requireAssisting } from "./service";
 
-const addSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200) }).strict();
+const addSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email().max(200),
+    name: z.string().trim().min(2).max(100),
+    phone: bdPhone,
+  })
+  .strict();
 const dayQuerySchema = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD").optional() });
 
 export function assistantsRouter(deps: AppDeps): Router {
@@ -38,21 +46,20 @@ export function assistantsRouter(deps: AppDeps): Router {
 
   router.get("/doctor/me/assistants", ...doctorOnly, async (req, res) => {
     const doctorId = await myDoctorId(req.user!.id);
-    const rows = await db
-      .select({ id: doctorAssistants.id, email: doctorAssistants.email, createdAt: doctorAssistants.createdAt, name: users.name })
-      .from(doctorAssistants)
-      .leftJoin(users, and(eq(users.email, doctorAssistants.email), eq(users.role, "assistant")))
-      .where(eq(doctorAssistants.doctorId, doctorId))
-      .orderBy(asc(doctorAssistants.createdAt));
-    res.json(rows.map((r) => ({ id: r.id, email: r.email, name: r.name ?? null, registered: r.name != null, createdAt: r.createdAt })));
+    res.json(await listDoctorAssistants(db, doctorId));
   });
 
   router.post("/doctor/me/assistants", ...doctorOnly, async (req, res) => {
-    const { email } = parse(addSchema, req.body);
+    const { email, name, phone } = parse(addSchema, req.body);
     const doctorId = await myDoctorId(req.user!.id);
-    const [account] = await db.select({ role: users.role }).from(users).where(eq(users.email, email));
-    if (account && account.role !== "assistant") {
-      throw new HttpError(409, "email_in_use", "This email already has a patient, doctor or admin account. Use another email.");
+    const [account] = await db.select({ role: users.role, name: users.name }).from(users).where(eq(users.email, email));
+    const inUse = () =>
+      new HttpError(409, "email_in_use", "This email already has a patient, doctor or admin account. Use another email.");
+    if (account && account.role !== "assistant") throw inUse();
+    // Nobody signs up as an assistant: a new email gets its account here, as when the admin adds one.
+    const needsAccount = !account;
+    if (needsAccount && !deps.accounts) {
+      throw new HttpError(503, "accounts_unavailable", "Assistant accounts cannot be created on this server");
     }
     const row = await db.transaction(async (tx) => {
       await tx.select({ id: doctors.id }).from(doctors).where(eq(doctors.id, doctorId)).for("update");
@@ -60,18 +67,47 @@ export function assistantsRouter(deps: AppDeps): Router {
       if (Number(n) >= MAX_ASSISTANTS) {
         throw new HttpError(409, "assistant_limit", `You can add up to ${MAX_ASSISTANTS} assistants`);
       }
-      const [inserted] = await tx.insert(doctorAssistants).values({ doctorId, email }).onConflictDoNothing().returning();
+      const [{ n: doctorsOfEmail }] = await tx
+        .select({ n: count() })
+        .from(doctorAssistants)
+        .where(and(eq(doctorAssistants.email, email), ne(doctorAssistants.doctorId, doctorId)));
+      if (Number(doctorsOfEmail) >= MAX_DOCTORS_PER_ASSISTANT) {
+        throw new HttpError(
+          409,
+          "assistant_doctor_limit",
+          `This person already assists ${MAX_DOCTORS_PER_ASSISTANT} doctors, the most one assistant can`,
+        );
+      }
+      const [inserted] = await tx.insert(doctorAssistants).values({ doctorId, email, name, phone }).onConflictDoNothing().returning();
       if (!inserted) throw new HttpError(409, "already_added", "This email is already your assistant");
       return inserted;
     });
+
+    // The link is saved first (with its limit checks); the account follows. If the account cannot be
+    // made, the link is taken back so nothing is left half done.
+    if (needsAccount) {
+      const unlink = () => db.delete(doctorAssistants).where(eq(doctorAssistants.id, row.id));
+      try {
+        const { uid } = await deps.accounts!.createUser({ email, name });
+        await db.insert(users).values({ firebaseUid: uid, email, name, phone, role: "assistant" });
+      } catch (err: any) {
+        await unlink();
+        if (err instanceof AccountExistsError || (err?.code ?? err?.cause?.code) === "23505") throw inUse();
+        throw err;
+      }
+    }
     await recordAudit(db, req, {
       action: "assistant.add",
       targetType: "doctor",
       targetId: doctorId,
       summary: `Added assistant ${email}`,
-      metadata: { email },
+      metadata: { email, name, phone },
     });
-    res.status(201).json({ id: row.id, email: row.email, name: null, registered: account?.role === "assistant", createdAt: row.createdAt });
+    res.status(201).json({
+      ...assistantItem({ ...row, accountName: account?.role === "assistant" ? account.name : name }),
+      // The client sends the "set your password" email when a new account was made.
+      accountCreated: needsAccount,
+    });
   });
 
   router.delete("/doctor/me/assistants/:id", ...doctorOnly, async (req, res) => {

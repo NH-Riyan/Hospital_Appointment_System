@@ -21,6 +21,7 @@ import { parse } from "../../lib/validate";
 import { loadScheduleState, promoteDueScheduleChanges, sameSession, sessionOn } from "../doctors/schedules";
 import { addLeave, leaveBodySchema, listLeaves, removeLeave } from "../doctors/leaves";
 import { buildDoctorProfile, scheduleDto } from "./profile";
+import { applyScheduleChange, planScheduleChange } from "../doctors/schedule-change";
 
 const MAX_DOCUMENTS = 10;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -83,6 +84,29 @@ export function doctorSelfRouter(deps: AppDeps): Router {
   }
 
   const dto = (doctor: typeof doctors.$inferSelect) => buildDoctorProfile(db, doctor, dhakaToday(deps.now()));
+
+  // Puts one booking setting into the changes waiting for admin review (or takes it out
+  // when it matches what patients already see). Anything waiting pauses booking.
+  async function setPendingBookingKey<K extends "bookingDays" | "schedules">(
+    doctor: typeof doctors.$inferSelect,
+    key: K,
+    value: DoctorPendingChanges[K] | undefined,
+  ) {
+    const next: DoctorPendingChanges = { ...(doctor.pendingChanges ?? {}) };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    const empty = Object.keys(next).length === 0;
+    const [updated] = await db
+      .update(doctors)
+      .set({
+        pendingChanges: empty ? null : next,
+        pendingChangesAt: empty ? null : deps.now(),
+        changesReviewNote: null,
+      })
+      .where(eq(doctors.id, doctor.id))
+      .returning();
+    return updated;
+  }
 
   router.get("/doctor/me/profile", ...guard, async (req, res) => {
     res.json(await dto(await ownDoctor(req.user!.id)));
@@ -153,13 +177,19 @@ export function doctorSelfRouter(deps: AppDeps): Router {
         }
       }
 
+      // Booking settings waiting for review are not profile fields; keep them as they are.
+      const keep: DoctorPendingChanges = {};
+      if (prevPending.bookingDays !== undefined) keep.bookingDays = prevPending.bookingDays;
+      if (prevPending.schedules !== undefined) keep.schedules = prevPending.schedules;
+
       if (Object.keys(diff).length === 0) {
         if (current.pendingChanges === null) {
           return void res.json(await dto(current));
         }
+        const rest = Object.keys(keep).length > 0 ? keep : null;
         const [cleared] = await db
           .update(doctors)
-          .set({ pendingChanges: null, pendingChangesAt: null })
+          .set({ pendingChanges: rest, pendingChangesAt: rest ? current.pendingChangesAt : null })
           .where(eq(doctors.id, current.id))
           .returning();
         return void res.json(await dto(cleared));
@@ -168,7 +198,7 @@ export function doctorSelfRouter(deps: AppDeps): Router {
       const [updated] = await db
         .update(doctors)
         .set({
-          pendingChanges: diff,
+          pendingChanges: { ...keep, ...diff },
           pendingChangesAt: deps.now(),
           changesReviewNote: null,
         })
@@ -224,50 +254,17 @@ export function doctorSelfRouter(deps: AppDeps): Router {
     const body = parse(schedulesSchema, req.body);
     const doctor = await ownDoctor(req.user!.id);
     const today = dhakaToday(deps.now());
-    await promoteDueScheduleChanges(db, today, doctor.id);
-    const state = await loadScheduleState(db, [doctor.id]);
-    const current = state.current.get(doctor.id) ?? new Map<number, ScheduleSpec>();
-    const next = new Map(body.map((s) => [s.weekday, s]));
-    const visitDates = await datesWithVisits(doctor.id);
-    const changedFor = (outcome: (date: string) => ScheduleSpec | undefined) =>
-      visitDates.filter((d) => !sameSession(sessionOn(state, doctor.id, d), outcome(d)));
-
-    const affected = changedFor((d) => next.get(weekdayOf(d)));
-    if (affected.length === 0) {
-      const rows = await db.transaction(async (tx) => {
-        await tx.delete(doctorScheduleChanges).where(eq(doctorScheduleChanges.doctorId, doctor.id));
-        await tx.delete(doctorSchedules).where(eq(doctorSchedules.doctorId, doctor.id));
-        if (body.length === 0) return [];
-        return tx.insert(doctorSchedules).values(body.map((s) => ({ ...s, doctorId: doctor.id }))).returning();
-      });
-      res.json({ schedules: sortSpecs(rows).map(scheduleDto), upcomingSchedule: null });
+    if (doctor.status !== "approved") {
+      res.json(await applyScheduleChange(db, doctor, body, today, deps.now()));
       return;
     }
-
-    const afterWindow = addDays(today, doctor.bookingDays);
-    const afterLastAffected = addDays(affected[affected.length - 1], 1);
-    const effectiveFrom = afterLastAffected > afterWindow ? afterLastAffected : afterWindow;
-    const stillChanged = changedFor((d) => (d >= effectiveFrom ? next : current).get(weekdayOf(d)));
-    if (stillChanged.length) {
-      const pendingFrom = state.upcoming.get(doctor.id)?.effectiveFrom ?? null;
-      throw new HttpError(
-        409,
-        "schedule_change_pending",
-        `Patients are booked under the schedule that starts on ${pendingFrom}. Keep it, or change it once it has started.`,
-        { effectiveFrom: pendingFrom, dates: stillChanged },
-      );
-    }
-    await db
-      .insert(doctorScheduleChanges)
-      .values({ doctorId: doctor.id, effectiveFrom, schedules: body })
-      .onConflictDoUpdate({
-        target: doctorScheduleChanges.doctorId,
-        set: { effectiveFrom, schedules: body, createdAt: deps.now() },
-      });
-    res.json({
-      schedules: sortSpecs([...current.values()]).map(scheduleDto),
-      upcomingSchedule: { effectiveFrom, schedules: sortSpecs(body).map(scheduleDto) },
-    });
+    // An approved doctor's new hours wait for admin review. Check now that they could take
+    // effect without moving a booked visit, so the doctor hears about a clash straight away.
+    const plan = await planScheduleChange(db, doctor, body, today);
+    const unchanged =
+      plan.current.size === body.length && body.every((s) => sameSession(plan.current.get(s.weekday), s));
+    const updated = await setPendingBookingKey(doctor, "schedules", unchanged ? undefined : body);
+    res.json(await dto(updated));
   });
 
   // Drops a waiting schedule change, unless patients have already booked under it.
@@ -304,8 +301,14 @@ export function doctorSelfRouter(deps: AppDeps): Router {
   router.put("/doctor/me/booking-days", ...guard, async (req, res) => {
     const { days } = parse(bookingDaysSchema, req.body ?? {});
     const doctor = await ownDoctor(req.user!.id);
+    if (doctor.status === "approved") {
+      // Waits for admin review like the rest of the profile.
+      const updated = await setPendingBookingKey(doctor, "bookingDays", days === doctor.bookingDays ? undefined : days);
+      res.json({ bookingDays: updated.bookingDays, pendingBookingDays: updated.pendingChanges?.bookingDays ?? null });
+      return;
+    }
     await db.update(doctors).set({ bookingDays: days }).where(eq(doctors.id, doctor.id));
-    res.json({ bookingDays: days });
+    res.json({ bookingDays: days, pendingBookingDays: null });
   });
 
   // Adds a day off; the rules (booking window, emergency limit, confirmation) live in addLeave.

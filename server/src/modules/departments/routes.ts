@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { authenticate, requireRole } from "../../auth/middleware";
-import { departments } from "../../db/schema";
+import { departments, doctors } from "../../db/schema";
 import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { parse } from "../../lib/validate";
@@ -56,6 +56,44 @@ export function departmentsRouter(deps: AppDeps): Router {
       metadata: { previousName: prev?.name ?? null, name: row.name, slug: row.slug },
     });
     res.json(row);
+  });
+
+  router.delete("/admin/departments/:id", ...adminOnly, async (req, res) => {
+    const id = String(req.params.id);
+    if (!UUID_RE.test(id)) throw new HttpError(404, "not_found", "Department not found");
+    const [dept] = await db.select(dto).from(departments).where(eq(departments.id, id));
+    if (!dept) throw new HttpError(404, "not_found", "Department not found");
+
+    const inUse = () =>
+      new HttpError(409, "department_in_use", "Move its doctors to another department before removing it");
+    // Doctors in it now, or waiting for approval to move into it, keep it alive.
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(doctors)
+      .where(or(eq(doctors.departmentId, id), sql`${doctors.pendingChanges}->>'departmentId' = ${id}`));
+    if (count > 0) {
+      throw new HttpError(
+        409,
+        "department_in_use",
+        `${count} doctor${count === 1 ? " is" : "s are"} in this department. Move them to another department first.`,
+      );
+    }
+
+    try {
+      await db.delete(departments).where(eq(departments.id, id));
+    } catch (err) {
+      // A doctor joined between the check and the delete (foreign key violation).
+      if ((err as { code?: string; cause?: { code?: string } })?.code === "23503" || (err as { cause?: { code?: string } })?.cause?.code === "23503") throw inUse();
+      throw err;
+    }
+    await recordAudit(db, req, {
+      action: "department.delete",
+      targetType: "department",
+      targetId: id,
+      summary: `Deleted department ${dept.name}`,
+      metadata: { name: dept.name, slug: dept.slug },
+    });
+    res.status(204).end();
   });
 
   return router;

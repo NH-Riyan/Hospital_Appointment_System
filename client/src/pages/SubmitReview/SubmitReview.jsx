@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import { FaEdit, FaStar, FaTrash, FaUserCircle } from "react-icons/fa";
+import useT from "../../i18n/useT";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import useMe from "../../component/Hooks/useMe";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "../../component/UI";
@@ -12,6 +13,7 @@ import {
 } from "../../utils/dhakaDate";
 
 const SubmitReview = () => {
+  const { t } = useT();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const { me } = useMe();
@@ -52,11 +54,11 @@ const SubmitReview = () => {
       setRating(5);
       setText("");
       setFormError("");
-      setSuccessMsg("Your review has been submitted.");
+      setSuccessMsg(t("Your review has been submitted."));
     },
     onError: (err) => {
       setSuccessMsg("");
-      setFormError(apiErrorMessage(err, "Failed to submit review."));
+      setFormError(apiErrorMessage(err, t("Failed to submit review.")));
     },
   });
 
@@ -65,13 +67,13 @@ const SubmitReview = () => {
     onMutate: (id) => setDeletingId(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["siteReviews"] });
-      setSuccessMsg("Review deleted.");
+      setSuccessMsg(t("Review deleted."));
     },
     onError: (err) => {
       Swal.fire({
         icon: "error",
-        title: "Could not delete review",
-        text: apiErrorMessage(err, "Failed to delete review."),
+        title: t("Could not delete review"),
+        text: apiErrorMessage(err, t("Failed to delete review.")),
         confirmButtonColor: "#147d78",
       });
     },
@@ -84,17 +86,17 @@ const SubmitReview = () => {
     const trimmed = text.trim();
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       setSuccessMsg("");
-      setFormError("Select a rating between 1 and 5.");
+      setFormError(t("Select a rating between 1 and 5."));
       return;
     }
     if (trimmed.length < 5) {
       setSuccessMsg("");
-      setFormError("Review must be at least 5 characters.");
+      setFormError(t("Review must be at least 5 characters."));
       return;
     }
     if (trimmed.length > 1000) {
       setSuccessMsg("");
-      setFormError("Review must be 1000 characters or fewer.");
+      setFormError(t("Review must be 1000 characters or fewer."));
       return;
     }
     setFormError("");
@@ -105,14 +107,14 @@ const SubmitReview = () => {
   const handleDelete = async (id) => {
     if (deleteMutation.isPending) return;
     const result = await Swal.fire({
-      title: "Delete this review?",
-      text: "This action cannot be undone.",
+      title: t("Delete this review?"),
+      text: t("This action cannot be undone."),
       icon: "warning",
       showCancelButton: true,
       confirmButtonColor: "#dc2626",
       cancelButtonColor: "#6b7280",
-      confirmButtonText: "Yes, delete it",
-      cancelButtonText: "Cancel",
+      confirmButtonText: t("Yes, delete it"),
+      cancelButtonText: t("Cancel"),
     });
     if (result.isConfirmed) {
       deleteMutation.mutate(id);
@@ -123,8 +125,8 @@ const SubmitReview = () => {
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
         <PageHeader
-          title="Hospital reviews"
-          description="Share feedback about your care experience and read recent patient reviews."
+          title={t("Hospital reviews")}
+          description={t("Share feedback about your care experience and read recent patient reviews.")}
         />
 
         {successMsg && (
@@ -134,23 +136,23 @@ const SubmitReview = () => {
         )}
 
         {/* Submit Review Form */}
-        <section className="app-surface p-5 sm:p-6 space-y-5 max-w-3xl">
+        <section className="app-surface p-5 sm:p-6 space-y-5">
           <h2 className="app-section-title flex items-center gap-2 pb-4 border-b border-line">
             <FaEdit className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-            Write a review
+            {t("Write a review")}
           </h2>
 
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             <div className="app-field">
               <span id="review-rating-label" className="app-label">
-                Your rating
+                {t("Your rating")}
               </span>
               <div className="flex items-center gap-1.5" role="group" aria-labelledby="review-rating-label">
                 {[1, 2, 3, 4, 5].map((val) => (
                   <button
                     key={val}
                     type="button"
-                    aria-label={`Rate ${val} out of 5`}
+                    aria-label={t("Rate {n} out of 5", { n: val })}
                     aria-pressed={rating === val}
                     disabled={createMutation.isPending}
                     onClick={() => {
@@ -172,7 +174,7 @@ const SubmitReview = () => {
 
             <div className="app-field">
               <label htmlFor="site-review-text" className="app-label">
-                Your review
+                {t("Your review")}
               </label>
               <textarea
                 id="site-review-text"
@@ -185,11 +187,11 @@ const SubmitReview = () => {
                   setText(e.target.value);
                   setFormError("");
                 }}
-                placeholder="Write at least 5 characters about your experience…"
+                placeholder={t("Write at least 5 characters about your experience…")}
                 className="app-input"
               />
               <div className="flex justify-between app-help">
-                <span>5–1000 characters</span>
+                <span>{t("5–1000 characters")}</span>
                 <span className="tabular-nums">{text.trim().length}/1000</span>
               </div>
             </div>
@@ -206,33 +208,33 @@ const SubmitReview = () => {
                 disabled={createMutation.isPending}
                 className="app-action"
               >
-                {createMutation.isPending ? "Submitting…" : "Submit review"}
+                {createMutation.isPending ? t("Submitting…") : t("Submit review")}
               </button>
             </div>
           </form>
         </section>
 
         {/* Reviews List */}
-        <section className="space-y-4 max-w-3xl">
+        <section className="space-y-4">
           <h2 className="app-section-title">
-            Recent reviews ({reviews.length})
+            {t("Recent reviews ({count})", { count: reviews.length })}
           </h2>
 
           {isLoading ? (
-            <LoadingState label="Loading reviews" />
+            <LoadingState label={t("Loading reviews")} />
           ) : isError ? (
             <ErrorState
-              title="Failed to load reviews"
+              title={t("Failed to load reviews")}
               description={apiErrorMessage(
                 error,
-                "Check your connection and try again.",
+                t("Check your connection and try again."),
               )}
               onRetry={refetch}
             />
           ) : reviews.length === 0 ? (
             <EmptyState
-              title="No reviews yet"
-              description="Be the first to share your experience above."
+              title={t("No reviews yet")}
+              description={t("Be the first to share your experience above.")}
             />
           ) : (
             <div className="app-surface divide-y divide-line">
@@ -250,7 +252,7 @@ const SubmitReview = () => {
                       {r.userPhotoUrl ? (
                         <img
                           src={r.userPhotoUrl}
-                          alt={r.userName || "Reviewer"}
+                          alt={r.userName || t("Reviewer")}
                           className="w-10 h-10 rounded-full object-cover border border-line shrink-0"
                         />
                       ) : (
@@ -261,7 +263,7 @@ const SubmitReview = () => {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-semibold text-ink text-sm">
-                            {r.userName || "Patient"}
+                            {r.userName || t("Patient")}
                           </h3>
                           {dateLabel && (
                             <span className="text-xs text-muted">
@@ -270,7 +272,7 @@ const SubmitReview = () => {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1 my-1.5" aria-label={`${r.rating} out of 5 stars`}>
+                        <div className="flex items-center gap-1 my-1.5" aria-label={t("{n} out of 5 stars", { n: r.rating })}>
                           {[1, 2, 3, 4, 5].map((n) => (
                             <FaStar
                               key={n}
@@ -296,7 +298,7 @@ const SubmitReview = () => {
                         className="app-action app-action-danger app-action-sm shrink-0"
                       >
                         <FaTrash className="w-3.5 h-3.5" aria-hidden="true" />
-                        {isDeleting ? "Deleting…" : "Delete"}
+                        {isDeleting ? t("Deleting…") : t("Delete")}
                       </button>
                     )}
                   </div>

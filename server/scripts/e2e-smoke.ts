@@ -648,8 +648,9 @@ async function main() {
           json: { role: "patient", name: "E2E Admin" },
         });
         assertStatus(reg, 201);
-        const promoted = await promoteToAdmin(db, emails.admin);
-        assert(promoted, "promoteToAdmin returned false");
+        // The smoke test made this account itself, so its email counts as verified.
+        const promoted = await promoteToAdmin(db, emails.admin, async () => true);
+        assert(promoted === "promoted", `promoteToAdmin returned ${promoted}`);
         adminReady = true;
         return "HTTP 201 + promoted";
       });
@@ -705,6 +706,13 @@ async function main() {
         });
         assertStatus(listRes, 200);
         assert(listRes.data.some((o) => o.id === labOrderId), "lab order missing from pending list");
+
+        // Lab staff take payment before the report can be uploaded.
+        const payRes = await api("POST", `/admin/lab-orders/${labOrderId}/payment`, {
+          token: tokens.admin,
+          json: { method: "cash" },
+        });
+        assertStatus(payRes, 200);
 
         const pdf = buildMinimalPdf();
         const form = new FormData();

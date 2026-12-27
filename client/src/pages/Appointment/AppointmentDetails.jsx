@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
+import useT from "../../i18n/useT";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import useMe from "../../component/Hooks/useMe";
 import {
   HiOutlineArrowLeft,
-  HiOutlineBuildingOffice2,
   HiOutlineClock,
   HiOutlineDocumentText,
   HiOutlineUser,
@@ -41,13 +41,25 @@ import {
   formatLongDate,
   visitTypeLabel,
 } from "../../utils/appointmentDisplay";
+import { formatSerial } from "../../utils/serial";
+
+const translateRelativeDay = (rel, t) => {
+  if (!rel) return "";
+  let m = rel.match(/^In (\d+) days$/);
+  if (m) return t("In {n} days", { n: m[1] });
+  m = rel.match(/^(\d+) days ago$/);
+  if (m) return t("{n} days ago", { n: m[1] });
+  m = rel.match(/^(\d+) weeks ago$/);
+  if (m) return t("{n} weeks ago", { n: m[1] });
+  return t(rel);
+};
 
 const AppointmentDetails = () => {
+  const { t } = useT();
   const { me } = useMe();
   const role = me?.role;
-  const backTo = role === "admin" ? "/admin/appointments" : "/appointments";
-  const backLabel =
-    role === "admin" ? "Appointments overview" : role === "doctor" ? "Appointments" : "My appointments";
+  const backTo = "/appointments";
+  const backLabel = role === "doctor" ? "Appointments" : "My appointments";
   const { id } = useParams();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
@@ -67,14 +79,14 @@ const AppointmentDetails = () => {
       queryClient.invalidateQueries({ queryKey: ["records"] });
       queryClient.invalidateQueries({ queryKey: ["doctor"] });
       await Swal.fire({
-        title: "Cancelled",
-        text: "Your appointment has been cancelled.",
+        title: t("Cancelled"),
+        text: t("Your appointment has been cancelled."),
         icon: "success",
         confirmButtonColor: "#147d78",
       });
     },
     onError: (err) => {
-      setCancelError(apiErrorMessage(err, "Failed to cancel the appointment."));
+      setCancelError(apiErrorMessage(err, t("Failed to cancel the appointment.")));
       // 409 cannot_cancel means our view was stale: refresh it.
       queryClient.invalidateQueries({ queryKey: ["appointment", id] });
     },
@@ -83,14 +95,14 @@ const AppointmentDetails = () => {
   const handleCancel = async () => {
     setCancelError("");
     const result = await Swal.fire({
-      title: "Cancel appointment?",
-      text: "Are you sure you want to cancel this appointment? Your serial number will not be reused.",
+      title: t("Cancel appointment?"),
+      text: t("Are you sure you want to cancel this appointment? Your serial number will not be reused."),
       icon: "warning",
       showCancelButton: true,
       confirmButtonColor: "#a33d3d",
       cancelButtonColor: "#52686d",
-      confirmButtonText: "Yes, cancel it",
-      cancelButtonText: "No, keep it",
+      confirmButtonText: t("Yes, cancel it"),
+      cancelButtonText: t("No, keep it"),
     });
     if (result.isConfirmed) cancel.mutate();
   };
@@ -107,11 +119,11 @@ const AppointmentDetails = () => {
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-strong hover:text-brand"
           >
             <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
-            {backLabel}
+            {t(backLabel)}
           </Link>
           <ErrorState
-            title={notFound ? "Appointment not found" : "Failed to load appointment details"}
-            description={apiErrorMessage(error, "Check your connection and try again.")}
+            title={notFound ? t("Appointment not found") : t("Failed to load appointment details")}
+            description={apiErrorMessage(error, t("Check your connection and try again."))}
             onRetry={notFound ? undefined : refetch}
           />
         </div>
@@ -139,7 +151,7 @@ const AppointmentDetails = () => {
   const showCancel = isPatient && canCancelAppointment(appointment);
 
   const doctorName = doctorDisplayName(doctor?.name);
-  const relLabel = relativeDay(date);
+  const relLabel = translateRelativeDay(relativeDay(date), t);
   const isToday = date === dhakaToday();
   const longDate = formatLongDate(date);
   const estTime12 = estimatedTime ? formatTime12(estimatedTime) : "";
@@ -198,7 +210,7 @@ const AppointmentDetails = () => {
                     {patientName}
                   </h1>
                   {patientMeta.length > 0 && (
-                    <p className="text-sm text-muted font-mono tabular-nums mt-1">
+                    <p className="text-sm text-muted tabular-nums mt-1">
                       {patientMeta.join(" · ")}
                     </p>
                   )}
@@ -226,7 +238,7 @@ const AppointmentDetails = () => {
                     status === "cancelled" ? "text-muted line-through" : "text-brand-strong"
                   }`}
                 >
-                  #{serialNo}
+                  {formatSerial(serialNo)}
                 </p>
               </div>
 
@@ -268,6 +280,19 @@ const AppointmentDetails = () => {
           {/* 3. Notes + 4. Attached records */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 space-y-6">
+              {/* Two empty cards say one thing, so an empty visit gets one line. */}
+              {!notes && records.length === 0 ? (
+              <section className="app-surface p-5 sm:p-6 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="app-icon-chip" aria-hidden="true">
+                    <HiOutlineUser className="w-[18px] h-[18px]" />
+                  </span>
+                  <h2 className="app-section-title">From the patient</h2>
+                </div>
+                <p className="text-sm text-muted">No notes or records were added to this appointment.</p>
+              </section>
+              ) : (
+              <>
               <section className="app-surface p-5 sm:p-6 space-y-3">
                 <div className="flex items-center gap-2.5">
                   <span className="app-icon-chip" aria-hidden="true">
@@ -325,6 +350,8 @@ const AppointmentDetails = () => {
                   </ul>
                 )}
               </section>
+              </>
+              )}
             </div>
 
             <section className="lg:col-span-5 app-surface p-5 sm:p-6 space-y-5">
@@ -360,17 +387,17 @@ const AppointmentDetails = () => {
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-strong hover:text-brand min-h-[44px] py-2"
           >
             <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
-            {backLabel}
+            {t(backLabel)}
           </Link>
         </div>
 
         {/* 1. Ticket hero */}
-        <section className="app-surface p-5 sm:p-6 space-y-5" aria-label="Appointment ticket">
+        <section className="app-surface p-5 sm:p-6 space-y-5" aria-label={t("Appointment ticket")}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <span className="block text-sm font-medium text-muted">Serial number</span>
+              <span className="block text-sm font-medium text-muted">{t("Serial number")}</span>
               <h1 className="font-display text-5xl sm:text-6xl font-bold text-ink tabular-nums leading-none mt-1.5">
-                #{serialNo}
+                {formatSerial(serialNo)}
               </h1>
             </div>
 
@@ -381,7 +408,7 @@ const AppointmentDetails = () => {
                 </span>
               )}
               <StatusBadge tone={STATUS_TONE[shownStatus]}>
-                {STATUS_LABEL[shownStatus] || status}
+                {t(STATUS_LABEL[shownStatus] || status)}
               </StatusBadge>
             </div>
           </div>
@@ -391,21 +418,25 @@ const AppointmentDetails = () => {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
               <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
                 <HiOutlineClock className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-                {estTime12 ? `Est. ~${estTime12}` : "Queue-based"}
+                {estTime12 ? t("Est. ~{time}", { time: estTime12 }) : t("Queue-based")}
               </span>
               {sessionRange12 && (
-                <span className="text-muted tabular-nums">Session {sessionRange12}</span>
+                <span className="text-muted tabular-nums">{t("Session {range}", { range: sessionRange12 })}</span>
               )}
             </div>
             {status === "in_progress" ? (
               <div className="space-y-1.5 pt-1">
                 <p className="app-notice app-notice-success font-semibold text-sm">
-                  {isPatient ? "You're with the doctor now" : "With the doctor now"}
+                  {isPatient ? t("You're with the doctor now") : t("With the doctor now")}
                 </p>
                 {queue && (
                   <p className="text-xs text-muted tabular-nums">
-                    {queue.seen > 0 ? `${queue.seen} seen so far · ` : ""}
-                    {queue.totalBooked} booked for this session
+                    {queue.seen > 0
+                      ? t("{seen} seen so far · {total} booked for this session", {
+                          seen: queue.seen,
+                          total: queue.totalBooked,
+                        })
+                      : t("{total} booked for this session", { total: queue.totalBooked })}
                   </p>
                 )}
               </div>
@@ -417,20 +448,23 @@ const AppointmentDetails = () => {
                 }
               >
                 {isPatient
-                  ? "Your turn passed while you were away. Tell the chamber when you arrive and the doctor can still see you."
-                  : "Skipped: the patient was not there when called."}
+                  ? t("Your turn passed while you were away. Tell the chamber when you arrive and the doctor can still see you.")
+                  : t("Skipped: the patient was not there when called.")}
               </p>
             ) : queue ? (
               <div className="space-y-1 pt-0.5">
                 {isToday && (status === "booked" || status === "checked_in") && (
                   <p className="text-sm font-semibold text-brand-strong tabular-nums">
                     {queue.nowServing != null
-                      ? `Now serving #${queue.nowServing} · ${
-                          queue.ahead === 0 ? "You're next" : `${queue.ahead} ahead of you`
-                        }`
+                      ? queue.ahead === 0
+                        ? t("Now serving {n} · You're next", { n: formatSerial(queue.nowServing) })
+                        : t("Now serving {n} · {ahead} ahead of you", {
+                            n: formatSerial(queue.nowServing),
+                            ahead: queue.ahead,
+                          })
                       : queue.ahead === 0
-                        ? "First in line"
-                        : `${queue.ahead} ahead of you`}
+                        ? t("First in line")
+                        : t("{ahead} ahead of you", { ahead: queue.ahead })}
                   </p>
                 )}
                 <p
@@ -440,20 +474,26 @@ const AppointmentDetails = () => {
                       : "text-sm font-semibold text-brand-strong"
                   } tabular-nums`}
                 >
-                  {queue.ahead} {queue.ahead === 1 ? "patient" : "patients"} ahead ·{" "}
-                  {queue.totalBooked} booked for this session
-                  {queue.seen > 0 ? ` · ${queue.seen} seen so far` : ""}
+                  {[
+                    queue.ahead === 0
+                      ? t("First in line")
+                      : t("{ahead} ahead of you", { ahead: queue.ahead }),
+                    t("{total} booked for this session", { total: queue.totalBooked }),
+                    queue.seen > 0 ? t("{seen} seen so far", { seen: queue.seen }) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </div>
             ) : null}
           </div>
 
           {guidance && (
-            <p className="text-sm text-muted leading-relaxed">{guidance}</p>
+            <p className="text-sm text-muted leading-relaxed">{t(guidance)}</p>
           )}
           {status === "cancelled" && appointment.cancelReason && (
             <p className="text-sm text-muted leading-relaxed break-words">
-              Cancelled by the doctor: {appointment.cancelReason}
+              {t("Cancelled by the doctor: {reason}", { reason: appointment.cancelReason })}
             </p>
           )}
         </section>
@@ -471,7 +511,7 @@ const AppointmentDetails = () => {
               <span className="app-icon-chip" aria-hidden="true">
                 <HiOutlineClock className="w-[18px] h-[18px]" />
               </span>
-              <h2 className="app-section-title">Status timeline</h2>
+              <h2 className="app-section-title">{t("Status timeline")}</h2>
             </div>
             <StatusTimeline appointment={appointment} />
           </section>
@@ -482,7 +522,7 @@ const AppointmentDetails = () => {
                 <span className="app-icon-chip" aria-hidden="true">
                   <RiStethoscopeLine className="w-[18px] h-[18px]" />
                 </span>
-                <h2 className="app-section-title">Doctor</h2>
+                <h2 className="app-section-title">{t("Doctor")}</h2>
               </div>
 
               <div className="flex items-start gap-4">
@@ -490,17 +530,11 @@ const AppointmentDetails = () => {
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5">
                     <h3 className="text-base font-semibold text-ink truncate">{doctorName}</h3>
-                    <MdVerified className="w-4 h-4 text-brand shrink-0" aria-label="Verified doctor" />
+                    <MdVerified className="w-4 h-4 text-brand shrink-0" aria-label={t("Verified doctor")} />
                   </div>
                   <p className="text-sm font-medium text-brand">
-                    {doctor?.specialty || "General"}
+                    {doctor?.specialty || t("General")}
                   </p>
-                  {doctor?.departmentName && (
-                    <p className="text-sm text-muted inline-flex items-center gap-1.5">
-                      <HiOutlineBuildingOffice2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{doctor.departmentName}</span>
-                    </p>
-                  )}
                   {doctor?.degrees && (
                     <p className="text-sm text-muted">{doctor.degrees}</p>
                   )}
@@ -514,7 +548,7 @@ const AppointmentDetails = () => {
                   to={`/doctor/${doctor.id}`}
                   className="app-action app-action-secondary app-action-sm w-full sm:w-auto"
                 >
-                  View doctor profile
+                  {t("View doctor profile")}
                 </Link>
               </div>
             )}
@@ -528,31 +562,31 @@ const AppointmentDetails = () => {
               <span className="app-icon-chip" aria-hidden="true">
                 <HiOutlineUser className="w-[18px] h-[18px]" />
               </span>
-              <h2 className="app-section-title">Visit details</h2>
+              <h2 className="app-section-title">{t("Visit details")}</h2>
             </div>
 
             <dl className="divide-y divide-line">
               <div className="py-3 first:pt-0 flex items-baseline justify-between gap-4">
-                <dt className="text-sm text-muted">Type</dt>
+                <dt className="text-sm text-muted">{t("Type")}</dt>
                 <dd className="text-sm font-semibold text-ink text-right">
-                  {visitTypeLabel(type)}
+                  {t(visitTypeLabel(type))}
                 </dd>
               </div>
               <div className="py-3 flex items-baseline justify-between gap-4">
-                <dt className="text-sm text-muted">Fee</dt>
+                <dt className="text-sm text-muted">{t("Fee")}</dt>
                 <dd className="font-display text-lg font-bold text-ink tabular-nums text-right">
                   {formatTaka(fee)}
                 </dd>
               </div>
               <div className="py-3 flex items-baseline justify-between gap-4">
-                <dt className="text-sm text-muted">Patient</dt>
+                <dt className="text-sm text-muted">{t("Patient")}</dt>
                 <dd className="text-sm font-semibold text-ink text-right">
                   {patient?.fullName}
                 </dd>
               </div>
               <div className="py-3 last:pb-0 flex items-baseline justify-between gap-4">
-                <dt className="text-sm text-muted">Patient ID</dt>
-                <dd className="text-sm font-mono text-muted text-right">
+                <dt className="text-sm text-muted">{t("Patient ID")}</dt>
+                <dd className="text-sm tabular-nums text-muted text-right">
                   {patient?.patientCode}
                 </dd>
               </div>
@@ -565,25 +599,25 @@ const AppointmentDetails = () => {
                 <span className="app-icon-chip" aria-hidden="true">
                   <HiOutlineDocumentText className="w-[18px] h-[18px]" />
                 </span>
-                <h2 className="app-section-title">Records and notes</h2>
+                <h2 className="app-section-title">{t("Records and notes")}</h2>
               </div>
 
               <div className="pt-1">
-                <h3 className="text-sm font-medium text-muted mb-1.5">Notes</h3>
+                <h3 className="text-sm font-medium text-muted mb-1.5">{t("Notes")}</h3>
                 {notes ? (
                   <p className="rounded-[10px] border border-line bg-canvas/60 px-4 py-3 text-sm text-ink leading-relaxed whitespace-pre-wrap">
                     {notes}
                   </p>
                 ) : (
-                  <p className="text-sm text-muted">No notes added</p>
+                  <p className="text-sm text-muted">{t("No notes added")}</p>
                 )}
               </div>
             </div>
 
             <div className="pt-4 border-t border-line space-y-3">
-              <h3 className="text-sm font-medium text-muted">Attached records</h3>
+              <h3 className="text-sm font-medium text-muted">{t("Attached records")}</h3>
               {records.length === 0 ? (
-                <p className="text-sm text-muted">No records were attached to this appointment.</p>
+                <p className="text-sm text-muted">{t("No records were attached to this appointment.")}</p>
               ) : (
                 <ul className="divide-y divide-line border border-line rounded-[12px]">
                   {records.map((r) => (
@@ -595,7 +629,7 @@ const AppointmentDetails = () => {
                         <p className="text-[15px] font-semibold text-ink break-words">{r.title}</p>
                         <p className="text-[13px] text-muted mt-0.5 tabular-nums">
                           {[
-                            categoryLabel(r.category),
+                            t(categoryLabel(r.category)),
                             r.testDate || null,
                             r.facility || null,
                             r.sizeBytes ? formatSize(r.sizeBytes) : null,
@@ -608,7 +642,7 @@ const AppointmentDetails = () => {
                         recordId={r.id}
                         className="app-action app-action-secondary app-action-sm w-full sm:w-auto shrink-0"
                       >
-                        View
+                        {t("View")}
                       </OpenRecordButton>
                     </li>
                   ))}
@@ -636,7 +670,7 @@ const AppointmentDetails = () => {
               disabled={cancel.isPending}
               className="app-action app-action-danger w-full sm:w-auto sm:ml-auto"
             >
-              {cancel.isPending ? "Cancelling…" : "Cancel appointment"}
+              {cancel.isPending ? t("Cancelling…") : t("Cancel appointment")}
             </button>
           )}
         </div>

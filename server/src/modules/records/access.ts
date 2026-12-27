@@ -4,15 +4,16 @@ import type { ReqUser } from "../../auth/middleware";
 
 /**
  * Whether `user` may read the file of record `recordId`. One query:
- * - the record must exist (so admin/staff get false for unknown ids),
- * - admin/staff: always,
+ * - the record must exist (so staff get false for unknown ids),
+ * - admin: never (admins work from lists and counts, not clinical files),
+ * - staff: hospital reports only (lab reports they upload), never files a patient added themselves,
  * - patient: the record's patient profile belongs to their account,
  * - doctor: the record is attached to a non-cancelled appointment of that doctor.
  */
 export async function canReadRecord(db: Db, user: ReqUser, recordId: string): Promise<boolean> {
   const res = await db.execute(sql`
     SELECT (
-      ${user.role} IN ('admin', 'staff')
+      (${user.role} = 'staff' AND r.source = 'hospital')
       OR EXISTS (
         SELECT 1 FROM patients p
         WHERE p.id = r.patient_id AND p.account_user_id = ${user.id}::uuid AND ${user.role} = 'patient'

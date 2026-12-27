@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { apiErrorMessage, dhakaToday } from "../../utils/dhakaDate";
+import { formatSerial } from "../../utils/serial";
 
 const canCompleteAppointment = (apt) =>
   Boolean(apt && ["booked", "checked_in", "in_progress", "no_show"].includes(apt.status));
@@ -102,7 +103,7 @@ const DoctorAppointmentActions = ({ appointment, role, doctorStatus }) => {
   const handleComplete = async () => {
     const result = await Swal.fire({
       title: "Mark as completed?",
-      text: `Mark ${appointment.patient?.fullName || "this patient"}'s appointment (Serial #${appointment.serialNo}) as completed?`,
+      text: `Mark ${appointment.patient?.fullName || "this patient"}'s appointment (Serial ${formatSerial(appointment.serialNo)}) as completed?`,
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#147d78",

@@ -20,6 +20,7 @@ import {
   formatDateLabel,
   formatTaka,
 } from "../../utils/dhakaDate";
+import { formatSerial } from "../../utils/serial";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PAGE_LIMIT = 20;
@@ -182,7 +183,7 @@ const DoctorHistory = () => {
       <div className="app-content space-y-6">
         <PageHeader
           title="History"
-          description="Past visits with your patients."
+          description="Every visit booked with you, newest first, including cancelled ones."
         />
 
         {/* Summary */}
@@ -355,7 +356,7 @@ const DoctorHistory = () => {
                                 to={`/appointment-details/${apt.id}`}
                                 className="app-link"
                               >
-                                #{apt.serialNo}
+                                {formatSerial(apt.serialNo)}
                               </Link>
                             </td>
                             <td>
@@ -363,7 +364,7 @@ const DoctorHistory = () => {
                                 {apt.patient?.fullName || "Patient"}
                               </p>
                               {apt.patient?.patientCode && (
-                                <p className="text-xs text-muted font-mono tabular-nums">
+                                <p className="text-xs text-muted tabular-nums">
                                   {apt.patient.patientCode}
                                 </p>
                               )}
@@ -397,14 +398,14 @@ const DoctorHistory = () => {
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="font-semibold text-navy text-sm tabular-nums">
-                                  #{apt.serialNo}
+                                  {formatSerial(apt.serialNo)}
                                 </span>
                                 <span className="font-semibold text-ink text-sm truncate">
                                   {apt.patient?.fullName || "Patient"}
                                 </span>
                               </div>
                               {apt.patient?.patientCode && (
-                                <p className="text-xs text-muted font-mono tabular-nums mt-0.5">
+                                <p className="text-xs text-muted tabular-nums mt-0.5">
                                   {apt.patient.patientCode}
                                 </p>
                               )}

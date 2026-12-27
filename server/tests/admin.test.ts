@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { appointments, doctorSchedules, patients, users } from "../src/db/schema";
+import { appointments, doctorSchedules, labOrders, patients, users } from "../src/db/schema";
 import { weekdayOf } from "../src/lib/time";
 import { auth, makeAdmin, makeDoctor, makePatient, resetDb, testDeps } from "./helpers";
 
@@ -41,7 +41,6 @@ describe("admin guard", () => {
     for (const uid of [p.user.firebaseUid, d.user.firebaseUid]) {
       expect((await request(app).get("/api/admin/stats").set(auth(uid))).status).toBe(403);
       expect((await request(app).get("/api/admin/users?q=ab").set(auth(uid))).status).toBe(403);
-      expect((await request(app).get(`/api/admin/appointments?date=${TODAY}`).set(auth(uid))).status).toBe(403);
     }
     expect((await request(app).get("/api/admin/stats")).status).toBe(401);
   });
@@ -61,13 +60,28 @@ describe("GET /api/admin/stats", () => {
     await book(d1.doctor.id, p3.patient.id, p3.user.id, 3, "no_show");
     await book(d1.doctor.id, p1.patient.id, p1.user.id, 4, "cancelled");
     await book(d1.doctor.id, p1.patient.id, p1.user.id, 1, "booked", "2026-12-19");
+    // Staff accounts: two active, one deactivated; all three count toward the total.
+    for (const isActive of [true, true, false]) {
+      const uid = randomUUID();
+      await db.insert(users).values({ firebaseUid: uid, email: `${uid}@test.local`, role: "staff", name: "Staff", isActive });
+    }
 
+    // Lab reports uploaded today in Dhaka time (UTC+6): 00:30 and 09:00 count; 23:00 yesterday does not.
+    for (const completedAt of ["2026-12-17T18:30:00Z", "2026-12-18T03:00:00Z", "2026-12-17T17:00:00Z"]) {
+      await db.insert(labOrders).values({
+        patientId: p1.patient.id,
+        tests: [{ name: "CBC", price: 500 }],
+        status: "completed",
+        completedAt: new Date(completedAt),
+      });
+    }
     const res = await request(app).get("/api/admin/stats").set(auth(a.uid));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       doctors: { total: 3, approved: 2, pending: 1 },
       patients: { total: 3 },
-      today: { date: TODAY, doctorsAvailable: 0, appointments: 3, completed: 1, cancelled: 1, noShow: 1 },
+      staff: { total: 3, active: 2 },
+      today: { date: TODAY, doctorsAvailable: 0, appointments: 3, completed: 1, cancelled: 1, noShow: 1, labReports: 2 },
     });
   });
 
@@ -77,7 +91,8 @@ describe("GET /api/admin/stats", () => {
     expect(res.body).toEqual({
       doctors: { total: 0, approved: 0, pending: 0 },
       patients: { total: 0 },
-      today: { date: TODAY, doctorsAvailable: 0, appointments: 0, completed: 0, cancelled: 0, noShow: 0 },
+      staff: { total: 0, active: 0 },
+      today: { date: TODAY, doctorsAvailable: 0, appointments: 0, completed: 0, cancelled: 0, noShow: 0, labReports: 0 },
     });
   });
 });
@@ -177,6 +192,16 @@ describe("PATCH /api/admin/users/:id", () => {
     expect(ok.status).toBe(200);
   });
 
+  it("refuses to deactivate another admin with 409", async () => {
+    const a = await admin();
+    const { user: other } = await makeAdmin(db);
+    const res = await request(app).patch(`/api/admin/users/${other.id}`).set(auth(a.uid)).send({ isActive: false });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("cannot_deactivate_admin");
+    const [row] = await db.select().from(users).where(eq(users.id, other.id));
+    expect(row.isActive).toBe(true);
+  });
+
   it("404 for malformed/unknown id, 400 for bad or extra body", async () => {
     const a = await admin();
     const p = await makePatient(db);
@@ -191,33 +216,14 @@ describe("PATCH /api/admin/users/:id", () => {
   });
 });
 
-describe("GET /api/admin/appointments", () => {
-  it("lists the date's appointments grouped by doctor name then serial", async () => {
+describe("GET /api/admin/appointments (removed)", () => {
+  it("no longer serves the day's appointment detail (notes, prescriptions) to admins", async () => {
     const a = await admin();
-    const d1 = await makeDoctor(db);
-    const d2 = await makeDoctor(db);
-    await db.update(users).set({ name: "Dr B" }).where(eq(users.id, d1.user.id));
-    await db.update(users).set({ name: "Dr A" }).where(eq(users.id, d2.user.id));
-    const p1 = await makePatient(db);
-    const p2 = await makePatient(db);
-    await book(d1.doctor.id, p1.patient.id, p1.user.id, 2);
-    await book(d1.doctor.id, p2.patient.id, p2.user.id, 1);
-    await book(d2.doctor.id, p1.patient.id, p1.user.id, 1);
-    await book(d2.doctor.id, p1.patient.id, p1.user.id, 1, "booked", "2026-12-19");
+    const d = await makeDoctor(db);
+    const p = await makePatient(db);
+    await book(d.doctor.id, p.patient.id, p.user.id, 1);
     const res = await request(app).get(`/api/admin/appointments?date=${TODAY}`).set(auth(a.uid));
-    expect(res.status).toBe(200);
-    expect(res.body.map((x: { doctor: { name: string }; serialNo: number }) => `${x.doctor.name}#${x.serialNo}`)).toEqual([
-      "Dr A#1",
-      "Dr B#1",
-      "Dr B#2",
-    ]);
-    expect(res.body[0]).toHaveProperty("patient.patientCode");
-  });
-
-  it("requires a valid date", async () => {
-    const a = await admin();
-    for (const q of ["", "?date=", "?date=2026-13-40", "?date=tomorrow"]) {
-      expect((await request(app).get(`/api/admin/appointments${q}`).set(auth(a.uid))).status).toBe(400);
-    }
+    expect(res.status).toBe(404);
+    expect(JSON.stringify(res.body)).not.toContain("prescription");
   });
 });

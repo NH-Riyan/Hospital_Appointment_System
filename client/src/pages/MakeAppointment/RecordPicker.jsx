@@ -4,10 +4,12 @@ import { HiOutlineDocumentText, HiOutlineUpload } from "react-icons/hi";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 import { ACCEPT_ATTR, CATEGORIES, categoryLabel, formatSize, validateRecordFile } from "../../utils/records";
+import useT from "../../i18n/useT";
 
 const MAX_RECORDS = 10;
 
 const RecordPicker = ({ selectedIds, onChange, patientId }) => {
+  const { t } = useT();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const fileRef = useRef(null);
@@ -40,7 +42,7 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
         onChange([...selectedIds, created.id]);
         setNotice("");
       } else {
-        setNotice(`Saved to your library but not attached to this booking (limit ${MAX_RECORDS}).`);
+        setNotice(t("Saved to your library but not attached to this booking (limit {max}).", { max: MAX_RECORDS }));
       }
       setTitle("");
       setCategory("other");
@@ -49,7 +51,7 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
       if (fileRef.current) fileRef.current.value = "";
       setShowUpload(false);
     },
-    onError: (err) => setFormError(apiErrorMessage(err, "Upload failed. Please try again.")),
+    onError: (err) => setFormError(apiErrorMessage(err, t("Upload failed. Please try again."))),
   });
 
   const toggle = (recordId) => {
@@ -59,9 +61,9 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
 
   const submitUpload = () => {
     if (upload.isPending) return;
-    if (!title.trim()) return setFormError("Enter a title for this record.");
+    if (!title.trim()) return setFormError(t("Enter a title for this record."));
     const problem = validateRecordFile(file);
-    if (problem) return setFormError(problem);
+    if (problem) return setFormError(t(problem));
     setFormError("");
     upload.mutate();
   };
@@ -73,22 +75,22 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="record-picker-title" className="text-[15px] font-semibold text-ink flex items-center gap-2">
           <HiOutlineDocumentText className="w-4 h-4 text-brand shrink-0" aria-hidden="true" />
-          <span>Attach records</span>
+          <span>{t("Attach records")}</span>
         </h3>
-        <span className="text-[13px] text-muted">Optional · up to {MAX_RECORDS}</span>
+        <span className="text-[13px] text-muted">{t("Optional · up to {max}", { max: MAX_RECORDS })}</span>
       </div>
 
-      {isLoading && <p className="text-sm text-muted" role="status">Loading your records…</p>}
+      {isLoading && <p className="text-sm text-muted" role="status">{t("Loading your records…")}</p>}
       {isError && (
         <p className="text-sm text-muted" role="alert">
-          Your records couldn’t be loaded.{" "}
+          {t("Your records couldn’t be loaded.")}{" "}
           <button type="button" className="app-link cursor-pointer bg-transparent border-0 p-0" onClick={() => refetch()}>
-            Try again
+            {t("Try again")}
           </button>
         </p>
       )}
       {!isLoading && !isError && records.length === 0 && (
-        <p className="text-sm text-muted">You have no saved records yet. Upload one below if you want the doctor to see it.</p>
+        <p className="text-sm text-muted">{t("You have no saved records yet. Upload one below if you want the doctor to see it.")}</p>
       )}
       {records.length > 0 && (
         <ul className="space-y-2">
@@ -113,7 +115,7 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-ink break-words">{r.title}</span>
                     <span className="block text-xs text-muted mt-0.5 tabular-nums">
-                      {categoryLabel(r.category)}
+                      {t(categoryLabel(r.category))}
                       {r.testDate ? ` · ${r.testDate}` : ""} · {formatSize(r.sizeBytes)}
                     </span>
                   </span>
@@ -124,7 +126,7 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
         </ul>
       )}
       {notice && <p className="app-help" role="status">{notice}</p>}
-      {atLimit && <p className="app-help">You can attach at most {MAX_RECORDS} records.</p>}
+      {atLimit && <p className="app-help">{t("You can attach at most {max} records.", { max: MAX_RECORDS })}</p>}
 
       {!showUpload ? (
         <button
@@ -133,35 +135,35 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
           onClick={() => setShowUpload(true)}
         >
           <HiOutlineUpload className="w-4 h-4" aria-hidden="true" />
-          Upload new record
+          {t("Upload new record")}
         </button>
       ) : (
         <div className="app-panel-soft p-4 space-y-3.5">
           <div className="app-field">
-            <label htmlFor="record-title" className="app-label">Title</label>
+            <label htmlFor="record-title" className="app-label">{t("Title")}</label>
             <input
               id="record-title"
               className="app-input"
               value={title}
               maxLength={120}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. CBC report, March"
+              placeholder={t("e.g. CBC report, March")}
             />
           </div>
           <div className="app-field">
-            <label htmlFor="record-category" className="app-label">Category</label>
+            <label htmlFor="record-category" className="app-label">{t("Category")}</label>
             <select
               id="record-category"
               className="app-input app-select"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             >
-              {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </select>
           </div>
           <div className="app-field">
             <label htmlFor="record-file" className="app-label">
-              File <span className="font-normal text-muted ml-1">PDF, JPEG or PNG, up to 4 MB</span>
+              {t("File")} <span className="font-normal text-muted ml-1">{t("PDF, JPEG or PNG, up to 4 MB")}</span>
             </label>
             <input
               id="record-file"
@@ -180,7 +182,7 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
               disabled={upload.isPending}
               onClick={() => { setShowUpload(false); setFormError(""); }}
             >
-              Cancel
+              {t("Cancel")}
             </button>
             <button
               type="button"
@@ -188,7 +190,7 @@ const RecordPicker = ({ selectedIds, onChange, patientId }) => {
               disabled={upload.isPending}
               onClick={submitUpload}
             >
-              {upload.isPending ? "Uploading…" : "Upload and attach"}
+              {upload.isPending ? t("Uploading…") : t("Upload and attach")}
             </button>
           </div>
         </div>

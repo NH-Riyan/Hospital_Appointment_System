@@ -3,7 +3,7 @@ import { Router, type RequestHandler } from "express";
 import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
-import { labOrders, medicalRecords, patients } from "../../db/schema";
+import { labOrders, medicalRecords, patients, users } from "../../db/schema";
 import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
@@ -12,14 +12,17 @@ import { dhakaToday, isDateString } from "../../lib/time";
 import { uploadSingle } from "../../lib/upload";
 import { parse } from "../../lib/validate";
 import { CATEGORIES, selectRecordDtos, toRecordDto } from "../records/dto";
-import { deriveLabReportCategory, deriveLabReportTitle, LAB_REPORT_MAX_TITLE_LENGTH } from "../lab-orders/catalog";
+import { allLabTests, deriveLabReportCategory, deriveLabReportTitle, LAB_REPORT_MAX_TITLE_LENGTH } from "../lab-orders/catalog";
 import { orderDto } from "../lab-orders/routes";
 import { notify } from "../notifications/notify";
 
-const STATUSES = ["pending", "completed", "cancelled"] as const;
+const STATUSES = ["pending", "paid", "completed", "cancelled"] as const;
+const PAYMENT_METHODS = ["cash", "card", "bkash"] as const;
 const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
 export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
+  // Admins only watch lab orders; payments, reports and cancellations are lab staff work.
+  const staffOnly = requireRole("staff");
   const { db, storage } = deps;
   const router = Router();
 
@@ -96,12 +99,29 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     order: typeof labOrders.$inferSelect;
     patient: { id: string; fullName: string; patientCode: string };
     reportRecordId: string | null;
+    paidByName: string | null;
   }) => ({
-    ...orderDto(r.order),
+    ...orderDto(r.order, r.paidByName),
     completedAt: r.order.completedAt?.toISOString() ?? null,
     reportRecordId: r.reportRecordId ?? null,
     patient: r.patient,
   });
+
+  async function loadItem(id: string) {
+    const [row] = await db
+      .select({
+        order: labOrders,
+        patient: { id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode },
+        reportRecordId: medicalRecords.id,
+        paidByName: users.name,
+      })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .leftJoin(medicalRecords, eq(medicalRecords.labOrderId, labOrders.id))
+      .leftJoin(users, eq(users.id, labOrders.paidBy))
+      .where(eq(labOrders.id, id));
+    return row;
+  }
 
   router.get("/admin/lab-orders", ...guard, async (req, res) => {
     const { status, q, page, limit } = parse(listQuery, req.query);
@@ -122,6 +142,7 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     const [counts] = await db
       .select({
         pending: sql<number>`(count(*) filter (where ${labOrders.status} = 'pending'))::int`,
+        paid: sql<number>`(count(*) filter (where ${labOrders.status} = 'paid'))::int`,
         completed: sql<number>`(count(*) filter (where ${labOrders.status} = 'completed'))::int`,
         cancelled: sql<number>`(count(*) filter (where ${labOrders.status} = 'cancelled'))::int`,
       })
@@ -132,15 +153,20 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
         order: labOrders,
         patient: { id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode },
         reportRecordId: medicalRecords.id,
+        paidByName: users.name,
       })
       .from(labOrders)
       .innerJoin(patients, eq(patients.id, labOrders.patientId))
       .leftJoin(medicalRecords, eq(medicalRecords.labOrderId, labOrders.id))
+      .leftJoin(users, eq(users.id, labOrders.paidBy))
       .where(where)
       .orderBy(
-        ...(status === "pending"
+        // Queues run oldest first; report history shows the newest report first.
+        ...(status === "pending" || status === "paid"
           ? [asc(labOrders.createdAt), asc(labOrders.id)]
-          : [desc(labOrders.createdAt), desc(labOrders.id)]),
+          : status === "completed"
+            ? [sql`${labOrders.completedAt} desc nulls last`, desc(labOrders.id)]
+            : [desc(labOrders.createdAt), desc(labOrders.id)]),
       )
       .limit(limit)
       .offset((page - 1) * limit);
@@ -163,16 +189,50 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
         order: labOrders,
         patient: { id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode },
         reportRecordId: medicalRecords.id,
+        paidByName: users.name,
       })
       .from(labOrders)
       .innerJoin(patients, eq(patients.id, labOrders.patientId))
       .leftJoin(medicalRecords, eq(medicalRecords.labOrderId, labOrders.id))
+      .leftJoin(users, eq(users.id, labOrders.paidBy))
       .where(eq(labOrders.id, id));
     if (!row) throw notFound;
-    res.json(labOrderItemDto(row));
+    // Derived from every test, disabled ones included, exactly as the report upload derives it.
+    const derivedCategory = deriveLabReportCategory(row.order.tests, await allLabTests(db));
+    res.json({ ...labOrderItemDto(row), derivedCategory });
   });
 
-  router.post("/admin/lab-orders/:id/report", ...guard, uploadSingle("file"), async (req, res) => {
+  const paymentBody = z.object({ method: z.enum(PAYMENT_METHODS) }).strict();
+  router.post("/admin/lab-orders/:id/payment", ...guard, staffOnly, async (req, res) => {
+    const notFound = new HttpError(404, "not_found", "Lab order not found");
+    const id = String(req.params.id);
+    if (!isUuid(id)) throw notFound;
+    const { method } = parse(paymentBody, req.body ?? {});
+    const [order] = await db
+      .select({ tests: labOrders.tests, patientName: patients.fullName, patientCode: patients.patientCode })
+      .from(labOrders)
+      .innerJoin(patients, eq(patients.id, labOrders.patientId))
+      .where(eq(labOrders.id, id));
+    if (!order) throw notFound;
+    const amount = order.tests.reduce((sum, t) => sum + t.price, 0);
+    // Conditional update: two clerks clicking at once cannot both take payment.
+    const [paid] = await db
+      .update(labOrders)
+      .set({ status: "paid", paidAt: deps.now(), paidAmount: amount, paymentMethod: method, paidBy: req.user!.id })
+      .where(and(eq(labOrders.id, id), eq(labOrders.status, "pending")))
+      .returning({ id: labOrders.id });
+    if (!paid) throw new HttpError(409, "not_payable", "Only pending lab orders can be paid");
+    await recordAudit(db, req, {
+      action: "lab_order.payment",
+      targetType: "lab_order",
+      targetId: id,
+      summary: `Took payment of ${amount} Taka (${method}) for lab order of ${order.patientName} (${order.patientCode})`,
+      metadata: { amount, method },
+    });
+    res.json(labOrderItemDto((await loadItem(id))!));
+  });
+
+  router.post("/admin/lab-orders/:id/report", ...guard, staffOnly, uploadSingle("file"), async (req, res) => {
     const notFound = new HttpError(404, "not_found", "Lab order not found");
     const id = String(req.params.id);
     if (!isUuid(id)) throw notFound;
@@ -181,6 +241,7 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
       .select({
         patientId: labOrders.patientId,
         tests: labOrders.tests,
+        status: labOrders.status,
         patientName: patients.fullName,
         patientCode: patients.patientCode,
         accountUserId: patients.accountUserId,
@@ -189,22 +250,29 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
       .innerJoin(patients, eq(patients.id, labOrders.patientId))
       .where(eq(labOrders.id, id));
     if (!order) throw notFound;
+    if (order.status === "pending") {
+      throw new HttpError(409, "payment_required", "Take the payment before submitting the report");
+    }
+    // Refuse a completed or cancelled order before anything is stored.
+    if (order.status !== "paid") {
+      throw new HttpError(409, "order_not_pending", "Lab order is not awaiting a report");
+    }
     const userId = req.user!.id;
     const resolved: RecordInput = {
-      category: body.category ?? deriveLabReportCategory(order.tests),
+      category: body.category ?? deriveLabReportCategory(order.tests, await allLabTests(db)),
       title: body.title ?? deriveLabReportTitle(order.tests),
       testDate: body.testDate,
     };
 
     const recordId = await withUploadedFile(order.patientId, req.file!, (f) =>
       db.transaction(async (tx) => {
-        // Conditional update: only one concurrent upload can move pending -> completed.
+        // Conditional update: only one concurrent upload can move paid -> completed.
         const done = await tx
           .update(labOrders)
           .set({ status: "completed", completedAt: deps.now() })
-          .where(and(eq(labOrders.id, id), eq(labOrders.status, "pending")))
+          .where(and(eq(labOrders.id, id), eq(labOrders.status, "paid")))
           .returning({ id: labOrders.id });
-        if (done.length === 0) throw new HttpError(409, "order_not_pending", "Lab order is not pending");
+        if (done.length === 0) throw new HttpError(409, "order_not_pending", "Lab order is not awaiting a report");
         const [rec] = await tx
           .insert(medicalRecords)
           .values({ ...recordValues(order.patientId, resolved, f, userId), labOrderId: id })
@@ -231,24 +299,37 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     res.status(201).json(await recordDto(recordId));
   });
 
-  // Clears an order the patient never came in for. Only pending orders can be cancelled.
+  // Clears an order the patient never came in for. Paid orders are final and cannot be cancelled.
   const cancelBody = z
     .object({ reason: z.preprocess(blankToUndefined, z.string().trim().max(200).optional()) })
     .strict();
-  router.post("/admin/lab-orders/:id/cancel", ...guard, requireRole("admin"), async (req, res) => {
+  router.post("/admin/lab-orders/:id/cancel", ...guard, staffOnly, async (req, res) => {
     const notFound = new HttpError(404, "not_found", "Lab order not found");
     const id = String(req.params.id);
     if (!isUuid(id)) throw notFound;
-    const { reason } = parse(cancelBody, req.body ?? {});
+    const { reason: rawReason } = parse(cancelBody, req.body ?? {});
     const [order] = await db
-      .select({ patientName: patients.fullName, patientCode: patients.patientCode, accountUserId: patients.accountUserId })
+      .select({
+        status: labOrders.status,
+        patientName: patients.fullName,
+        patientCode: patients.patientCode,
+        accountUserId: patients.accountUserId,
+      })
       .from(labOrders)
       .innerJoin(patients, eq(patients.id, labOrders.patientId))
       .where(eq(labOrders.id, id));
     if (!order) throw notFound;
+    // Once paid, an order is final: no cancelling and no refunds.
+    if (order.status === "paid") {
+      throw new HttpError(409, "order_paid", "This order is already paid and cannot be cancelled or refunded");
+    }
+    if (order.status !== "pending") {
+      throw new HttpError(409, "order_not_pending", "Only pending lab orders can be cancelled");
+    }
+    const reason = rawReason;
     const [updated] = await db
       .update(labOrders)
-      .set({ status: "cancelled" })
+      .set({ status: "cancelled", cancelReason: reason ?? null })
       .where(and(eq(labOrders.id, id), eq(labOrders.status, "pending")))
       .returning({ id: labOrders.id });
     if (!updated) throw new HttpError(409, "order_not_pending", "Only pending lab orders can be cancelled");
@@ -268,20 +349,10 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
       summary: `Cancelled lab order for ${order.patientName} (${order.patientCode})`,
       metadata: reason ? { reason } : null,
     });
-    const [row] = await db
-      .select({
-        order: labOrders,
-        patient: { id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode },
-        reportRecordId: medicalRecords.id,
-      })
-      .from(labOrders)
-      .innerJoin(patients, eq(patients.id, labOrders.patientId))
-      .leftJoin(medicalRecords, eq(medicalRecords.labOrderId, labOrders.id))
-      .where(eq(labOrders.id, id));
-    res.json(labOrderItemDto(row));
+    res.json(labOrderItemDto((await loadItem(id))!));
   });
 
-  router.get("/admin/patients/lookup", ...guard, async (req, res) => {
+  router.get("/admin/patients/lookup", ...guard, staffOnly, async (req, res) => {
     const { code } = parse(lookupQuery, req.query);
     const [p] = await db
       .select({ id: patients.id, patientCode: patients.patientCode, fullName: patients.fullName, dob: patients.dob })
@@ -291,21 +362,38 @@ export function adminLabRouter(deps: AppDeps, guard: RequestHandler[]): Router {
     res.json({ ...p, dob: p.dob ?? null });
   });
 
-  router.post("/admin/records", ...guard, uploadSingle("file"), async (req, res) => {
+  router.post("/admin/records", ...guard, staffOnly, uploadSingle("file"), async (req, res) => {
     const body = parse(createRecordSchema, req.body ?? {});
     const [p] = await db
-      .select({ id: patients.id, fullName: patients.fullName, patientCode: patients.patientCode })
+      .select({
+        id: patients.id,
+        fullName: patients.fullName,
+        patientCode: patients.patientCode,
+        accountUserId: patients.accountUserId,
+      })
       .from(patients)
       .where(eq(patients.id, body.patientId));
     if (!p) throw new HttpError(404, "patient_not_found", "Patient not found");
     const userId = req.user!.id;
-    const recordId = await withUploadedFile(p.id, req.file!, async (f) => {
-      const [rec] = await db
-        .insert(medicalRecords)
-        .values(recordValues(p.id, body, f, userId))
-        .returning({ id: medicalRecords.id });
-      return rec.id;
-    });
+    const recordId = await withUploadedFile(p.id, req.file!, (f) =>
+      db.transaction(async (tx) => {
+        const [rec] = await tx
+          .insert(medicalRecords)
+          .values(recordValues(p.id, body, f, userId))
+          .returning({ id: medicalRecords.id });
+        // The account holder hears about it, also when the record is a family member's.
+        await notify(tx, [
+          {
+            userId: p.accountUserId,
+            kind: "lab_report_ready",
+            title: `New report for ${p.fullName} from the hospital`,
+            body: body.title,
+            link: "/dashboard/records",
+          },
+        ]);
+        return rec.id;
+      }),
+    );
     await recordAudit(db, req, {
       action: "record.upload",
       targetType: "record",

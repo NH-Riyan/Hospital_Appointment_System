@@ -5,9 +5,16 @@ import { Link, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
 import { auth } from "../../Firebase/firebase.init";
 import axios from "axios";
-import { FaUser, FaUserMd, FaUserNurse, FaCheckCircle } from "react-icons/fa";
+import { FaUser, FaUserMd, FaCheckCircle } from "react-icons/fa";
 import { HiOutlineEye, HiEyeSlash } from "react-icons/hi2";
 import Logo from "../../component/Brand/Logo";
+import useT from "../../i18n/useT";
+import {
+  isValidPhone,
+  normalizePhone,
+  PHONE_ERROR,
+  PHONE_MAX_LENGTH,
+} from "../../utils/phone";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || "http://localhost:3000"}/api`;
 
@@ -28,6 +35,7 @@ const registerErrorMessage = (error) => {
 };
 
 const Register = () => {
+  const { t } = useT();
   const {
     register,
     handleSubmit,
@@ -52,6 +60,7 @@ const Register = () => {
     setIsSubmitting(true);
     setSubmitError("");
     const { name, phone, email, password, role } = data;
+    const normalizedPhone = normalizePhone(phone);
     let createdUid = null;
 
     try {
@@ -66,7 +75,7 @@ const Register = () => {
         JSON.stringify({
           role,
           name,
-          phone: phone || "",
+          phone: normalizedPhone,
           photoUrl: dp || "",
         })
       );
@@ -83,7 +92,7 @@ const Register = () => {
           const token = await result.user.getIdToken();
           await axios.post(
             `${API_BASE}/auth/register`,
-            { role, name, phone: phone || undefined, photoUrl: dp || undefined },
+            { role, name, phone: normalizedPhone || undefined, photoUrl: dp || undefined },
             { headers: { Authorization: `Bearer ${token}` } }
           );
           serverReady = true;
@@ -104,7 +113,7 @@ const Register = () => {
               JSON.stringify({
                 role,
                 name,
-                phone: phone || "",
+                phone: normalizedPhone,
                 photoUrl: dp || "",
                 notInvited: true,
               })
@@ -176,12 +185,12 @@ const Register = () => {
       <div className="w-full max-w-[760px] app-surface p-6 sm:p-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
-            <h1 className="app-heading">Create account</h1>
+            <h1 className="app-heading">{t("Create account")}</h1>
             <p className="text-[15px] text-muted mt-1">
-              Fill in your details to get started.
+              {t("Fill in your details to get started.")}
             </p>
           </div>
-          <Link to="/" className="inline-flex items-center rounded-[10px]" aria-label="MediCare home">
+          <Link to="/" className="inline-flex items-center rounded-[10px]" aria-label={t("MediCare home")}>
             <Logo size={28} />
           </Link>
         </div>
@@ -193,8 +202,8 @@ const Register = () => {
         >
           {/* Role Selection */}
           <div className="app-field sm:col-span-2">
-            <span className="app-label">Account type</span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <span className="app-label">{t("Account type")}</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label
                 className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-3.5 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
                   role === "doctor"
@@ -214,7 +223,7 @@ const Register = () => {
                   }`}
                   aria-hidden="true"
                 />
-                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">Doctor</span><span className="text-xs text-muted mt-0.5">Offer consultations</span></span>
+                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">{t("Doctor")}</span><span className="text-xs text-muted mt-0.5">{t("Offer consultations")}</span></span>
                 {role === "doctor" && (
                   <FaCheckCircle className="ml-auto text-brand text-sm shrink-0" aria-hidden="true" />
                 )}
@@ -239,92 +248,63 @@ const Register = () => {
                   }`}
                   aria-hidden="true"
                 />
-                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">Patient</span><span className="text-xs text-muted mt-0.5">Book and track visits</span></span>
+                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">{t("Patient")}</span><span className="text-xs text-muted mt-0.5">{t("Book and track visits")}</span></span>
                 {role === "patient" && (
                   <FaCheckCircle className="ml-auto text-brand text-sm shrink-0" aria-hidden="true" />
                 )}
               </label>
-
-              <label
-                className={`relative min-h-[56px] flex items-center gap-3 py-2.5 px-3.5 border rounded-[12px] cursor-pointer transition-colors focus-within:outline-2 focus-within:outline-brand focus-within:outline-offset-2 ${
-                  role === "assistant"
-                    ? "border-brand bg-[rgb(20_125_120/0.08)] ring-1 ring-brand text-ink"
-                    : "border-line bg-white text-muted hover:bg-canvas"
-                }`}
-              >
-                <input
-                  type="radio"
-                  value="assistant"
-                  className="sr-only"
-                  {...register("role", { required: "Select type" })}
-                />
-                <FaUserNurse
-                  className={`text-lg shrink-0 ${
-                    role === "assistant" ? "text-brand" : "text-muted"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="flex flex-col leading-tight min-w-0"><span className="font-semibold text-sm text-ink">Assistant</span><span className="text-xs text-muted mt-0.5">Work for a doctor</span></span>
-                {role === "assistant" && (
-                  <FaCheckCircle className="ml-auto text-brand text-sm shrink-0" aria-hidden="true" />
-                )}
-              </label>
             </div>
-            {role === "assistant" && (
-              <p className="app-help">
-                Use the email your doctor added. You can only sign up after they add you.
-              </p>
-            )}
             {errors.role && (
-              <p className="app-error-text">{errors.role.message}</p>
+              <p className="app-error-text">{t(errors.role.message)}</p>
             )}
           </div>
 
           {/* Name & Phone */}
           <div className="app-field">
             <label htmlFor="reg-name" className="app-label">
-              Full name
+              {t("Full name")}
             </label>
             <input
               id="reg-name"
               type="text"
               aria-invalid={Boolean(errors.name)}
               className="app-input"
-              placeholder="John Doe"
+              placeholder={t("John Doe")}
               {...register("name", { required: "Name is required" })}
             />
             {errors.name && (
-              <p className="app-error-text">{errors.name.message}</p>
+              <p className="app-error-text">{t(errors.name.message)}</p>
             )}
           </div>
 
           <div className="app-field">
             <label htmlFor="reg-phone" className="app-label">
-              Phone
+              {t("Phone")}
             </label>
             <input
               id="reg-phone"
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={PHONE_MAX_LENGTH}
               aria-invalid={Boolean(errors.phone)}
+              aria-describedby={errors.phone ? "reg-phone-error" : undefined}
               className="app-input"
               placeholder="01XXXXXXXXX"
               {...register("phone", {
                 required: "Phone is required",
-                pattern: {
-                  value: /^01\d{9}$/,
-                  message: "Invalid format (01...)",
-                },
+                validate: (v) => isValidPhone(v) || PHONE_ERROR,
               })}
             />
             {errors.phone && (
-              <p className="app-error-text">{errors.phone.message}</p>
+              <p id="reg-phone-error" className="app-error-text">{t(errors.phone.message)}</p>
             )}
           </div>
 
           {/* Email & Photo */}
           <div className="app-field">
             <label htmlFor="reg-email" className="app-label">
-              Email
+              {t("Email")}
             </label>
             <input
               id="reg-email"
@@ -342,13 +322,13 @@ const Register = () => {
               })}
             />
             {errors.email && (
-              <p className="app-error-text">{errors.email.message}</p>
+              <p className="app-error-text">{t(errors.email.message)}</p>
             )}
           </div>
 
           <div className="app-field">
             <label htmlFor="reg-photo" className="app-label">
-              Profile photo
+              {t("Profile photo")}
             </label>
             <div className="relative min-h-[44px]">
               <input
@@ -365,30 +345,30 @@ const Register = () => {
                 <div className="absolute inset-0 bg-white/90 flex items-center justify-center rounded-[10px] z-10 border border-line">
                   <span className="text-xs text-brand font-semibold flex items-center gap-1.5">
                     <span className="loading loading-spinner loading-xs" aria-hidden="true"></span>
-                    Uploading…
+                    {t("Uploading…")}
                   </span>
                 </div>
               )}
 
               {!uploading && dp && (
                 <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-brand font-semibold">
-                  <FaCheckCircle aria-hidden="true" /> Ready
+                  <FaCheckCircle aria-hidden="true" /> {t("Ready")}
                 </div>
               )}
             </div>
             {photoError ? (
               <p role="alert" className="app-error-text">
-                {photoError}
+                {t(photoError)}
               </p>
             ) : (
-              <p className="app-help">JPG, PNG, or WebP, up to 2 MB.</p>
+              <p className="app-help">{t("JPG, PNG, or WebP, up to 2 MB.")}</p>
             )}
           </div>
 
           {/* Passwords - INDEPENDENT VISIBILITY */}
           <div className="app-field">
             <label htmlFor="reg-password" className="app-label">
-              Password
+              {t("Password")}
             </label>
             <div className="relative">
               <input
@@ -415,7 +395,7 @@ const Register = () => {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? t("Hide password") : t("Show password")}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-[8px] text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer"
               >
                 {showPassword ? (
@@ -426,17 +406,17 @@ const Register = () => {
               </button>
             </div>
             {errors.password ? (
-              <p className="app-error-text">{errors.password.message}</p>
+              <p className="app-error-text">{t(errors.password.message)}</p>
             ) : (
               <p className="app-help">
-                At least 6 characters, with uppercase, lowercase, and a number.
+                {t("At least 6 characters, with uppercase, lowercase, and a number.")}
               </p>
             )}
           </div>
 
           <div className="app-field">
             <label htmlFor="reg-confirm-password" className="app-label">
-              Confirm password
+              {t("Confirm password")}
             </label>
             <div className="relative">
               <input
@@ -458,7 +438,7 @@ const Register = () => {
                 onClick={() =>
                   setShowConfirmPassword(!showConfirmPassword)
                 }
-                aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                aria-label={showConfirmPassword ? t("Hide confirm password") : t("Show confirm password")}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-[8px] text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer"
               >
                 {showConfirmPassword ? (
@@ -470,14 +450,14 @@ const Register = () => {
             </div>
             {errors.confirmPassword && (
               <p className="app-error-text">
-                {errors.confirmPassword.message}
+                {t(errors.confirmPassword.message)}
               </p>
             )}
           </div>
 
           {submitError && (
             <div className="app-notice app-notice-danger sm:col-span-2" role="alert">
-              {submitError}
+              {t(submitError)}
             </div>
           )}
 
@@ -490,18 +470,18 @@ const Register = () => {
             {isSubmitting ? (
               <>
                 <span className="loading loading-spinner loading-sm" aria-hidden="true"></span>
-                <span>Creating account…</span>
+                <span>{t("Creating account…")}</span>
               </>
             ) : (
-              "Create account"
+              t("Create account")
             )}
           </button>
         </form>
 
         <p className="text-center mt-5 text-sm text-muted">
-          Already have an account?{" "}
+          {t("Already have an account?")}{" "}
           <Link to="/auth/login" className="app-link">
-            Sign in here
+            {t("Sign in here")}
           </Link>
         </p>
       </div>

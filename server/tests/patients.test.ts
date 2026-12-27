@@ -77,6 +77,16 @@ describe("patient profile", () => {
     expect(cleared.body).toMatchObject({ allergies: null, dob: null, gender: null, fullName: "Rahim Uddin" });
   });
 
+  it("stores phones as 11 digits and treats a blank phone as none", async () => {
+    const { h } = await setup();
+    const res = await request(app).put("/api/patients/me").set(h).send({ phone: " 01712-345 678 ", emergencyContactPhone: "01812345678" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ phone: "01712345678", emergencyContactPhone: "01812345678" });
+    const blank = await request(app).put("/api/patients/me").set(h).send({ phone: "  ", emergencyContactPhone: "" });
+    expect(blank.status).toBe(200);
+    expect(blank.body).toMatchObject({ phone: null, emergencyContactPhone: null });
+  });
+
   it("empty body returns the unchanged profile", async () => {
     const { patient, h } = await setup();
     const res = await request(app).put("/api/patients/me").set(h).send({});
@@ -123,6 +133,10 @@ describe("patient profile", () => {
       { gender: "robot" },
       { phone: "1".repeat(21) },
       { emergencyContactPhone: "1".repeat(21) },
+      { phone: "0170000000" },
+      { phone: "+8801700000000" },
+      { emergencyContactPhone: "abc" },
+      { emergencyContactPhone: "11700000000" },
       { emergencyContactName: "x".repeat(121) },
       { medicalHistory: "x".repeat(2001) },
       { allergies: "x".repeat(2001) },

@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { siteReviews, users } from "../src/db/schema";
+import { auditLogs, siteReviews, users } from "../src/db/schema";
 import { auth, makeAdmin, makePatient, resetDb, testDeps } from "./helpers";
 
 const deps = testDeps();
@@ -93,6 +93,9 @@ describe("site reviews", () => {
     const id2 = await mk();
     expect((await del(adm.firebaseUid, id2)).status).toBe(204);
     expect((await request(app).get("/api/site-reviews")).body).toEqual([]);
+    const logs = await db.select().from(auditLogs);
+    expect(logs).toHaveLength(1); // the author's own delete is not audited
+    expect(logs[0]).toMatchObject({ action: "site_review.delete", targetType: "site_review", targetId: id2, actorUserId: adm.id });
     expect((await del(adm.firebaseUid, "nope")).status).toBe(404);
     expect((await del(adm.firebaseUid, randomUUID())).status).toBe(404);
     expect((await del(adm.firebaseUid, id2)).status).toBe(404);

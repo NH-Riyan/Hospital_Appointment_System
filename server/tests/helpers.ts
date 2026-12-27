@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import type { Express } from "express";
+import request from "supertest";
 import { sql } from "drizzle-orm";
 import { createDb, type Db } from "../src/db/client";
-import { appointments, doctors, doctorSchedules, patients, users } from "../src/db/schema";
+import { appointments, doctors, doctorSchedules, labTests, patients, users } from "../src/db/schema";
+import { LAB_TEST_SEED } from "../src/modules/lab-orders/catalog";
 import type { AppDeps } from "../src/app";
 import type { FileStorage } from "../src/storage/storage";
 import type { TokenVerifier } from "../src/auth/verify";
@@ -20,18 +23,29 @@ export function getTestDb(): Db {
 export async function resetDb(db: Db) {
   await db.execute(sql`
     TRUNCATE audit_logs, notifications, doctor_reviews, prescriptions, appointment_records, medical_records, lab_orders, appointments, doctor_documents,
-      doctor_schedules, doctor_schedule_changes, doctor_leaves, doctors, departments, patients, site_reviews, users RESTART IDENTITY CASCADE`);
+      doctor_schedules, doctor_schedule_changes, doctor_leaves, doctors, departments, patients, site_reviews, lab_tests, users RESTART IDENTITY CASCADE`);
   await db.execute(sql`ALTER SEQUENCE patient_code_seq RESTART WITH 1`);
+  await db.insert(labTests).values([...LAB_TEST_SEED]);
 }
 
 export const fakeVerifier: TokenVerifier = async (token) => {
   if (!token.startsWith("test:") || token.length === 5) throw new Error("invalid token");
-  const uid = token.slice(5);
+  // "test:<uid>~at=<seconds>" models a token from a sign-in (or password re-check) at that time.
+  const [uid, at] = token.slice(5).split("~at=");
+  if (!uid) throw new Error("invalid token");
   // uids starting with "unverified" model an email/password account whose inbox is not confirmed yet
-  return { uid, email: `${uid}@test.local`, emailVerified: !uid.startsWith("unverified") };
+  return {
+    uid,
+    email: `${uid}@test.local`,
+    emailVerified: !uid.startsWith("unverified"),
+    authTime: at ? Number(at) : undefined,
+  };
 };
 
-export const auth = (uid: string) => ({ Authorization: `Bearer test:${uid}` });
+/** Bearer header for a test user; pass signedInAt for a token from a recent sign-in. */
+export const auth = (uid: string, signedInAt?: Date) => ({
+  Authorization: `Bearer test:${uid}${signedInAt ? `~at=${Math.floor(signedInAt.getTime() / 1000)}` : ""}`,
+});
 
 export function fakeStorage(): FileStorage & { files: Map<string, Buffer> } {
   const files = new Map<string, Buffer>();
@@ -112,6 +126,16 @@ export async function makeDoctor(
   return { user, doctor };
 }
 
+/** A lab staff account: takes payments, uploads reports and cancels lab orders. */
+export async function makeStaff(db: Db) {
+  const uid = randomUUID();
+  const [user] = await db
+    .insert(users)
+    .values({ firebaseUid: uid, email: `${uid}@test.local`, role: "staff", name: "Lab Staff" })
+    .returning();
+  return { user };
+}
+
 export async function makeAdmin(db: Db) {
   const uid = randomUUID();
   const [user] = await db
@@ -143,4 +167,9 @@ export async function pastConsultation(
     })
     .returning({ id: appointments.id });
   return row.id;
+}
+
+/** Takes payment for a pending lab order (a report can only be uploaded once the order is paid). */
+export function payLabOrder(app: Express, uid: string, orderId: string, method: "cash" | "card" | "bkash" = "cash") {
+  return request(app).post(`/api/admin/lab-orders/${orderId}/payment`).set(auth(uid)).send({ method });
 }

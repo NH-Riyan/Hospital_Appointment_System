@@ -2,18 +2,16 @@ import { Router, type RequestHandler } from "express";
 import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
-import { appointments, doctorLeaves, doctorSchedules, doctors, patients, users } from "../../db/schema";
+import { appointments, doctorLeaves, doctorSchedules, doctors, labOrders, patients, users } from "../../db/schema";
 import { recordAudit } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
 import { escapeLike } from "../../lib/like";
-import { dhakaToday, isDateString, weekdayOf } from "../../lib/time";
+import { dhakaToday, weekdayOf } from "../../lib/time";
 import { parse } from "../../lib/validate";
-import { loadAppointments } from "../appointments/load";
 import { promoteDueScheduleChanges } from "../doctors/schedules";
 
 const searchQuery = z.object({ q: z.string().trim().min(2).max(100) });
-const dateQuery = z.object({ date: z.string().refine(isDateString, "date must be YYYY-MM-DD") });
 const patchSchema = z.object({ isActive: z.boolean() }).strict();
 
 export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Router {
@@ -60,6 +58,13 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
       .select({ total: sql<number>`count(*)::int` })
       .from(users)
       .where(eq(users.role, "patient"));
+    const [st] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        active: sql<number>`(count(*) filter (where ${users.isActive}))::int`,
+      })
+      .from(users)
+      .where(eq(users.role, "staff"));
     const [a] = await db
       .select({
         appointments: sql<number>`(count(*) filter (where ${appointments.status} <> 'cancelled'))::int`,
@@ -69,6 +74,16 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
       })
       .from(appointments)
       .where(eq(appointments.date, today));
+    // Lab reports uploaded today, by the Dhaka calendar day of completed_at.
+    const [lab] = await db
+      .select({ labReports: sql<number>`count(*)::int` })
+      .from(labOrders)
+      .where(
+        and(
+          eq(labOrders.status, "completed"),
+          sql`(${labOrders.completedAt} at time zone 'Asia/Dhaka')::date = ${today}::date`,
+        ),
+      );
     // Approved doctors whose weekly schedule includes today's weekday and who are not on a day off.
     // Schedule changes due today are applied first so "current" is today's schedule.
     await promoteDueScheduleChanges(db, today);
@@ -83,7 +98,7 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
           sql`not exists (select 1 from ${doctorLeaves} where ${doctorLeaves.doctorId} = ${doctors.id} and ${doctorLeaves.date} = ${today})`,
         ),
       );
-    res.json({ doctors: d, patients: p, today: { date: today, doctorsAvailable: avail.count, ...a } });
+    res.json({ doctors: d, patients: p, staff: st, today: { date: today, doctorsAvailable: avail.count, ...a, labReports: lab.labReports } });
   });
 
   router.get("/admin/users", ...guard, async (req, res) => {
@@ -111,6 +126,12 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
     if (!isActive && id === req.user!.id) {
       throw new HttpError(409, "cannot_deactivate_self", "You cannot deactivate your own account");
     }
+    if (!isActive) {
+      const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
+      if (target?.role === "admin") {
+        throw new HttpError(409, "cannot_deactivate_admin", "Admin accounts cannot be deactivated from here");
+      }
+    }
     const updated = await db.update(users).set({ isActive }).where(eq(users.id, id)).returning({ id: users.id });
     if (updated.length === 0) throw new HttpError(404, "not_found", "User not found");
     const [row] = await userQuery().where(eq(users.id, id));
@@ -123,18 +144,6 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
       metadata: { role: row.role, isActive },
     });
     res.json(dto);
-  });
-
-  router.get("/admin/appointments", ...guard, async (req, res) => {
-    const { date } = parse(dateQuery, req.query);
-    const items = await loadAppointments(db, eq(appointments.date, date));
-    items.sort(
-      (a, b) =>
-        a.doctor.name.localeCompare(b.doctor.name, "en") ||
-        a.doctor.id.localeCompare(b.doctor.id) ||
-        a.serialNo - b.serialNo,
-    );
-    res.json(items);
   });
 
   return router;

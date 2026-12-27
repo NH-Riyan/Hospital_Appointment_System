@@ -1,10 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { HiOutlineXMark } from "react-icons/hi2";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
-import DoctorAvatar from "../../component/Appointment/DoctorAvatar";
-import DayScheduleSection from "../../component/Admin/DayScheduleSection";
+import ByDoctorSection from "../../component/Admin/ByDoctorSection";
+import DoctorAppointmentsModal from "../../component/Admin/DoctorAppointmentsModal";
 import Pagination from "../../component/Admin/Pagination";
 import SearchField from "../../component/Admin/SearchField";
 import StatsCounter from "../../component/UI/StatsCounter";
@@ -24,6 +23,7 @@ import {
 } from "../../utils/dhakaDate";
 import { STATUS_LABEL, STATUS_TONE, displayStatus } from "../../utils/appointments";
 import { doctorDisplayName } from "../../utils/doctorName";
+import { formatSerial } from "../../utils/serial";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RANGE_DAYS = 92;
@@ -77,9 +77,123 @@ function formatBookedOn(isoStr) {
   return `${s.absolute}, ${s.time}`;
 }
 
+const READOUT = [
+  { key: "total", label: "Total appointments", dot: "bg-[#147d78]" },
+  { key: "booked", label: "Upcoming", dot: "bg-[#5d7f86]" },
+  { key: "completed", label: "Completed", dot: "bg-[#1f6f4a]" },
+  { key: "noShow", label: "No-show", dot: "bg-[#e0952b]" },
+  { key: "cancelled", label: "Cancelled", dot: "bg-[#c8504f]" },
+];
+
+/* Light control strip: what range is shown, and the preset switch. */
+function RangeBar({ preset, onPresetChange, summary, children }) {
+  return (
+    <section className="app-surface p-4 sm:p-5" aria-label="Date range">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="h-9 w-1 rounded-full bg-[#147d78]" aria-hidden="true" />
+          <div>
+            <p className="text-[13px] text-muted">Showing</p>
+            <p className="font-display text-[17px] font-semibold text-ink tabular-nums">{summary}</p>
+          </div>
+        </div>
+        <div className="app-tabs max-w-full" role="tablist" aria-label="Appointment date range">
+          {PRESETS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={preset === value}
+              onClick={() => onPresetChange(value)}
+              className="app-tab"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/* One divided strip of figures; total is the anchor cell, the rest carry their share. */
+function RangeReadout({ totals, loading }) {
+  return (
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[14px] border border-line bg-line shadow-[var(--card-shadow)] sm:grid-cols-5">
+      {READOUT.map(({ key, label, dot }) => {
+        const value = totals[key] ?? 0;
+        const isTotal = key === "total";
+        const share =
+          !isTotal && totals.total > 0 ? Math.round((value / totals.total) * 100) : null;
+        return (
+          <div
+            key={key}
+            className={`min-w-0 px-5 py-5 ${
+              isTotal ? "col-span-2 bg-[#f1f8f7] sm:col-span-1" : "bg-surface"
+            }`}
+          >
+            <dt className="flex items-center gap-2 text-[13px] font-medium text-muted">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+              {label}
+            </dt>
+            <dd
+              className={`mt-3 font-display text-[36px] font-medium leading-none tracking-[-0.04em] tabular-nums ${
+                isTotal ? "text-[#0f6662]" : value > 0 ? "text-ink" : "text-[#9aaba8]"
+              }`}
+            >
+              {loading ? "–" : <StatsCounter value={value} />}
+            </dd>
+            <p className="mt-2 h-4 text-xs text-muted tabular-nums">
+              {loading ? "" : isTotal ? "in this range" : share !== null ? `${share}% of total` : ""}
+            </p>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+/* One tile per day that had bookings; the total leads, cancellations sit beneath. */
+function DayTiles({ days, maxTotal }) {
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7" role="list">
+      {days.map((day) => {
+        const busiest = day.total === maxTotal;
+        return (
+          <li
+            key={day.date}
+            className={`rounded-[14px] border px-4 py-3.5 text-center ${
+              busiest ? "border-[#b9dcd9] bg-[#e8f3f2]" : "border-line bg-surface"
+            }`}
+          >
+            <p className="text-[13px] font-medium text-muted tabular-nums">{formatDateLabel(day.date)}</p>
+            <p
+              className={`mt-1.5 font-display text-[32px] font-medium leading-none tracking-[-0.04em] tabular-nums ${
+                busiest ? "text-[#0f6662]" : "text-ink"
+              }`}
+            >
+              {day.total}
+            </p>
+            <p className="mt-1 text-xs text-muted tabular-nums">
+              {day.total === 1 ? "appointment" : "appointments"}
+            </p>
+            <p
+              className={`mt-2 text-xs font-medium tabular-nums ${
+                day.cancelled > 0 ? "text-[#a33d3d]" : "text-[#9aaba8]"
+              }`}
+            >
+              {day.cancelled} cancelled
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 const AppointmentsOverview = () => {
   const axiosSecure = useAxiosSecure();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const today = dhakaToday();
 
@@ -94,7 +208,6 @@ const AppointmentsOverview = () => {
   const from = preset === "custom" ? searchParams.get("from") || today : derived.from;
   const to = preset === "custom" ? searchParams.get("to") || today : derived.to;
   const statusFilter = searchParams.get("status") || "";
-  const doctorIdFilter = searchParams.get("doctorId") || "";
   const urlQ = searchParams.get("q") || "";
   const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
 
@@ -135,6 +248,7 @@ const AppointmentsOverview = () => {
           : "";
   const isRangeValid = !rangeError;
   const isSingleDay = isRangeValid && from === to;
+  const [openDoctor, setOpenDoctor] = useState(null);
 
   const updateParams = (patch, resetPage = true) => {
     const next = new URLSearchParams(searchParams);
@@ -205,7 +319,6 @@ const AppointmentsOverview = () => {
       from,
       to,
       statusFilter,
-      doctorIdFilter,
       urlQ.trim(),
       page,
     ],
@@ -213,7 +326,6 @@ const AppointmentsOverview = () => {
     queryFn: async () => {
       const params = { from, to, page, limit: PAGE_LIMIT };
       if (statusFilter) params.status = statusFilter;
-      if (doctorIdFilter) params.doctorId = doctorIdFilter;
       if (urlQ.trim()) params.q = urlQ.trim();
       return (await axiosSecure.get("/admin/appointments/history", { params })).data;
     },
@@ -225,41 +337,14 @@ const AppointmentsOverview = () => {
     completed: 0,
     cancelled: 0,
     noShow: 0,
-    fees: 0,
   };
-  const byDoctor = useMemo(() => overview?.byDoctor || [], [overview]);
   const byDay = useMemo(() => overview?.byDay || [], [overview]);
   const activeDays = useMemo(() => byDay.filter((d) => (d.total || 0) > 0), [byDay]);
-
-  const cancelledShare =
-    totals.total > 0 ? Math.round((totals.cancelled / totals.total) * 100) : 0;
 
   const maxDayTotal = useMemo(
     () => Math.max(1, ...byDay.map((d) => d.total || 0)),
     [byDay],
   );
-
-  const selectedDoctorName = useMemo(() => {
-    if (!doctorIdFilter) return "";
-    const fromOverview = byDoctor.find((d) => d.doctorId === doctorIdFilter);
-    if (fromOverview) return doctorDisplayName(fromOverview.name);
-    const fromHistory = (history?.items || []).find((i) => i.doctor?.id === doctorIdFilter);
-    if (fromHistory) return doctorDisplayName(fromHistory.doctor.name);
-    return "Selected doctor";
-  }, [doctorIdFilter, byDoctor, history]);
-
-  const statTiles = [
-    { label: "Total", value: totals.total },
-    { label: "Upcoming", value: totals.booked },
-    { label: "Completed", value: totals.completed },
-    {
-      label: "Cancelled",
-      value: totals.cancelled,
-      sub: totals.total > 0 ? `${cancelledShare}% of total` : undefined,
-    },
-    { label: "No-show", value: totals.noShow },
-    { label: "Fees collected (৳)", value: Number(totals.fees || 0) },
-  ];
 
   const rangeSummaryText = isRangeValid
     ? isSingleDay
@@ -273,35 +358,15 @@ const AppointmentsOverview = () => {
         <PageHeader
           title="Appointments"
           description="Monitor appointment volume, doctor share, daily trends, and booking history."
-          action={
-            <Link to="/admin/audit-log" className="app-action app-action-secondary">
-              Audit log
-            </Link>
-          }
         />
 
-        {/* Range control */}
-        <section className="app-surface p-4 sm:p-5 space-y-4" aria-label="Date range">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="app-tabs max-w-full" role="tablist" aria-label="Appointment date range">
-              {PRESETS.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={preset === value}
-                  onClick={() => handlePresetChange(value)}
-                  className="app-tab"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="text-sm font-medium text-muted tabular-nums">{rangeSummaryText}</p>
-          </div>
-
+        <RangeBar
+          preset={preset}
+          onPresetChange={handlePresetChange}
+          summary={rangeSummaryText}
+        >
           {preset === "custom" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg pt-2 border-t border-line">
+            <div className="mt-4 grid max-w-lg grid-cols-1 gap-3 border-t border-line pt-4 sm:grid-cols-2">
               <div className="app-field">
                 <label htmlFor={fromInputId} className="app-label">
                   From
@@ -328,219 +393,28 @@ const AppointmentsOverview = () => {
               </div>
             </div>
           )}
-
           {rangeError && (
-            <p role="alert" className="app-notice app-notice-danger font-medium">
+            <p role="alert" className="app-notice app-notice-danger mt-4 font-medium">
               {rangeError}
             </p>
           )}
-        </section>
+        </RangeBar>
 
         {isRangeValid && (
           <>
-            {/* Stat tiles */}
-            <section className="space-y-3" aria-labelledby="overview-stats-heading">
-              <h2 id="overview-stats-heading" className="app-section-title">
-                Summary
-              </h2>
-              {overviewLoading ? (
-                <LoadingState label="Loading appointment summary" />
-              ) : overviewError ? (
-                <ErrorState
-                  title="Failed to load appointment summary"
-                  description={apiErrorMessage(overviewErrObj, "Check your connection and try again.")}
-                  onRetry={refetchOverview}
-                />
-              ) : (
-                <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                  {statTiles.map((tile) => (
-                    <div key={tile.label} className="app-stat-tile">
-                      <dt>{tile.label}</dt>
-                      <dd>
-                        <StatsCounter value={tile.value} />
-                      </dd>
-                      {tile.sub && (
-                        <p className="text-xs text-muted mt-1 tabular-nums">{tile.sub}</p>
-                      )}
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </section>
+            {!overviewError && <RangeReadout totals={totals} loading={overviewLoading} />}
+            {overviewError && (
+              <ErrorState
+                title="Failed to load appointment summary"
+                description={apiErrorMessage(overviewErrObj, "Check your connection and try again.")}
+                onRetry={refetchOverview}
+              />
+            )}
 
-            {/* By doctor */}
-            <section className="space-y-3" aria-labelledby="by-doctor-heading">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 id="by-doctor-heading" className="app-section-title">
-                    By doctor
-                  </h2>
-                  <p className="text-sm text-muted mt-0.5">
-                    Click a doctor to filter the appointment log below.
-                  </p>
-                </div>
-                {doctorIdFilter && (
-                  <button
-                    type="button"
-                    onClick={() => updateParams({ doctorId: "" })}
-                    className="app-action app-action-secondary app-action-sm"
-                  >
-                    <span>Doctor: {selectedDoctorName}</span>
-                    <HiOutlineXMark className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span className="sr-only">Clear doctor filter</span>
-                  </button>
-                )}
-              </div>
+            <ByDoctorSection from={from} to={to} onOpen={setOpenDoctor} />
 
-              {overviewLoading ? (
-                <LoadingState label="Loading doctor breakdown" />
-              ) : overviewError ? (
-                <ErrorState
-                  title="Failed to load doctor breakdown"
-                  description={apiErrorMessage(overviewErrObj, "Check your connection and try again.")}
-                  onRetry={refetchOverview}
-                />
-              ) : byDoctor.length === 0 ? (
-                <EmptyState
-                  title="No doctor appointments in this range"
-                  description="Choose a wider date range to inspect doctor workload."
-                />
-              ) : (
-                <>
-                  <div className="hidden md:block app-table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Doctor</th>
-                          <th>Total</th>
-                          <th className="text-right">Completed</th>
-                          <th className="text-right">Cancelled</th>
-                          <th className="text-right">No-show</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {byDoctor.map((doc) => {
-                          const sharePct =
-                            totals.total > 0 ? Math.round((doc.total / totals.total) * 100) : 0;
-                          const isSelected = doctorIdFilter === doc.doctorId;
-                          return (
-                            <tr
-                              key={doc.doctorId}
-                              onClick={() =>
-                                updateParams({ doctorId: isSelected ? "" : doc.doctorId })
-                              }
-                              className={`cursor-pointer transition-colors ${
-                                isSelected ? "bg-brand-soft/60" : ""
-                              }`}
-                            >
-                              <td>
-                                <button
-                                  type="button"
-                                  aria-pressed={isSelected}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    updateParams({ doctorId: isSelected ? "" : doc.doctorId });
-                                  }}
-                                  className="flex items-center gap-3 text-left min-w-0 w-full cursor-pointer"
-                                >
-                                  <DoctorAvatar doctor={doc} size="md" />
-                                  <div className="min-w-0">
-                                    <p className="font-semibold text-ink text-sm truncate">
-                                      {doctorDisplayName(doc.name)}
-                                    </p>
-                                    {doc.specialty && (
-                                      <p className="text-xs text-muted truncate">{doc.specialty}</p>
-                                    )}
-                                  </div>
-                                </button>
-                              </td>
-                              <td>
-                                <div className="flex items-center gap-3 min-w-[170px]">
-                                  <span className="font-semibold text-ink tabular-nums w-8">
-                                    {doc.total}
-                                  </span>
-                                  <div
-                                    className="flex-1 h-2 rounded-full bg-[#e5ecea] overflow-hidden"
-                                    aria-hidden="true"
-                                  >
-                                    <div
-                                      className="h-full rounded-full bg-brand"
-                                      style={{ width: `${sharePct}%` }}
-                                    />
-                                  </div>
-                                  <span className="text-xs text-muted tabular-nums w-9 text-right">
-                                    {sharePct}%
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="text-right tabular-nums">{doc.completed}</td>
-                              <td className="text-right tabular-nums">{doc.cancelled}</td>
-                              <td className="text-right tabular-nums">{doc.noShow}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <ul className="md:hidden app-surface divide-y divide-line" role="list">
-                    {byDoctor.map((doc) => {
-                      const sharePct =
-                        totals.total > 0 ? Math.round((doc.total / totals.total) * 100) : 0;
-                      const isSelected = doctorIdFilter === doc.doctorId;
-                      return (
-                        <li key={doc.doctorId}>
-                          <button
-                            type="button"
-                            aria-pressed={isSelected}
-                            onClick={() =>
-                              updateParams({ doctorId: isSelected ? "" : doc.doctorId })
-                            }
-                            className={`w-full text-left p-4 space-y-3 transition-colors cursor-pointer ${
-                              isSelected ? "bg-brand-soft/60" : ""
-                            }`}
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <DoctorAvatar doctor={doc} size="md" />
-                              <div className="min-w-0 flex-1">
-                                <p className="font-semibold text-ink text-sm truncate">
-                                  {doctorDisplayName(doc.name)}
-                                </p>
-                                {doc.specialty && (
-                                  <p className="text-xs text-muted truncate">{doc.specialty}</p>
-                                )}
-                              </div>
-                              <span className="font-semibold text-ink text-sm tabular-nums shrink-0">
-                                {doc.total} ({sharePct}%)
-                              </span>
-                            </div>
-
-                            <div
-                              className="h-2 rounded-full bg-[#e5ecea] overflow-hidden"
-                              aria-hidden="true"
-                            >
-                              <div
-                                className="h-full rounded-full bg-brand"
-                                style={{ width: `${sharePct}%` }}
-                              />
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-2 text-xs text-muted tabular-nums">
-                              <span>Completed: {doc.completed}</span>
-                              <span>Cancelled: {doc.cancelled}</span>
-                              <span>No-show: {doc.noShow}</span>
-                            </div>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </>
-              )}
-            </section>
-
-            {/* By day (> 1 day) or Day schedule (single day) */}
-            {!isSingleDay ? (
+            {/* By day (ranges longer than one day) */}
+            {!isSingleDay && (
               <section className="space-y-3" aria-labelledby="by-day-heading">
                 <h2 id="by-day-heading" className="app-section-title">
                   By day
@@ -560,38 +434,7 @@ const AppointmentsOverview = () => {
                   />
                 ) : (
                   <>
-                  <ul className="app-surface divide-y divide-line" role="list">
-                    {activeDays.map((day) => {
-                      const barPct = Math.round((day.total / maxDayTotal) * 100);
-                      return (
-                        <li
-                          key={day.date}
-                          className="px-4 sm:px-5 py-3 flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4"
-                        >
-                          <span className="text-sm font-medium text-ink w-28 shrink-0 tabular-nums">
-                            {formatDateLabel(day.date)}
-                          </span>
-                          <div
-                            className="flex-1 min-w-[120px] h-2.5 rounded-full bg-[#e5ecea] overflow-hidden"
-                            aria-hidden="true"
-                          >
-                            <div
-                              className="h-full rounded-full bg-brand"
-                              style={{ width: `${barPct}%` }}
-                            />
-                          </div>
-                          <div className="flex items-center gap-3 text-sm tabular-nums shrink-0">
-                            <span className="font-semibold text-ink">
-                              {day.total} total
-                            </span>
-                            <span className="text-muted">
-                              {day.cancelled} cancelled
-                            </span>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <DayTiles days={activeDays} maxTotal={maxDayTotal} />
                   {byDay.length > activeDays.length && (
                     <p className="text-xs text-muted">
                       {byDay.length - activeDays.length} day
@@ -601,8 +444,6 @@ const AppointmentsOverview = () => {
                   </>
                 )}
               </section>
-            ) : (
-              <DayScheduleSection date={from} />
             )}
 
             {/* Appointment log */}
@@ -611,16 +452,6 @@ const AppointmentsOverview = () => {
                 <h2 id="appointment-log-heading" className="app-section-title">
                   Appointment log
                 </h2>
-                {doctorIdFilter && (
-                  <button
-                    type="button"
-                    onClick={() => updateParams({ doctorId: "" })}
-                    className="app-action app-action-secondary app-action-sm"
-                  >
-                    <span>Clear doctor filter ({selectedDoctorName})</span>
-                    <HiOutlineXMark className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  </button>
-                )}
               </div>
 
               <div className="app-surface p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
@@ -666,17 +497,17 @@ const AppointmentsOverview = () => {
                 <EmptyState
                   title="No appointments matched"
                   description={
-                    statusFilter || doctorIdFilter || urlQ.trim()
-                      ? "Try clearing your status, doctor, or patient filters."
+                    statusFilter || urlQ.trim()
+                      ? "Try clearing your status or patient filters."
                       : "No appointments fall within this date range."
                   }
                   action={
-                    statusFilter || doctorIdFilter || urlQ.trim() ? (
+                    statusFilter || urlQ.trim() ? (
                       <button
                         type="button"
                         onClick={() => {
                           handleClearSearch();
-                          updateParams({ status: "", doctorId: "", q: "" });
+                          updateParams({ status: "", q: "" });
                         }}
                         className="app-action app-action-secondary"
                       >
@@ -687,7 +518,7 @@ const AppointmentsOverview = () => {
                 />
               ) : (
                 <>
-                  <div className="hidden md:block app-table-wrap">
+                  <div className="hidden md:block app-table-wrap app-table-filled">
                     <table>
                       <thead>
                         <tr>
@@ -705,26 +536,16 @@ const AppointmentsOverview = () => {
                           const bookedOn = formatBookedOn(item.createdAt);
                           const cancelledOn = item.cancelledAt ? formatBookedOn(item.cancelledAt) : "";
                           return (
-                            <tr
-                              key={item.id}
-                              onClick={(e) => {
-                                if (e.target.closest("a,button")) return;
-                                navigate(`/appointment-details/${item.id}`);
-                              }}
-                              className="cursor-pointer"
-                            >
+                            <tr key={item.id}>
                               <td>
                                 <span className="text-sm text-ink whitespace-nowrap tabular-nums">
                                   {bookedOn}
                                 </span>
                               </td>
                               <td>
-                                <Link
-                                  to={`/appointment-details/${item.id}`}
-                                  className="app-link whitespace-nowrap tabular-nums"
-                                >
-                                  {formatDateLabel(item.date)} &middot; #{item.serialNo}
-                                </Link>
+                                <span className="text-sm font-medium text-ink whitespace-nowrap tabular-nums">
+                                  {formatDateLabel(item.date)} &middot; {formatSerial(item.serialNo)}
+                                </span>
                               </td>
                               <td>
                                 <p className="font-semibold text-ink text-sm">
@@ -802,14 +623,11 @@ const AppointmentsOverview = () => {
                       const cancelledOn = item.cancelledAt ? formatBookedOn(item.cancelledAt) : "";
                       return (
                         <li key={item.id}>
-                          <Link
-                            to={`/appointment-details/${item.id}`}
-                            className="block p-4 space-y-2.5 hover:bg-[#f8fbfa] transition-colors"
-                          >
+                          <div className="p-4 space-y-2.5">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <p className="font-semibold text-ink text-sm tabular-nums">
-                                  {formatDateLabel(item.date)} &middot; #{item.serialNo}
+                                  {formatDateLabel(item.date)} &middot; {formatSerial(item.serialNo)}
                                 </p>
                                 <p className="text-xs text-muted tabular-nums">
                                   Booked {bookedOn}
@@ -863,7 +681,7 @@ const AppointmentsOverview = () => {
                                 </div>
                               )}
                             </div>
-                          </Link>
+                          </div>
                         </li>
                       );
                     })}
@@ -881,6 +699,16 @@ const AppointmentsOverview = () => {
           </>
         )}
       </div>
+      {openDoctor && isRangeValid && (
+        <DoctorAppointmentsModal
+          key={`${openDoctor.doctorId}|${from}|${to}`}
+          doctor={openDoctor}
+          from={from}
+          to={to}
+          rangeLabel={rangeSummaryText}
+          onClose={() => setOpenDoctor(null)}
+        />
+      )}
     </div>
   );
 };

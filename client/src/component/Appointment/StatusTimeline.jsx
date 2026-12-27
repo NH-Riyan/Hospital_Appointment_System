@@ -1,34 +1,35 @@
+import useT from "../../i18n/useT";
 import { formatLongDate, formatTimestamp12 } from "../../utils/appointmentDisplay";
 import { formatTime12 } from "../../utils/time12";
 
-function buildTimelineSteps(appointment) {
+function buildTimelineSteps(appointment, t) {
   const { status, date, estimatedTime, createdAt, completedAt, cancelledAt, cancelReason } = appointment;
-  const estLabel = estimatedTime ? `Est. ~${formatTime12(estimatedTime)}` : "";
+  const estLabel = estimatedTime ? t("Est. ~{time}", { time: formatTime12(estimatedTime) }) : "";
   const visitDetail = [formatLongDate(date), estLabel].filter(Boolean).join(" · ");
 
   let terminalStep = null;
   if (status === "completed" && completedAt) {
     terminalStep = {
       key: "completed",
-      label: "Completed",
+      label: t("Completed"),
       detail: formatTimestamp12(completedAt),
       tone: "success",
     };
   } else if (status === "cancelled" && (cancelledAt || cancelReason)) {
     terminalStep = {
       key: "cancelled",
-      label: "Cancelled",
+      label: t("Cancelled"),
       detail: cancelledAt ? formatTimestamp12(cancelledAt) : null,
-      extra: cancelReason ? `Cancelled by the doctor: ${cancelReason}` : null,
+      extra: cancelReason ? t("Cancelled by the doctor: {reason}", { reason: cancelReason }) : null,
       tone: "danger",
     };
   } else if (["booked", "checked_in", "in_progress"].includes(status)) {
     const label =
       status === "checked_in"
-        ? "Checked in"
+        ? t("Checked in")
         : status === "in_progress"
-          ? "In progress"
-          : "Waiting";
+          ? t("In progress")
+          : t("Waiting");
     terminalStep = {
       key: "waiting",
       label,
@@ -40,14 +41,14 @@ function buildTimelineSteps(appointment) {
   const steps = [
     {
       key: "booked",
-      label: "Booked",
+      label: t("Booked"),
       detail: formatTimestamp12(createdAt) || null,
       state: "done",
       tone: "brand",
     },
     {
       key: "visit",
-      label: "Visit day",
+      label: t("Visit day"),
       detail: visitDetail || null,
       state: terminalStep ? "done" : "current",
       tone: status === "no_show" ? "neutral" : "brand",
@@ -70,10 +71,11 @@ const DOT_STYLES = {
 };
 
 const StatusTimeline = ({ appointment }) => {
-  const steps = buildTimelineSteps(appointment);
+  const { t } = useT();
+  const steps = buildTimelineSteps(appointment, t);
 
   return (
-    <ol className="space-y-0" aria-label="Appointment status timeline">
+    <ol className="space-y-0" aria-label={t("Appointment status timeline")}>
       {steps.map((step, index) => {
         const isLast = index === steps.length - 1;
         const isCurrent = step.state === "current";

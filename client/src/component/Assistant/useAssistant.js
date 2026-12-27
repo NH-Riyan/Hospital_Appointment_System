@@ -51,9 +51,8 @@ export function useAssistantAction() {
       return (await axiosSecure.post(`/assistant/appointments/${id}/${action}`))
         .data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["assistantDay"] });
-    },
+    // Returned, so the row stays "pending" until the refreshed list arrives.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["assistantDay"] }),
   });
 }
 
@@ -70,8 +69,9 @@ export function useAddAssistant() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (email) =>
-      (await axiosSecure.post("/doctor/me/assistants", { email })).data,
+    mutationFn: async ({ email, name, phone }) =>
+      (await axiosSecure.post("/doctor/me/assistants", { email, name, phone }))
+        .data,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["doctorAssistants"] });
     },

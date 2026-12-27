@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import {
   HiOutlineArrowLeft,
   HiOutlineBeaker,
@@ -27,6 +27,9 @@ import {
   deriveLabReportCategory,
   deriveLabReportTitle,
 } from "../../utils/records";
+
+const PAYMENT_REQUIRED_MESSAGE =
+  "Take payment first. The report can be uploaded once the order is paid.";
 
 const ReportSubmit = () => {
   const { id } = useParams();
@@ -70,10 +73,13 @@ const ReportSubmit = () => {
   });
 
   const isPendingOrder = order?.status === "pending";
+  const isPaidOrder = order?.status === "paid";
 
+  // The server derives it from every lab test (disabled ones too), as the upload will; the
+  // local catalog is only a fallback for an older server.
   const derivedCategory = useMemo(
-    () => deriveLabReportCategory(order?.tests, catalog),
-    [order?.tests, catalog],
+    () => order?.derivedCategory || deriveLabReportCategory(order?.tests, catalog),
+    [order?.derivedCategory, order?.tests, catalog],
   );
 
   useEffect(() => {
@@ -91,22 +97,27 @@ const ReportSubmit = () => {
     mutationFn: async (formData) =>
       (await axiosSecure.post(`/admin/lab-orders/${id}/report`, formData)).data,
     onSuccess: async () => {
-      queryClient.invalidateQueries({ queryKey: ["adminLabOrders"] });
-      queryClient.invalidateQueries({ queryKey: ["adminLabOrder", id] });
+      // Refresh after the dialog, so the page behind it does not switch to "already completed".
       await Swal.fire({
         icon: "success",
         title: "Report submitted",
         text: "The lab report has been uploaded and the order is marked completed.",
         confirmButtonColor: "#147d78",
       });
+      queryClient.invalidateQueries({ queryKey: ["adminLabOrders"] });
+      queryClient.invalidateQueries({ queryKey: ["adminLabOrder", id] });
       navigate("/reports");
     },
     onError: async (err) => {
       if (err?.response?.status === 409) {
+        const message =
+          err?.response?.data?.error?.code === "payment_required"
+            ? PAYMENT_REQUIRED_MESSAGE
+            : apiErrorMessage(err, "This order is no longer pending.");
         await Swal.fire({
           icon: "error",
           title: "Could not upload",
-          text: "This order is no longer pending.",
+          text: message,
           confirmButtonColor: "#147d78",
         });
         queryClient.invalidateQueries({ queryKey: ["adminLabOrders"] });
@@ -142,7 +153,7 @@ const ReportSubmit = () => {
     submitMutation.mutate(formData);
   };
 
-  if (isLoading || (isPendingOrder && catalogLoading)) {
+  if (isLoading || (isPaidOrder && catalogLoading)) {
     return (
       <div className="bg-canvas min-h-screen">
         <div className="app-content">
@@ -169,13 +180,40 @@ const ReportSubmit = () => {
     );
   }
 
-  if (!isPendingOrder) {
+  if (isPendingOrder) {
+    return (
+      <div className="bg-canvas min-h-screen">
+        <div className="app-content space-y-6">
+          <PageHeader
+            title="Submit diagnostic report"
+            description={`Upload the completed report for ${order.patient?.fullName || "this patient"}.`}
+            action={
+              <Link to="/reports" className="app-action app-action-secondary">
+                <HiOutlineArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Back to lab orders
+              </Link>
+            }
+          />
+          <div role="alert" className="app-notice app-notice-warning">
+            {PAYMENT_REQUIRED_MESSAGE}
+          </div>
+          <div>
+            <Link to="/reports" className="app-action">
+              Back to lab orders
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isPaidOrder) {
     return (
       <div className="bg-canvas min-h-screen">
         <div className="app-content">
           <EmptyState
             title="Order not found or already completed"
-            description="This lab order is no longer in the pending queue."
+            description="This lab order is no longer waiting for a report."
             action={
               <Link to="/reports" className="app-action">
                 Back to lab orders
@@ -268,16 +306,16 @@ const ReportSubmit = () => {
             className="lg:col-span-5 app-surface p-5 sm:p-6 space-y-5 lg:sticky lg:top-24"
             aria-label="Order summary"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+              <div className="min-w-0">
                 <h2 className="app-section-title">Order summary</h2>
-                <p className="text-[13px] text-muted mt-0.5 tabular-nums">
+                <p className="text-[13px] text-muted mt-0.5 tabular-nums whitespace-nowrap">
                   {orderedDate.relative ? `${orderedDate.relative} · ` : ""}
                   {orderedDate.absolute}
                   {orderedDate.time ? `, ${orderedDate.time}` : ""}
                 </p>
               </div>
-              <StatusBadge tone="warning">Pending</StatusBadge>
+              <StatusBadge tone="neutral">Paid — test pending</StatusBadge>
             </div>
 
             <div className="rounded-[10px] border border-line bg-canvas/70 p-3.5 space-y-1">
@@ -325,7 +363,7 @@ const ReportSubmit = () => {
             <dl className="app-panel-soft p-3.5 flex items-center justify-between gap-3">
               <dt className="text-[14px] font-medium text-muted">Order total</dt>
               <dd className="font-display text-lg font-bold text-ink tabular-nums">
-                {formatTaka(order.total)}
+                {formatTaka(tests.reduce((sum, t) => sum + (Number(t.price) || 0), 0))}
               </dd>
             </dl>
           </aside>

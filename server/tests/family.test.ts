@@ -42,6 +42,23 @@ describe("family members", () => {
     expect((await api(other.user.firebaseUid).list()).body).toHaveLength(1);
   });
 
+  it("keeps a photo for a member and shows the account photo for the holder", async () => {
+    const p = await makePatient(db);
+    const me = api(p.user.firebaseUid);
+    const photo = "https://i.ibb.co/abc/rahim.jpg";
+    const r = await me.add({ fullName: "Rahim", relation: "child", photoUrl: photo });
+    expect(r.status).toBe(201);
+    expect(r.body.photoUrl).toBe(photo);
+    expect((await me.add({ fullName: "X", relation: "child", photoUrl: "http://plain.example/x.jpg" })).status).toBe(400);
+    expect((await me.edit(r.body.id, { photoUrl: null })).body.photoUrl).toBeNull();
+    await request(app).patch("/api/me").set(auth(p.user.firebaseUid)).send({ photoUrl: "https://i.ibb.co/me.jpg" });
+    const list = (await me.list()).body;
+    expect(list[0]).toMatchObject({ relation: "self", photoUrl: "https://i.ibb.co/me.jpg" });
+    expect(list[1].photoUrl).toBeNull();
+    // The holder's own profile route does not take a photo (that is PATCH /me).
+    expect((await request(app).put("/api/patients/me").set(auth(p.user.firebaseUid)).send({ photoUrl: photo })).status).toBe(400);
+  });
+
   it("checks what it is given", async () => {
     const p = await makePatient(db);
     const me = api(p.user.firebaseUid);

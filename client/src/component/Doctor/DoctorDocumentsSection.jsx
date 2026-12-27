@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { StatusBadge } from "../UI";
 import { apiErrorMessage } from "../../utils/dhakaDate";

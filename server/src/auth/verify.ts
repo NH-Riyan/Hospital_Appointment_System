@@ -1,6 +1,9 @@
 import type { Config } from "../config";
 
-export type TokenVerifier = (token: string) => Promise<{ uid: string; email: string; emailVerified: boolean }>;
+/** authTime: when the person last entered their password or otherwise signed in, in seconds since the epoch. */
+export type TokenVerifier = (
+  token: string,
+) => Promise<{ uid: string; email: string; emailVerified: boolean; authTime?: number }>;
 
 type FirebaseConfig = Pick<Config, "FIREBASE_PROJECT_ID" | "FIREBASE_CLIENT_EMAIL" | "FIREBASE_PRIVATE_KEY">;
 
@@ -44,7 +47,12 @@ export function firebaseVerifier(cfg: FirebaseConfig): TokenVerifier {
   return async (token) => {
     const decoded = await (await getAuthLazy()).verifyIdToken(token);
     if (!decoded.email) throw new Error("Token has no email");
-    return { uid: decoded.uid, email: decoded.email.trim().toLowerCase(), emailVerified: decoded.email_verified === true };
+    return {
+      uid: decoded.uid,
+      email: decoded.email.trim().toLowerCase(),
+      emailVerified: decoded.email_verified === true,
+      authTime: typeof decoded.auth_time === "number" ? decoded.auth_time : undefined,
+    };
   };
 }
 
@@ -77,4 +85,10 @@ export function firebaseAccountAdmin(cfg: FirebaseConfig): AccountAdmin {
       if (disabled) await auth.revokeRefreshTokens(uid);
     },
   };
+}
+
+/** Looks up whether a sign-in account's email is verified, straight from Firebase. */
+export function firebaseEmailVerified(cfg: FirebaseConfig): (uid: string) => Promise<boolean> {
+  const getAuthLazy = lazyFirebaseAuth(cfg);
+  return async (uid) => (await (await getAuthLazy()).getUser(uid)).emailVerified === true;
 }

@@ -1,3 +1,6 @@
+import { asc, eq } from "drizzle-orm";
+import type { Db } from "../../db/client";
+import { labTests } from "../../db/schema";
 import { CATEGORIES } from "../records/dto";
 
 export type RecordCategory = (typeof CATEGORIES)[number];
@@ -5,8 +8,8 @@ export type LabTest = { code: string; name: string; price: number; category: Rec
 
 export const LAB_REPORT_MAX_TITLE_LENGTH = 120;
 
-/** Lab test catalog (prices in Taka). Mirrors the list previously hardcoded in the client's Test.jsx. */
-export const LAB_TESTS: readonly LabTest[] = [
+/** Initial lab test catalog (prices in Taka). Seeds the lab_tests table; the table is the source of truth afterwards. */
+export const LAB_TEST_SEED: readonly LabTest[] = [
   { code: "cbc", name: "Complete Blood Count (CBC)", price: 500, category: "blood_test" },
   { code: "lipid-profile", name: "Lipid Profile", price: 800, category: "blood_test" },
   { code: "lft", name: "Liver Function Test (LFT)", price: 750, category: "blood_test" },
@@ -23,13 +26,33 @@ export const LAB_TESTS: readonly LabTest[] = [
   { code: "xray-chest-pa", name: "X-Ray Chest PA View", price: 600, category: "xray" },
 ];
 
-const CATEGORY_BY_NAME = new Map<string, RecordCategory>(LAB_TESTS.map((t) => [t.name, t.category]));
+/** Active tests (orderable), by name. */
+export async function activeLabTests(db: Pick<Db, "select">): Promise<LabTest[]> {
+  return db
+    .select({ code: labTests.code, name: labTests.name, price: labTests.price, category: labTests.category })
+    .from(labTests)
+    .where(eq(labTests.isActive, true))
+    .orderBy(asc(labTests.name));
+}
 
-export function deriveLabReportCategory(tests: readonly { name: string }[]): RecordCategory {
+/** Every catalog row, active or not: old orders may contain tests that were disabled later. */
+export async function allLabTests(db: Pick<Db, "select">): Promise<LabTest[]> {
+  return db
+    .select({ code: labTests.code, name: labTests.name, price: labTests.price, category: labTests.category })
+    .from(labTests);
+}
+
+export function deriveLabReportCategory(
+  tests: readonly { code?: string; name: string }[],
+  catalog: readonly LabTest[],
+): RecordCategory {
   if (tests.length === 0) return "other";
+  // Look up by code first so a renamed test keeps its category; older order rows may lack a code.
+  const categoryByCode = new Map<string, RecordCategory>(catalog.map((t) => [t.code, t.category]));
+  const categoryByName = new Map<string, RecordCategory>(catalog.map((t) => [t.name, t.category]));
   const found = new Set<RecordCategory>();
   for (const t of tests) {
-    const category = CATEGORY_BY_NAME.get(t.name);
+    const category = (t.code ? categoryByCode.get(t.code) : undefined) ?? categoryByName.get(t.name);
     if (!category) return "other";
     found.add(category);
   }

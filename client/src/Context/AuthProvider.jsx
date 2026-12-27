@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AuthContext } from './AuthContext'
 import { auth } from '../Firebase/firebase.init';
-import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth';
+import { EmailAuthProvider, createUserWithEmailAndPassword, onAuthStateChanged, reauthenticateWithCredential, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth';
 
 const AuthProvider = ({children}) => {
     const [user, setUser] = useState(null);
@@ -38,6 +38,15 @@ const AuthProvider = ({children}) => {
 
     const resetPassword = (email) => {
         return sendPasswordResetEmail(auth, email);
+    }
+
+    const confirmPassword = async (password) => {
+        if (!auth.currentUser) {
+            throw new Error("No authenticated user.");
+        }
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, password);
+        await reauthenticateWithCredential(auth.currentUser, credential);
+        await auth.currentUser.getIdToken(true);
     }
 
     const reloadUser = async () => {
@@ -77,6 +86,7 @@ const AuthProvider = ({children}) => {
         logOut,
         sendVerificationEmail,
         resetPassword,
+        confirmPassword,
         reloadUser
     }
 

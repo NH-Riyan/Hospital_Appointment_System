@@ -1,21 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
-import { FaFilePdf, FaClock, FaCheckCircle, FaTimesCircle, FaTimes } from "react-icons/fa";
+import Swal from "../../utils/swal";
+import { FaFilePdf, FaClock, FaMoneyBillWave, FaCheckCircle, FaTimesCircle, FaTimes } from "react-icons/fa";
+import useT from "../../i18n/useT";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
+import useFamily, { RELATION_LABELS } from "../../component/Family/useFamily";
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from "../../component/UI";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
 import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
 
 const TABS = [
   ["pending", "Pending", <FaClock key="p" className="w-3.5 h-3.5" />],
+  ["paid", "Paid", <FaMoneyBillWave key="pd" className="w-3.5 h-3.5" />],
   ["completed", "Completed", <FaCheckCircle key="c" className="w-3.5 h-3.5" />],
   ["cancelled", "Cancelled", <FaTimesCircle key="x" className="w-3.5 h-3.5" />],
 ];
 const VALID_TABS = new Set(TABS.map(([v]) => v));
-const TONE = { pending: "warning", completed: "success", cancelled: "neutral" };
-const STATUS_LABEL = { pending: "Pending", completed: "Completed", cancelled: "Cancelled" };
+const TONE = { pending: "warning", paid: "neutral", completed: "success", cancelled: "neutral" };
+const STATUS_LABEL = {
+  pending: "Pending",
+  paid: "Paid — test pending",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+const orderTotal = (order) =>
+  (order?.tests || []).reduce((sum, test) => sum + (Number(test.price) || 0), 0);
 
 const formatDateTime = (iso) => {
   if (!iso) return "—";
@@ -23,19 +34,49 @@ const formatDateTime = (iso) => {
   return `${d.toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })} · ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 };
 
+const EMPTY_TITLES = {
+  pending: "No pending orders",
+  paid: "No paid orders",
+  completed: "No completed orders",
+  cancelled: "No cancelled orders",
+};
+
+const EMPTY_DESCRIPTIONS = {
+  pending: "You have no pending lab orders.",
+  paid: "You have no paid orders waiting for a test.",
+  completed: "No reports are ready yet.",
+  cancelled: "You have no cancelled orders.",
+};
+
 // "My lab orders": the patient's lab orders with a detail modal and Open report link once completed.
 const UserReport = () => {
+  const { t } = useT();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
+  const { self, members } = useFamily();
+  const hasMembers = members.length > 0;
+  const orderedPeople = self ? [self, ...members] : members;
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") || "";
   const activeTab = VALID_TABS.has(rawTab) ? rawTab : "pending";
+  const rawFor = searchParams.get("for") || "";
+  const selectedPerson = hasMembers ? orderedPeople.find((p) => p.id === rawFor) || null : null;
+  const selectedFor = selectedPerson ? selectedPerson.id : "";
   const setActiveTab = (nextTab) => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === "pending" || !VALID_TABS.has(nextTab)) {
       next.delete("tab");
     } else {
       next.set("tab", nextTab);
+    }
+    setSearchParams(next, { replace: true });
+  };
+  const setFor = (nextFor) => {
+    const next = new URLSearchParams(searchParams);
+    if (!nextFor) {
+      next.delete("for");
+    } else {
+      next.set("for", nextFor);
     }
     setSearchParams(next, { replace: true });
   };
@@ -63,7 +104,7 @@ const UserReport = () => {
         toast: true,
         position: "top-end",
         icon: "success",
-        title: "Lab order cancelled",
+        title: t("Lab order cancelled"),
         showConfirmButton: false,
         timer: 3000,
         timerProgressBar: true,
@@ -71,11 +112,15 @@ const UserReport = () => {
     },
     onError: (err) => {
       queryClient.invalidateQueries({ queryKey: ["labOrders"] });
+      const title =
+        err?.response?.data?.error?.code === "already_paid"
+          ? t("This order is already paid and cannot be cancelled.")
+          : apiErrorMessage(err, t("Could not cancel the lab order."));
       Swal.fire({
         toast: true,
         position: "top-end",
         icon: "error",
-        title: apiErrorMessage(err, "Could not cancel the lab order."),
+        title,
         showConfirmButton: false,
         timer: 4000,
         timerProgressBar: true,
@@ -85,7 +130,7 @@ const UserReport = () => {
   });
 
   const catalogByCode = useMemo(
-    () => new Map(catalog.map((t) => [t.code, t])),
+    () => new Map(catalog.map((item) => [item.code, item])),
     [catalog],
   );
 
@@ -99,8 +144,13 @@ const UserReport = () => {
     }
   }, [selectedOrder]);
 
-  const counts = Object.fromEntries(TABS.map(([v]) => [v, orders.filter((o) => o.status === v).length]));
-  const list = orders.filter((o) => o.status === activeTab);
+  const filteredOrders = selectedFor
+    ? orders.filter((o) => o.patientId === selectedFor)
+    : orders;
+  const counts = Object.fromEntries(
+    TABS.map(([v]) => [v, filteredOrders.filter((o) => o.status === v).length]),
+  );
+  const list = filteredOrders.filter((o) => o.status === activeTab);
 
   const openFromContainer = (e, order) => {
     if (e.target.closest("button, a")) return;
@@ -112,14 +162,14 @@ const UserReport = () => {
     // Close the details dialog first so SweetAlert2 is never hidden behind the native top-layer <dialog>.
     if (selectedOrder?.id === order.id) setSelectedOrder(null);
     const result = await Swal.fire({
-      title: "Cancel this lab order?",
-      text: "This will cancel your pending lab order.",
+      title: t("Cancel this lab order?"),
+      text: t("This will cancel your pending lab order."),
       icon: "warning",
       showCancelButton: true,
       confirmButtonColor: "#a33d3d",
       cancelButtonColor: "#52686d",
-      confirmButtonText: "Yes, cancel order",
-      cancelButtonText: "Keep order",
+      confirmButtonText: t("Yes, cancel order"),
+      cancelButtonText: t("Keep order"),
     });
     if (result.isConfirmed) {
       cancelMutation.mutate(order.id);
@@ -134,7 +184,7 @@ const UserReport = () => {
           className={`app-action app-action-secondary app-action-sm${fullWidth ? " w-full" : ""}`}
         >
           <FaFilePdf className="w-3.5 h-3.5" aria-hidden="true" />
-          View report
+          {t("View report")}
         </OpenRecordButton>
       );
     }
@@ -147,13 +197,32 @@ const UserReport = () => {
           onClick={() => handleCancel(order)}
           className={`app-action app-action-danger app-action-sm${fullWidth ? " w-full" : ""}`}
         >
-          {isCancelling ? "Cancelling…" : "Cancel order"}
+          {isCancelling ? t("Cancelling…") : t("Cancel order")}
         </button>
+      );
+    }
+    if (order.status === "paid") {
+      return (
+        <span className="text-[13px] text-muted tabular-nums">
+          {t("Paid")} {formatTaka(order.paidAmount)}
+        </span>
+      );
+    }
+    if (order.status === "cancelled") {
+      return (
+        <div className="space-y-1">
+          <span className="text-[13px] text-muted">{t("Order cancelled")}</span>
+          {order.cancelReason && (
+            <p className="text-[13px] text-muted">
+              {t("Reason")}: {order.cancelReason}
+            </p>
+          )}
+        </div>
       );
     }
     return (
       <span className="text-[13px] text-muted">
-        {order.status === "cancelled" ? "Order cancelled" : "Report not available"}
+        {t("Report not available")}
       </span>
     );
   };
@@ -162,13 +231,13 @@ const UserReport = () => {
     <div className="bg-canvas min-h-screen">
       <div className="app-content space-y-6">
         <PageHeader
-          title="My lab orders"
-          description="Track your lab tests and open reports once they are ready."
-          action={<Link to="/tests" className="app-action">Order lab tests</Link>}
+          title={t("My lab orders")}
+          description={t("Track your lab tests and open reports once they are ready.")}
+          action={<Link to="/tests" className="app-action">{t("Order lab tests")}</Link>}
         />
 
-        <div>
-          <div className="app-tabs" role="tablist" aria-label="Lab order status">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="app-tabs w-full sm:w-auto" role="tablist" aria-label={t("Lab order status")}>
             {TABS.map(([value, label, icon]) => (
               <button
                 key={value}
@@ -176,143 +245,121 @@ const UserReport = () => {
                 role="tab"
                 aria-selected={activeTab === value}
                 onClick={() => setActiveTab(value)}
-                className="app-tab inline-flex items-center gap-2 tabular-nums"
+                className="app-tab flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 tabular-nums"
               >
                 <span aria-hidden="true">{icon}</span>
-                {label} ({counts[value]})
+                {t(label)} ({counts[value]})
               </button>
             ))}
           </div>
+
+          {hasMembers && (
+            <div className="flex w-full sm:w-auto items-center gap-2.5">
+              <label htmlFor="lab-orders-for-filter" className="sr-only">
+                {t("Showing")}
+              </label>
+              <select
+                id="lab-orders-for-filter"
+                className="app-select flex-1 min-w-0 sm:flex-initial sm:w-auto sm:min-w-[180px]"
+                value={selectedFor}
+                onChange={(e) => setFor(e.target.value)}
+              >
+                <option value="">{t("Everyone")}</option>
+                {orderedPeople.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.relation === "self"
+                      ? t("{name} (You)", { name: person.fullName })
+                      : `${person.fullName} (${t(RELATION_LABELS[person.relation] || person.relation)})`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {isLoading ? (
-          <LoadingState label="Loading your lab orders" />
+          <LoadingState label={t("Loading your lab orders")} />
         ) : isError ? (
-          <ErrorState title="Failed to load your lab orders" onRetry={refetch} />
+          <ErrorState title={t("Failed to load your lab orders")} onRetry={refetch} />
         ) : list.length === 0 ? (
           <EmptyState
-            title={`No ${activeTab} orders`}
-            description={activeTab === "pending" ? "You have no pending lab orders." : activeTab === "completed" ? "No reports are ready yet." : "You have no cancelled orders."}
+            title={t(EMPTY_TITLES[activeTab])}
+            description={
+              selectedPerson
+                ? t("No items for {name}.", { name: selectedPerson.fullName })
+                : t(EMPTY_DESCRIPTIONS[activeTab])
+            }
+            action={
+              selectedPerson ? (
+                <button
+                  type="button"
+                  onClick={() => setFor("")}
+                  className="app-action app-action-secondary mt-2"
+                >
+                  {t("Show everyone")}
+                </button>
+              ) : undefined
+            }
           />
         ) : (
-          <>
-            <div className="hidden md:block app-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Ordered</th>
-                    <th>Tests</th>
-                    <th>Total</th>
-                    <th>Status</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((order) => (
-                    <tr
-                      key={order.id}
-                      onClick={(e) => openFromContainer(e, order)}
-                      className="cursor-pointer"
+          <ul className="grid gap-5 lg:grid-cols-2" role="list">
+            {list.map((order) => (
+              <li
+                key={order.id}
+                onClick={(e) => openFromContainer(e, order)}
+                className="app-surface p-5 flex flex-col gap-4 cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrder(order)}
+                      className="text-left group cursor-pointer"
                     >
-                      <td className="align-top whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedOrder(order)}
-                          className="text-left group cursor-pointer"
-                        >
-                          <p className="text-[15px] font-semibold text-ink group-hover:text-brand transition-colors">
-                            {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
-                          </p>
-                          <p className="text-[13px] text-muted mt-0.5 tabular-nums">
-                            {new Date(order.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ID {order.id.slice(0, 8)}
-                          </p>
-                        </button>
-                        {order.appointmentId && (
-                          <Link
-                            to={`/appointment-details/${order.appointmentId}`}
-                            className="block mt-1 text-sm font-semibold text-brand-strong hover:text-brand"
-                          >
-                            From your visit
-                          </Link>
-                        )}
-                      </td>
-                      <td className="align-top">
-                        <ul className="space-y-1.5 text-[15px] text-ink">
-                          {order.tests.map((t, idx) => (
-                            <li key={t.code ?? idx} className="flex items-center justify-between gap-4">
-                              <span>{t.name}</span>
-                              <span className="text-[13px] font-medium text-muted tabular-nums">{formatTaka(t.price)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </td>
-                      <td className="align-top text-[15px] font-semibold text-ink whitespace-nowrap tabular-nums">
-                        {formatTaka(order.total)}
-                      </td>
-                      <td className="align-top">
-                        <StatusBadge tone={TONE[order.status]}>{STATUS_LABEL[order.status] || order.status}</StatusBadge>
-                      </td>
-                      <td className="align-top text-right whitespace-nowrap">
-                        {renderAction(order)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <ul className="md:hidden app-surface divide-y divide-line">
-              {list.map((order) => (
-                <li
-                  key={order.id}
-                  onClick={(e) => openFromContainer(e, order)}
-                  className="p-5 space-y-3.5 cursor-pointer"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedOrder(order)}
-                        className="text-left cursor-pointer"
+                      <p className="text-[15px] font-semibold text-ink group-hover:text-brand transition-colors">
+                        {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
+                      </p>
+                      <p className="text-[13px] text-muted mt-0.5 tabular-nums">
+                        {new Date(order.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · {t("ID {id}", { id: order.id.slice(0, 8) })}
+                      </p>
+                    </button>
+                    {order.appointmentId && (
+                      <Link
+                        to={`/appointment-details/${order.appointmentId}`}
+                        className="block mt-1 text-sm font-semibold text-brand-strong hover:text-brand"
                       >
-                        <p className="text-[15px] font-semibold text-ink hover:text-brand transition-colors">
-                          {new Date(order.createdAt).toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
-                        </p>
-                        <p className="text-[13px] text-muted mt-0.5 tabular-nums">
-                          {new Date(order.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ID {order.id.slice(0, 8)}
-                        </p>
-                      </button>
-                      {order.appointmentId && (
-                        <Link
-                          to={`/appointment-details/${order.appointmentId}`}
-                          className="block mt-1 text-sm font-semibold text-brand-strong hover:text-brand"
-                        >
-                          From your visit
-                        </Link>
-                      )}
-                    </div>
-                    <StatusBadge tone={TONE[order.status]}>{STATUS_LABEL[order.status] || order.status}</StatusBadge>
+                        {t("From your visit")}
+                      </Link>
+                    )}
                   </div>
+                  <div className="shrink-0">
+                    <StatusBadge tone={TONE[order.status]}>{t(STATUS_LABEL[order.status] || order.status)}</StatusBadge>
+                  </div>
+                </div>
 
-                  <ul className="space-y-1.5 border-t border-b border-line py-3 text-[15px]">
-                    {order.tests.map((t, idx) => (
-                      <li key={t.code ?? idx} className="flex items-center justify-between gap-2 text-ink">
-                        <span>{t.name}</span>
-                        <span className="text-sm font-medium text-muted tabular-nums">{formatTaka(t.price)}</span>
+                <div>
+                  <ul className="space-y-1.5 text-[15px] text-ink">
+                    {order.tests.map((test, idx) => (
+                      <li key={test.code ?? idx} className="flex items-baseline justify-between gap-4">
+                        <span className="min-w-0 break-words">{test.name}</span>
+                        <span className="text-sm text-muted tabular-nums whitespace-nowrap shrink-0">{formatTaka(test.price)}</span>
                       </li>
                     ))}
                   </ul>
-
-                  <div className="app-panel-soft px-3.5 py-2.5 flex items-center justify-between text-[15px]">
-                    <span className="text-muted font-medium">Total</span>
-                    <strong className="text-ink tabular-nums">{formatTaka(order.total)}</strong>
+                  <div className="mt-2 pt-2 border-t border-line flex items-baseline justify-between gap-4">
+                    <span className="text-sm font-medium text-muted">
+                      {order.tests.length === 1 ? t("Total (1 test)") : t("Total ({n} tests)", { n: order.tests.length })}
+                    </span>
+                    <span className="text-[15px] font-semibold text-ink tabular-nums whitespace-nowrap shrink-0">{formatTaka(orderTotal(order))}</span>
                   </div>
+                </div>
 
-                  <div>{renderAction(order, true)}</div>
-                </li>
-              ))}
-            </ul>
-          </>
+                <div className="mt-auto pt-3 border-t border-line">
+                  {renderAction(order, true)}
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
@@ -330,20 +377,20 @@ const UserReport = () => {
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 id="lab-order-modal-title" className="app-section-title tabular-nums">
-                    Order #{selectedOrder.id.slice(0, 8)}
+                    {t("Order #{id}", { id: selectedOrder.id.slice(0, 8) })}
                   </h2>
                   <StatusBadge tone={TONE[selectedOrder.status]}>
-                    {STATUS_LABEL[selectedOrder.status] || selectedOrder.status}
+                    {t(STATUS_LABEL[selectedOrder.status] || selectedOrder.status)}
                   </StatusBadge>
                 </div>
-                <p className="text-xs font-mono text-muted break-all">
-                  ID: {selectedOrder.id}
+                <p className="text-xs tabular-nums text-muted break-all">
+                  {t("ID: {id}", { id: selectedOrder.id })}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                aria-label="Close modal"
+                aria-label={t("Close modal")}
                 className="w-11 h-11 rounded-[10px] inline-flex items-center justify-center text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer shrink-0"
               >
                 <FaTimes className="w-4 h-4" aria-hidden="true" />
@@ -352,35 +399,35 @@ const UserReport = () => {
 
             <dl className="app-panel-soft grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 text-sm">
               <div>
-                <dt className="text-[13px] text-muted font-medium">Order date</dt>
+                <dt className="text-[13px] text-muted font-medium">{t("Order date")}</dt>
                 <dd className="font-semibold text-ink mt-0.5 tabular-nums">
                   {formatDateTime(selectedOrder.createdAt)}
                 </dd>
               </div>
               <div>
-                <dt className="text-[13px] text-muted font-medium">Completed date</dt>
+                <dt className="text-[13px] text-muted font-medium">{t("Completed date")}</dt>
                 <dd className="font-semibold text-ink mt-0.5 tabular-nums">
-                  {selectedOrder.completedAt ? formatDateTime(selectedOrder.completedAt) : "Not completed yet"}
+                  {selectedOrder.completedAt ? formatDateTime(selectedOrder.completedAt) : t("Not completed yet")}
                 </dd>
               </div>
             </dl>
 
             <div className="space-y-2.5">
-              <h3 className="text-sm font-semibold text-ink">Tests ordered</h3>
+              <h3 className="text-sm font-semibold text-ink">{t("Tests ordered")}</h3>
               <ul className="divide-y divide-line border border-line rounded-[12px] bg-white">
-                {selectedOrder.tests.map((t, idx) => {
-                  const catalogItem = t.code ? catalogByCode.get(t.code) : null;
-                  const description = t.description || catalogItem?.description || null;
+                {selectedOrder.tests.map((test, idx) => {
+                  const catalogItem = test.code ? catalogByCode.get(test.code) : null;
+                  const description = test.description || catalogItem?.description || null;
                   return (
-                    <li key={t.code ?? idx} className="px-4 py-3 flex items-start justify-between gap-4">
+                    <li key={test.code ?? idx} className="px-4 py-3 flex items-start justify-between gap-4">
                       <div className="min-w-0">
-                        <p className="text-[15px] font-semibold text-ink">{t.name}</p>
+                        <p className="text-[15px] font-semibold text-ink">{test.name}</p>
                         {description && (
                           <p className="text-[13px] text-muted mt-1 leading-relaxed">{description}</p>
                         )}
                       </div>
                       <span className="text-[15px] font-semibold text-ink tabular-nums shrink-0">
-                        {formatTaka(t.price)}
+                        {formatTaka(test.price)}
                       </span>
                     </li>
                   );
@@ -389,11 +436,23 @@ const UserReport = () => {
             </div>
 
             <div className="flex items-center justify-between border-t border-line pt-4">
-              <span className="text-sm font-semibold text-muted">Total price</span>
+              <span className="text-sm font-semibold text-muted">{t("Total price")}</span>
               <span className="font-display text-lg font-bold text-ink tabular-nums">
-                {formatTaka(selectedOrder.total)}
+                {formatTaka(orderTotal(selectedOrder))}
               </span>
             </div>
+
+            {selectedOrder.status === "paid" && (
+              <p className="text-sm text-muted tabular-nums">
+                {t("Paid")} {formatTaka(selectedOrder.paidAmount)}
+              </p>
+            )}
+
+            {selectedOrder.status === "cancelled" && selectedOrder.cancelReason && (
+              <p className="text-sm text-muted">
+                {t("Reason")}: {selectedOrder.cancelReason}
+              </p>
+            )}
 
             <div className="modal-action mt-0 pt-2 flex flex-wrap justify-end gap-2.5">
               {selectedOrder.status === "pending" && (
@@ -403,13 +462,13 @@ const UserReport = () => {
                   onClick={() => handleCancel(selectedOrder)}
                   className="app-action app-action-danger"
                 >
-                  {cancelMutation.isPending && cancellingId === selectedOrder.id ? "Cancelling…" : "Cancel order"}
+                  {cancelMutation.isPending && cancellingId === selectedOrder.id ? t("Cancelling…") : t("Cancel order")}
                 </button>
               )}
               {selectedOrder.reportRecordId && (
                 <OpenRecordButton recordId={selectedOrder.reportRecordId} className="app-action">
                   <FaFilePdf className="w-4 h-4" aria-hidden="true" />
-                  Open report
+                  {t("Open report")}
                 </OpenRecordButton>
               )}
               <button
@@ -417,13 +476,13 @@ const UserReport = () => {
                 onClick={() => setSelectedOrder(null)}
                 className="app-action app-action-secondary"
               >
-                Close
+                {t("Close")}
               </button>
             </div>
           </div>
         )}
         <form method="dialog" className="modal-backdrop bg-black/40">
-          <button type="submit">close</button>
+          <button type="submit">{t("Close")}</button>
         </form>
       </dialog>
     </div>

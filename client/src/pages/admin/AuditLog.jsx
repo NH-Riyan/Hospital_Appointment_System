@@ -37,6 +37,12 @@ const ACTION_LABELS = {
   "doctor.leave_by_admin": "Day off added by admin",
   "doctor.leave_removed_by_admin": "Day off removed by admin",
   "doctor.review_removed": "Patient review removed",
+  "assistant.add": "Assistant added",
+  "assistant.remove": "Assistant removed",
+  "staff.create": "Staff account created",
+  "staff.disable": "Staff account disabled",
+  "staff.enable": "Staff account enabled",
+  "site_review.delete": "Site review deleted",
   "user.activate": "User activated",
   "user.deactivate": "User deactivated",
   "department.create": "Department created",
@@ -250,7 +256,7 @@ const AuditLog = () => {
       <div className="app-content space-y-6">
         <PageHeader
           title="Audit log"
-          description="Every admin action with time, account and IP address."
+          description="Every sensitive action by admins, staff and doctors, with time, account and IP address."
         />
 
         {/* Filters */}
@@ -263,7 +269,7 @@ const AuditLog = () => {
               maxLength={100}
               onChange={handleSearchChange}
               onClear={handleClearSearch}
-              placeholder="Search summary or admin email…"
+              placeholder="Search summary or account email…"
               className="lg:col-span-4"
             />
 
@@ -344,11 +350,11 @@ const AuditLog = () => {
             />
           ) : items.length === 0 ? (
             <EmptyState
-              title={hasFilters ? "No matching audit entries" : "No admin actions recorded yet"}
+              title={hasFilters ? "No matching audit entries" : "No actions recorded yet"}
               description={
                 hasFilters
                   ? "Try clearing or adjusting your filters."
-                  : "Administrative actions will appear here once recorded."
+                  : "Sensitive actions will appear here once recorded."
               }
               action={
                 hasFilters ? (
@@ -376,7 +382,7 @@ const AuditLog = () => {
                   <thead>
                     <tr>
                       <th>When</th>
-                      <th>Admin</th>
+                      <th>Account</th>
                       <th>Action</th>
                       <th>Details</th>
                       <th>IP</th>

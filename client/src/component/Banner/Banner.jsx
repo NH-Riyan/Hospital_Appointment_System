@@ -12,6 +12,7 @@ import { apiErrorMessage } from "../../utils/dhakaDate";
 import DoctorCard from "../Card/DoctorCard";
 import { EmptyState } from "../UI";
 import SymptomHelper from "../Symptoms/SymptomHelper";
+import useT from "../../i18n/useT";
 
 const SORT_OPTIONS = [
   { value: "name_asc", label: "Relevance / Name (A–Z)" },
@@ -37,6 +38,7 @@ const cleanParams = (params) => {
 };
 
 const Banner = () => {
+  const { t } = useT();
   // Search state lives in the URL so it can be shared, reloaded and survives back/forward.
   const [searchParams, setSearchParams] = useSearchParams();
   const { q: urlQuery, departmentId, sort, page } = cleanParams(searchParams);
@@ -145,6 +147,24 @@ const Banner = () => {
     setSearchParams({}, { replace: true });
   };
 
+  const renderDoctorStats = () => {
+    const count = verifiedDoctorCount;
+    const depts = departments.length;
+    if (depts === 0) {
+      return count === 1
+        ? t("{count} verified doctor", { count })
+        : t("{count} verified doctors", { count });
+    }
+    if (count === 1) {
+      return depts === 1
+        ? t("{count} verified doctor across {depts} department", { count, depts })
+        : t("{count} verified doctor across {depts} departments", { count, depts });
+    }
+    return depts === 1
+      ? t("{count} verified doctors across {depts} department", { count, depts })
+      : t("{count} verified doctors across {depts} departments", { count, depts });
+  };
+
   return (
     <div className="w-full">
       {/* Hero */}
@@ -160,19 +180,16 @@ const Banner = () => {
         <div className="relative z-10 flex flex-col justify-center px-5 py-10 sm:px-10 md:px-14 gap-7">
           <div className="max-w-2xl">
             <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-bold text-white leading-[1.12] tracking-[-0.025em]">
-              Find the Right Doctor,
+              {t("Find the right doctor,")}
               <br />
-              Right Away
+              {t("right away")}
             </h1>
             <p className="text-white/85 mt-3 text-base sm:text-[17px] leading-relaxed">
-              Search verified specialists across all hospital departments and book your serial online.
+              {t("Search verified specialists across all hospital departments and book your serial online.")}
             </p>
             {verifiedDoctorCount != null && (
               <p className="text-white/80 mt-2.5 text-sm font-medium tabular-nums">
-                {verifiedDoctorCount} verified doctor{verifiedDoctorCount === 1 ? "" : "s"}
-                {departments.length > 0
-                  ? ` across ${departments.length} department${departments.length === 1 ? "" : "s"}`
-                  : ""}
+                {renderDoctorStats()}
               </p>
             )}
           </div>
@@ -187,10 +204,10 @@ const Banner = () => {
                   type="button"
                   onClick={() => setSpecOpen((o) => !o)}
                   disabled={deptError}
-                  title={deptError ? "Couldn't load departments" : undefined}
+                  title={deptError ? t("Couldn't load departments") : undefined}
                   aria-expanded={specOpen}
                   aria-haspopup="listbox"
-                  className={`min-h-[44px] flex items-center justify-between sm:justify-start gap-2.5 rounded-[10px] px-3.5 py-2.5 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                  className={`min-h-[44px] flex items-center justify-between sm:justify-start gap-2.5 rounded-[10px] px-3.5 py-2.5 text-sm font-semibold transition-colors cursor-pointer shrink-0 border ${
                     selectedSpecialty
                       ? "bg-brand text-white border-brand hover:bg-brand-strong"
                       : "bg-[#eaf4f3] text-ink border-transparent hover:bg-[#dceeed]"
@@ -201,14 +218,14 @@ const Banner = () => {
                     {selectedSpecialty ? (
                       <span className="max-w-[160px] truncate">{selectedSpecialty}</span>
                     ) : (
-                      <span>{deptError ? "Departments unavailable" : "All specialties"}</span>
+                      <span>{deptError ? t("Departments unavailable") : t("All specialties")}</span>
                     )}
                   </span>
                   {selectedSpecialty ? (
                     <span
                       role="button"
                       tabIndex={0}
-                      aria-label="Clear specialty"
+                      aria-label={t("Clear specialty")}
                       onClick={clearSpecialty}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -232,8 +249,8 @@ const Banner = () => {
 
                 <input
                   type="text"
-                  aria-label="Search by doctor name"
-                  placeholder="Search by doctor name…"
+                  aria-label={t("Search by doctor name")}
+                  placeholder={t("Search by doctor name…")}
                   maxLength={100}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -244,7 +261,7 @@ const Banner = () => {
                   <span
                     className="loading loading-spinner loading-sm text-brand shrink-0 self-center"
                     role="status"
-                    aria-label="Searching"
+                    aria-label={t("Searching")}
                   />
                 )}
 
@@ -253,7 +270,7 @@ const Banner = () => {
                   className="app-action shrink-0 w-full sm:w-auto px-6"
                 >
                   <FiSearch className="text-base" aria-hidden="true" />
-                  Search
+                  {t("Search")}
                 </button>
               </form>
 
@@ -262,8 +279,8 @@ const Banner = () => {
                   <div className="p-2.5 border-b border-line">
                     <input
                       type="text"
-                      aria-label="Filter specialties"
-                      placeholder="Filter specialties…"
+                      aria-label={t("Filter specialties")}
+                      placeholder={t("Filter specialties…")}
                       value={filterQuery}
                       onChange={(e) => setFilterQuery(e.target.value)}
                       autoFocus
@@ -273,7 +290,7 @@ const Banner = () => {
                   <ul role="listbox" className="max-h-60 overflow-y-auto py-1.5 px-1.5 space-y-0.5">
                     {filtered.length === 0 && (
                       <li className="text-center text-muted text-sm py-4">
-                        No specialty found
+                        {t("No specialty found")}
                       </li>
                     )}
                     {filtered.map((dept) => (
@@ -310,10 +327,10 @@ const Banner = () => {
         <section className="mt-8 sm:mt-10 space-y-4" aria-labelledby="browse-specialty-heading">
           <div>
             <h2 id="browse-specialty-heading" className="app-section-title">
-              Browse by specialty
+              {t("Browse by specialty")}
             </h2>
             <p className="text-[15px] text-muted mt-1">
-              Select a department to view verified specialists.
+              {t("Select a department to view verified specialists.")}
             </p>
           </div>
 
@@ -342,18 +359,20 @@ const Banner = () => {
 
       {/* Search Results */}
       {hasSearch && (
-        <section className="mt-8 sm:mt-10" aria-label="Search results">
+        <section className="mt-8 sm:mt-10" aria-label={t("Search results")}>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
             <h2 className="app-section-title tabular-nums">
               {isPending || isPlaceholderData
-                ? "Searching…"
-                : `${total} doctor${total !== 1 ? "s" : ""} found`}
+                ? t("Searching…")
+                : total === 1
+                  ? t("{n} doctor found", { n: total })
+                  : t("{n} doctors found", { n: total })}
             </h2>
 
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
                 <label htmlFor="banner-sort" className="text-sm font-medium text-muted whitespace-nowrap">
-                  Sort by:
+                  {t("Sort by:")}
                 </label>
                 <select
                   id="banner-sort"
@@ -363,7 +382,7 @@ const Banner = () => {
                 >
                   {SORT_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>
-                      {o.label}
+                      {t(o.label)}
                     </option>
                   ))}
                 </select>
@@ -374,7 +393,7 @@ const Banner = () => {
                 onClick={clearAll}
                 className="app-action app-action-secondary app-action-sm"
               >
-                <IoClose aria-hidden="true" /> Clear results
+                <IoClose aria-hidden="true" /> {t("Clear results")}
               </button>
             </div>
           </div>
@@ -384,10 +403,10 @@ const Banner = () => {
               <span>{apiErrorMessage(error)}</span>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="app-action app-action-secondary app-action-sm" onClick={() => refetch()}>
-                  Try again
+                  {t("Try again")}
                 </button>
                 <button type="button" className="app-action app-action-secondary app-action-sm" onClick={clearAll}>
-                  Clear filters
+                  {t("Clear filters")}
                 </button>
               </div>
             </div>
@@ -420,8 +439,8 @@ const Banner = () => {
 
           {!isPending && !isError && results.length === 0 && (
             <EmptyState
-              title="No doctors found"
-              description="Try a different name or specialty"
+              title={t("No doctors found")}
+              description={t("Try a different name or specialty")}
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
                   {total > 0 && page > 1 && (
@@ -430,7 +449,7 @@ const Banner = () => {
                       onClick={() => updateParams({ page: "" }, { keepPage: true })}
                       className="app-action app-action-sm"
                     >
-                      Back to page 1
+                      {t("Back to page 1")}
                     </button>
                   )}
                   <button
@@ -438,7 +457,7 @@ const Banner = () => {
                     onClick={clearAll}
                     className="app-action app-action-secondary app-action-sm"
                   >
-                    Clear search
+                    {t("Clear search")}
                   </button>
                 </div>
               }
@@ -464,10 +483,10 @@ const Banner = () => {
                 disabled={page <= 1}
                 onClick={() => updateParams({ page: page - 1 }, { keepPage: true })}
               >
-                Previous
+                {t("Previous")}
               </button>
               <span className="text-sm font-medium text-muted tabular-nums">
-                Page {page} of {totalPages}
+                {t("Page {page} of {totalPages}", { page, totalPages })}
               </span>
               <button
                 type="button"
@@ -475,7 +494,7 @@ const Banner = () => {
                 disabled={page >= totalPages}
                 onClick={() => updateParams({ page: page + 1 }, { keepPage: true })}
               >
-                Next
+                {t("Next")}
               </button>
             </div>
           )}

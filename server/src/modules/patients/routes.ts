@@ -6,8 +6,17 @@ import { authenticate, requireRole } from "../../auth/middleware";
 import { appointments, labOrders, medicalRecords, patients, relationEnum, users } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isUuid } from "../../lib/ids";
+import { nullableBdPhone } from "../../lib/phone";
 import { dhakaToday, isDateString } from "../../lib/time";
 import { parse } from "../../lib/validate";
+
+// https only: it is rendered as <img src>.
+const photoUrlSchema = z
+  .string()
+  .trim()
+  .max(1000)
+  .url()
+  .refine((u) => u.startsWith("https://"), "photoUrl must be an https URL");
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
 /** Family members one account can hold, besides the account holder. */
@@ -29,6 +38,8 @@ function toDto(p: typeof patients.$inferSelect) {
     medicalHistory: p.medicalHistory ?? null,
     allergies: p.allergies ?? null,
     address: p.address ?? null,
+    // Members only; the account holder's photo is the account photo (users.photo_url).
+    ...(p.relation === "self" ? {} : { photoUrl: p.photoUrl ?? null }),
   };
 }
 
@@ -47,9 +58,9 @@ export function patientsRouter(deps: AppDeps): Router {
         .nullable(),
       gender: z.enum(["male", "female", "other"]).nullable(),
       bloodGroup: z.enum(BLOOD_GROUPS).nullable(),
-      phone: z.string().trim().max(20).nullable(),
+      phone: nullableBdPhone,
       emergencyContactName: z.string().trim().max(120).nullable(),
-      emergencyContactPhone: z.string().trim().max(20).nullable(),
+      emergencyContactPhone: nullableBdPhone,
       medicalHistory: z.string().trim().max(2000).nullable(),
       allergies: z.string().trim().max(2000).nullable(),
       address: z.string().trim().max(300).nullable(),
@@ -67,7 +78,7 @@ export function patientsRouter(deps: AppDeps): Router {
   }
 
   const memberSchema = updateSchema
-    .extend({ relation: z.enum(FAMILY_RELATIONS) })
+    .extend({ relation: z.enum(FAMILY_RELATIONS), photoUrl: photoUrlSchema.nullable() })
     .partial();
   const createMemberSchema = memberSchema.required({ fullName: true, relation: true });
 
@@ -90,7 +101,9 @@ export function patientsRouter(deps: AppDeps): Router {
       .from(patients)
       .where(eq(patients.accountUserId, req.user!.id))
       .orderBy(sql`${patients.relation} = 'self' desc`, asc(patients.createdAt));
-    res.json(rows.map(toDto));
+    const [account] = await db.select({ photoUrl: users.photoUrl }).from(users).where(eq(users.id, req.user!.id));
+    // The account holder's photo is the account photo.
+    res.json(rows.map((r) => (r.relation === "self" ? { ...toDto(r), photoUrl: account?.photoUrl ?? null } : toDto(r))));
   });
 
   router.post("/patients/family", ...guard, async (req, res) => {

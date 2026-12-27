@@ -1,4 +1,5 @@
 import { HiCheck } from "react-icons/hi2";
+import useT from "../../i18n/useT";
 
 export const WIZARD_STEPS = [
   { number: 1, label: "Pick a date" },
@@ -8,8 +9,9 @@ export const WIZARD_STEPS = [
 ];
 
 const WizardStepper = ({ currentStep, onStepClick, disabled = false, stepperRef }) => {
+  const { t } = useT();
   return (
-    <nav ref={stepperRef} aria-label="Booking steps" className="app-surface p-3.5 sm:p-4 scroll-mt-24">
+    <nav ref={stepperRef} aria-label={t("Booking steps")} className="app-surface p-3.5 sm:p-4 scroll-mt-24">
       <ol className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         {WIZARD_STEPS.map((step) => {
           const isDone = step.number < currentStep;
@@ -36,11 +38,11 @@ const WizardStepper = ({ currentStep, onStepClick, disabled = false, stepperRef 
                 {isDone ? <HiCheck className="w-4 h-4" /> : step.number}
               </span>
               <span
-                className={`min-w-0 text-left text-[13px] sm:text-sm font-semibold leading-snug truncate ${
+                className={`min-w-0 text-left text-[13px] sm:text-sm font-semibold leading-snug ${
                   isCurrent || isDone ? "text-ink" : "text-muted"
                 }`}
               >
-                {step.label}
+                {t(step.label)}
               </span>
             </>
           );
@@ -52,7 +54,7 @@ const WizardStepper = ({ currentStep, onStepClick, disabled = false, stepperRef 
                   type="button"
                   disabled={disabled}
                   onClick={() => onStepClick(step.number)}
-                  aria-label={`Go back to step ${step.number}: ${step.label}`}
+                  aria-label={t("Go back to step {n}: {label}", { n: step.number, label: t(step.label) })}
                   className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-[10px] border transition-[transform,background-color,border-color] duration-150 ease-out ${cardClass}`}
                 >
                   {content}

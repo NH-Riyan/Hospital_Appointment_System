@@ -26,6 +26,7 @@ import {
 } from "../../utils/dhakaDate";
 import { doctorDisplayName, getInitials } from "../../utils/doctorName";
 import { formatTime12 } from "../../utils/time12";
+import { formatSerial } from "../../utils/serial";
 
 const STORAGE_KEY = "assistant_selected_doctor";
 
@@ -43,24 +44,6 @@ function storeDoctorId(id) {
   } catch {
     // Ignore storage errors (e.g. private mode).
   }
-}
-
-function formatDob(dob) {
-  if (typeof dob !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return "";
-  const [y, m, d] = dob.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(Date.UTC(y, m - 1, d)));
-}
-
-function formatGender(gender) {
-  if (!gender || typeof gender !== "string") return "";
-  const trimmed = gender.trim();
-  if (!trimmed) return "";
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
 }
 
 function formatCheckedInTime(isoStr) {
@@ -88,7 +71,8 @@ function matchesSearch(item, rawQuery) {
 
   // 2. Patient code match (case-insensitive, e.g. "p-000007" or "000007"). Needs 4+ characters so a
   // short serial like "7" does not also match every code containing a 7.
-  if (qLower.replace(/^#/, "").length >= 4 && (patient.patientCode || "").toLowerCase().includes(qLower)) {
+  const codeQuery = qLower.replace(/^#/, "");
+  if (codeQuery.length >= 4 && (patient.patientCode || "").toLowerCase().includes(codeQuery)) {
     return true;
   }
 
@@ -149,8 +133,9 @@ function actionErrorBangla(err) {
   return apiErrorMessage(err, "কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।");
 }
 
-function DoctorAvatarInline({ name, photoUrl }) {
+function DoctorAvatarInline({ name, photoUrl, size = "md" }) {
   const [failed, setFailed] = useState(false);
+  const box = size === "sm" ? "w-9 h-9 text-xs" : "w-11 h-11 text-sm";
 
   useEffect(() => {
     setFailed(false);
@@ -162,7 +147,7 @@ function DoctorAvatarInline({ name, photoUrl }) {
         src={photoUrl}
         alt=""
         onError={() => setFailed(true)}
-        className="w-11 h-11 rounded-full object-cover ring-1 ring-line bg-canvas shrink-0"
+        className={`${box} rounded-full object-cover ring-1 ring-line bg-canvas shrink-0`}
       />
     );
   }
@@ -170,7 +155,7 @@ function DoctorAvatarInline({ name, photoUrl }) {
   return (
     <span
       aria-hidden="true"
-      className="w-11 h-11 rounded-full bg-brand-soft ring-1 ring-line text-brand-strong flex items-center justify-center text-sm font-bold shrink-0 select-none"
+      className={`${box} rounded-full bg-brand-soft ring-1 ring-line text-brand-strong flex items-center justify-center font-bold shrink-0 select-none`}
     >
       {getInitials(name, "D")}
     </span>
@@ -208,6 +193,50 @@ function renderStatusBadge(item) {
   return <StatusBadge tone="neutral">{item.status}</StatusBadge>;
 }
 
+// The serial tile at the start of each row; its colour says where the patient is.
+const TOKEN_STYLE = {
+  in_progress: "bg-brand text-white border-brand",
+  checked_in: "bg-[#e6f4ec] text-success border-[#bfe0cd]",
+  booked: "bg-surface text-ink border-line",
+  no_show: "bg-warn-soft text-warn border-[#f0d7ac]",
+  completed: "bg-canvas text-muted border-line",
+  cancelled: "bg-canvas text-muted border-line line-through",
+};
+
+// Status filters above the list. "waiting" covers booked patients who have not arrived yet.
+const FILTERS = [
+  ["all", "All"],
+  ["booked", "Waiting"],
+  ["checked_in", "Arrived"],
+  ["in_progress", "With doctor"],
+  ["completed", "Seen"],
+  ["no_show", "Not here"],
+  ["cancelled", "Cancelled"],
+];
+
+const ghostAction =
+  "inline-flex items-center justify-center min-h-[44px] px-3 rounded-[10px] text-[15px] font-medium text-muted hover:text-ink hover:bg-canvas disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer";
+
+// A day count that also filters the list to the patients it counts.
+function DeskCount({ label, value, tone, active, onClick }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`min-w-0 rounded-xl px-1.5 py-2.5 text-center sm:px-3 sm:py-3 transition-colors cursor-pointer lg:text-left ${
+        active ? "bg-brand-soft shadow-[inset_0_0_0_1px_var(--color-brand)]" : "hover:bg-canvas"
+      }`}
+    >
+      <span className="flex items-center justify-center gap-1.5 whitespace-nowrap text-[12px] text-muted sm:text-[13px] lg:justify-start">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${tone}`} aria-hidden="true" />
+        {label}
+      </span>
+      <span className="mt-0.5 block font-display text-2xl font-semibold tabular-nums text-ink">{value}</span>
+    </button>
+  );
+}
+
 const AssistantHome = () => {
   const { me } = useMe();
   const queryClient = useQueryClient();
@@ -218,11 +247,15 @@ const AssistantHome = () => {
   const [selectedDate, setSelectedDate] = useState(today);
   const [selectedDoctorId, setSelectedDoctorId] = useState(readStoredDoctorId);
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [actionError, setActionError] = useState("");
-  const [pendingRow, setPendingRow] = useState(null); // { id, action }
+  // Rows waiting on the server, by appointment id -> action. Several rows can be in flight at once.
+  const [pendingRows, setPendingRows] = useState({});
   const [highlightedId, setHighlightedId] = useState(null);
 
   const searchInputRef = useRef(null);
+  // Focusing the search on a phone would scroll past the panel and pop the keyboard up.
+  const [wideScreen] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches);
   const highlightTimerRef = useRef(null);
 
   const doctors = useMemo(
@@ -275,21 +308,41 @@ const AssistantHome = () => {
     return [...active, ...cancelled];
   }, [items]);
 
+  const statusCounts = useMemo(() => {
+    const counts = { all: items.length };
+    for (const item of items) counts[item.status] = (counts[item.status] || 0) + 1;
+    return counts;
+  }, [items]);
+
   const filteredItems = useMemo(() => {
-    if (!query.trim()) return sortedItems;
-    return sortedItems.filter((item) => matchesSearch(item, query));
-  }, [sortedItems, query]);
+    let list = sortedItems;
+    if (statusFilter !== "all") list = list.filter((item) => item.status === statusFilter);
+    if (query.trim()) list = list.filter((item) => matchesSearch(item, query));
+    return list;
+  }, [sortedItems, query, statusFilter]);
+
+  // Who is with the doctor now, and who should be called next (arrived first, then booked).
+  const boardReady = !dayQuery.isLoading && !dayQuery.isError;
+  const withDoctor = items.find((item) => item.status === "in_progress") || null;
+  const nextUp = useMemo(() => {
+    const bySerial = (a, b) => a.serialNo - b.serialNo;
+    const arrived = items.filter((i) => i.status === "checked_in").sort(bySerial);
+    if (arrived.length) return arrived[0];
+    return items.filter((i) => i.status === "booked").sort(bySerial)[0] || null;
+  }, [items]);
 
   const handleSelectDoctor = (nextId) => {
     setSelectedDoctorId(nextId);
     storeDoctorId(nextId);
     setActionError("");
     setQuery("");
+    setStatusFilter("all");
   };
 
   const handleChangeDate = (nextDate) => {
     setSelectedDate(nextDate);
     setActionError("");
+    setStatusFilter("all");
   };
 
   const triggerHighlight = (id) => {
@@ -301,44 +354,44 @@ const AssistantHome = () => {
     }, 2000);
   };
 
-  const runAction = (item, action) => {
-    if (pendingRow?.id === item.id || !isToday) return;
+  // mutateAsync, not mutate: a second mutate() before the first settles drops the first call's
+  // callbacks, which would leave that row stuck as pending.
+  const runAction = async (item, action) => {
+    if (pendingRows[item.id] || !isToday) return;
 
     const hadSearch = query.trim().length > 0;
     setActionError("");
-    setPendingRow({ id: item.id, action });
+    setPendingRows((prev) => ({ ...prev, [item.id]: action }));
 
-    actionMutation.mutate(
-      { id: item.id, action },
-      {
-        onSuccess: () => {
-          if (action === "check-in") {
-            if (hadSearch) {
-              setQuery("");
-              setTimeout(() => {
-                searchInputRef.current?.focus();
-              }, 0);
-            }
-            triggerHighlight(item.id);
-          }
-        },
-        onError: (err) => {
-          const code = err?.response?.data?.error?.code;
-          const status = err?.response?.status;
-          setActionError(actionErrorBangla(err));
-          if (code === "invalid_transition") {
-            dayQuery.refetch();
-          }
-          if (status === 404) {
-            queryClient.invalidateQueries({ queryKey: ["assistantDoctors"] });
-            queryClient.invalidateQueries({ queryKey: ["me"] });
-          }
-        },
-        onSettled: () => {
-          setPendingRow((prev) => (prev?.id === item.id ? null : prev));
-        },
-      },
-    );
+    try {
+      await actionMutation.mutateAsync({ id: item.id, action });
+      if (action === "check-in") {
+        if (hadSearch) {
+          setQuery("");
+          setTimeout(() => {
+            searchInputRef.current?.focus();
+          }, 0);
+        }
+        triggerHighlight(item.id);
+      }
+    } catch (err) {
+      const code = err?.response?.data?.error?.code;
+      const status = err?.response?.status;
+      setActionError(actionErrorBangla(err));
+      if (code === "invalid_transition") {
+        dayQuery.refetch();
+      }
+      if (status === 404) {
+        queryClient.invalidateQueries({ queryKey: ["assistantDoctors"] });
+        queryClient.invalidateQueries({ queryKey: ["me"] });
+      }
+    } finally {
+      setPendingRows((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
   };
 
   if (doctors.length === 0 && doctorsQuery.isLoading) {
@@ -377,132 +430,97 @@ const AssistantHome = () => {
 
   const hasQuery = query.trim().length > 0;
   const dayErrorIs404 = dayQuery.error?.response?.status === 404;
+  const isFiltered = hasQuery || statusFilter !== "all";
+  const clearFilters = () => {
+    setQuery("");
+    setStatusFilter("all");
+    searchInputRef.current?.focus();
+  };
+
+  const callNextBlocked = !isToday
+    ? "Calling works for today only."
+    : withDoctor
+      ? `The doctor is with #${formatSerial(withDoctor.serialNo)}. Call the next patient when that visit ends.`
+      : "";
+  const nextPending = nextUp ? pendingRows[nextUp.id] : "";
 
   return (
     <div className="app-content space-y-4 sm:space-y-5">
-      {/* Header: doctor, date, live stats */}
-      <section className="app-surface p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <DoctorAvatarInline
-              name={activeDoctor.name}
-              photoUrl={activeDoctor.photoUrl}
-            />
-            <div className="min-w-0">
-              <h1 className="font-display text-lg sm:text-xl font-bold text-ink truncate leading-tight">
-                {doctorDisplayName(activeDoctor.name)}
-              </h1>
-              {activeDoctor.specialty && (
-                <p className="text-sm text-muted truncate">
-                  {activeDoctor.specialty}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {doctors.length > 1 && (
-            <div className="sm:w-64 shrink-0">
-              <label htmlFor="assistant-doctor-select" className="sr-only">
-                Choose doctor
-              </label>
-              <select
-                id="assistant-doctor-select"
-                className="app-input"
-                value={activeDoctorId}
-                onChange={(e) => handleSelectDoctor(e.target.value)}
-              >
-                {doctors.map((doc) => (
-                  <option key={doc.id} value={doc.id}>
-                    {doctorDisplayName(doc.name)}
-                    {doc.specialty ? ` (${doc.specialty})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+      {/* Page header: whose desk, and which day */}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-semibold text-ink sm:text-[28px]">Front desk</h1>
+          <p className="mt-0.5 truncate text-[15px] text-muted">
+            {doctorDisplayName(activeDoctor.name)}
+            {activeDoctor.specialty ? `, ${activeDoctor.specialty}` : ""}
+          </p>
         </div>
 
-        {/* Date switcher */}
-        <div className="space-y-2 border-t border-line pt-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-label="Previous day"
-                onClick={() => handleChangeDate(addDays(selectedDate, -1))}
-                className="inline-flex items-center justify-center w-11 h-11 rounded-[10px] border border-line bg-white text-ink hover:bg-canvas transition-colors cursor-pointer"
-              >
-                <HiOutlineChevronLeft className="w-5 h-5" aria-hidden="true" />
-              </button>
-
-              <div className="px-2.5 sm:px-3 text-center min-w-[140px]">
-                <span className="text-sm sm:text-[15px] font-semibold text-ink tabular-nums">
-                  {isToday
-                    ? `Today, ${formatDateLabel(selectedDate)}`
-                    : formatDateLabel(selectedDate)}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Next day"
-                onClick={() => handleChangeDate(addDays(selectedDate, 1))}
-                className="inline-flex items-center justify-center w-11 h-11 rounded-[10px] border border-line bg-white text-ink hover:bg-canvas transition-colors cursor-pointer"
-              >
-                <HiOutlineChevronRight className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            {!isToday && (
-              <button
-                type="button"
-                onClick={() => handleChangeDate(today)}
-                className="app-action app-action-secondary app-action-sm"
-              >
-                Today
-              </button>
-            )}
-          </div>
-
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Previous day"
+            onClick={() => handleChangeDate(addDays(selectedDate, -1))}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] border border-line bg-surface text-ink hover:bg-canvas transition-colors cursor-pointer"
+          >
+            <HiOutlineChevronLeft className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <span className="min-w-[140px] px-1 text-center text-[15px] font-semibold tabular-nums text-ink" aria-live="polite">
+            {isToday ? `Today, ${formatDateLabel(selectedDate)}` : formatDateLabel(selectedDate)}
+          </span>
+          <button
+            type="button"
+            aria-label="Next day"
+            onClick={() => handleChangeDate(addDays(selectedDate, 1))}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] border border-line bg-surface text-ink hover:bg-canvas transition-colors cursor-pointer"
+          >
+            <HiOutlineChevronRight className="h-5 w-5" aria-hidden="true" />
+          </button>
           {!isToday && (
-            <p className="text-xs text-muted">
-              Viewing another day (read-only). Actions are available for today
-              only.
-            </p>
+            <button type="button" onClick={() => handleChangeDate(today)} className="app-action app-action-secondary app-action-sm ml-1">
+              Today
+            </button>
           )}
         </div>
+      </header>
 
-        {/* Slim stats bar */}
-        <div
-          className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-sm tabular-nums"
-          aria-label="Queue summary"
-        >
-          <span className="font-semibold text-ink">
-            {stats.nowServing != null
-              ? `Now with the doctor: #${stats.nowServing}`
-              : "Nobody with the doctor"}
-          </span>
-          <span className="text-muted">
-            Waiting <strong className="text-ink">{stats.waiting}</strong>
-          </span>
-          <span className="text-muted">
-            Arrived <strong className="text-ink">{stats.checkedIn}</strong>
-          </span>
-          <span className="text-muted">
-            Seen <strong className="text-ink">{stats.completed}</strong>
-          </span>
-          <span className="text-muted">
-            Not here <strong className="text-ink">{stats.skipped}</strong>
-          </span>
-        </div>
-      </section>
+      {/* Doctor switcher: one tab per doctor (an assistant works for up to 3) */}
+      {doctors.length > 1 ? (
+        <nav aria-label="Choose doctor" className={`grid gap-2 ${doctors.length === 2 ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3"}`}>
+          {doctors.map((doc) => {
+            const active = doc.id === activeDoctorId;
+            return (
+              <button
+                key={doc.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectDoctor(doc.id)}
+                className={`flex min-h-[56px] min-w-0 items-center gap-2.5 rounded-2xl border px-3 py-2 text-left sm:gap-3 sm:px-3.5 sm:py-2.5 transition-colors cursor-pointer ${
+                  active
+                    ? "border-brand bg-surface shadow-[inset_0_0_0_1px_var(--color-brand)]"
+                    : "border-line bg-surface/70 hover:bg-surface"
+                }`}
+              >
+                <DoctorAvatarInline name={doc.name} photoUrl={doc.photoUrl} size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className={`block truncate text-[15px] font-semibold ${active ? "text-brand-strong" : "text-ink"}`}>
+                    {doctorDisplayName(doc.name)}
+                  </span>
+                  {doc.specialty && <span className="block truncate text-[13px] text-muted">{doc.specialty}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
+
+      {!isToday && (
+        <p className="app-notice text-sm">Viewing another day. You can look, but check-in and calling work for today only.</p>
+      )}
 
       {/* Dismissible action error banner */}
       {actionError && (
-        <div
-          role="alert"
-          className="app-notice app-notice-danger flex items-start justify-between gap-3"
-        >
+        <div role="alert" className="app-notice app-notice-danger flex items-start justify-between gap-3">
           <span className="text-sm font-medium">{actionError}</span>
           <button
             type="button"
@@ -515,264 +533,305 @@ const AssistantHome = () => {
         </div>
       )}
 
-      {/* Search box */}
-      <section className="app-surface p-4 sm:p-5 space-y-2">
-        <label
-          htmlFor="assistant-patient-search"
-          className="app-label text-[15px] font-semibold"
-        >
-          Find a patient
-        </label>
-        <div className="relative">
-          <HiOutlineMagnifyingGlass
-            className="w-5 h-5 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            ref={searchInputRef}
-            id="assistant-patient-search"
-            type="search"
-            autoFocus={isToday}
-            autoComplete="off"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Name, phone or serial"
-            className="app-input min-h-[52px] pl-11 pr-12 text-base"
-          />
-          {hasQuery && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={() => {
-                setQuery("");
-                searchInputRef.current?.focus();
-              }}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-[8px] text-muted hover:text-ink hover:bg-canvas absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors cursor-pointer"
-            >
-              <HiOutlineXMark className="w-5 h-5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        {hasQuery && (
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <p className="text-xs font-medium text-muted tabular-nums">
-              {filteredItems.length}{" "}
-              {filteredItems.length === 1 ? "match" : "matches"}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                searchInputRef.current?.focus();
-              }}
-              className="text-xs font-semibold text-brand hover:underline min-h-[32px] px-2 cursor-pointer"
-            >
-              Clear
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* Appointment list */}
-      {dayQuery.isLoading ? (
-        <LoadingState label="Loading appointments" />
-      ) : dayQuery.isError ? (
-        <ErrorState
-          title="Could not load appointments"
-          description={
-            dayErrorIs404
-              ? "এই ডাক্তারের লিস্ট আর দেখা যাচ্ছে না।"
-              : apiErrorMessage(
-                  dayQuery.error,
-                  "Check your connection and try again.",
-                )
-          }
-          onRetry={dayQuery.refetch}
-        />
-      ) : sortedItems.length === 0 ? (
-        <EmptyState title="No appointments for this day." />
-      ) : filteredItems.length === 0 ? (
-        <div className="app-surface p-6 text-center space-y-3">
-          <p className="text-sm font-semibold text-ink">No matching patients</p>
-          <p className="text-sm text-muted">
-            Check the spelling, phone digits, or serial number.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              searchInputRef.current?.focus();
-            }}
-            className="app-action app-action-secondary app-action-sm"
-          >
-            Clear search
-          </button>
-        </div>
-      ) : (
-        <ul
-          className="app-surface divide-y divide-line overflow-hidden"
-          role="list"
-        >
-          {filteredItems.map((item) => {
-            const patient = item.patient || {};
-            const isCancelled = item.status === "cancelled";
-            const isCompleted = item.status === "completed";
-            const isInProgress = item.status === "in_progress";
-            const isWaiting =
-              item.status === "booked" || item.status === "checked_in";
-            const isRowPending = pendingRow?.id === item.id;
-            const isHighlighted = highlightedId === item.id;
-            const pendingAction = isRowPending ? pendingRow.action : "";
-
-            const dobText = formatDob(patient.dob);
-            const genderText = formatGender(patient.gender);
-            const identityParts = [
-              patient.age != null ? `${patient.age} y` : "",
-              genderText,
-              dobText ? `born ${dobText}` : "",
-            ].filter(Boolean);
-
-            const phones = [
-              ...new Set(
-                (Array.isArray(patient.phones) ? patient.phones : []).filter(
-                  Boolean,
-                ),
-              ),
-            ];
-            const estTime =
-              isWaiting && item.estimatedTime
-                ? formatTime12(item.estimatedTime)
-                : "";
-
-            const showActions = isToday && !isCancelled && !isCompleted;
-
-            return (
-              <li
-                key={item.id}
-                className={`p-3.5 sm:p-4 motion-safe:transition-colors motion-safe:duration-300 ${
-                  isHighlighted
-                    ? "bg-brand-soft"
-                    : isInProgress
-                      ? "bg-brand-soft/40"
-                      : ""
-                } ${isCancelled ? "opacity-60" : ""}`}
+      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,350px)]">
+        {/* Now / next panel: on top on phones, a sticky column on desktop */}
+        <aside aria-label="Now and next" className="grid grid-cols-2 gap-3 lg:order-last lg:sticky lg:top-24 lg:grid-cols-1">
+          <section aria-labelledby="desk-now" className="min-w-0 rounded-[20px] bg-navy p-3.5 text-white sm:p-4 shadow-[0_10px_30px_rgb(22_61_75/0.16)]">
+            <h2 id="desk-now" className="text-[13px] font-medium text-white/70">With the doctor</h2>
+            <div className="mt-2.5 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3.5">
+              <span
+                className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl font-display text-[22px] font-bold tabular-nums sm:h-16 sm:w-16 sm:text-[28px] ${
+                  boardReady && withDoctor ? "bg-brand text-white" : "border border-dashed border-white/25 text-white/40"
+                }`}
               >
-                <div className="flex items-start gap-3 sm:gap-4">
-                  {/* Dominant serial */}
-                  <div
-                    className={`w-[54px] sm:w-[62px] shrink-0 pt-0.5 font-display text-2xl sm:text-[28px] font-bold leading-none tabular-nums ${
-                      isCancelled
-                        ? "text-muted line-through"
-                        : isInProgress
-                          ? "text-brand"
-                          : "text-ink"
+                {boardReady && withDoctor ? formatSerial(withDoctor.serialNo) : "--"}
+              </span>
+              <span className="min-w-0">
+                <span className="block line-clamp-2 break-words font-display text-[15px] font-semibold leading-snug sm:truncate sm:text-lg">
+                  {!boardReady ? "…" : withDoctor ? withDoctor.patient?.fullName || "Patient" : "Nobody right now"}
+                </span>
+                {boardReady && withDoctor?.patient?.patientCode && (
+                  <span className="block text-[13px] tabular-nums text-white/60">{withDoctor.patient.patientCode}</span>
+                )}
+              </span>
+            </div>
+          </section>
+
+          <section aria-labelledby="desk-next" className="app-surface min-w-0 p-3.5 sm:p-4">
+            <h2 id="desk-next" className="text-[13px] font-medium text-muted">Next to call</h2>
+            <div className="mt-2.5 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3.5">
+              <span
+                className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl border font-display text-[22px] font-bold tabular-nums sm:h-14 sm:w-14 sm:text-2xl ${
+                  boardReady && nextUp ? TOKEN_STYLE[nextUp.status] || TOKEN_STYLE.booked : "border-dashed border-line text-muted"
+                }`}
+              >
+                {boardReady && nextUp ? formatSerial(nextUp.serialNo) : "--"}
+              </span>
+              <span className="min-w-0">
+                <span className="block line-clamp-2 break-words text-[15px] font-semibold leading-snug text-ink sm:truncate sm:text-base">
+                  {!boardReady ? "…" : nextUp ? nextUp.patient?.fullName || "Patient" : "Nobody waiting"}
+                </span>
+                {boardReady && nextUp && (
+                  <span className={`block text-[13px] ${nextUp.status === "checked_in" ? "text-success" : "text-warn"}`}>
+                    {nextUp.status === "checked_in" ? "Arrived, ready to call" : "Not arrived yet"}
+                  </span>
+                )}
+              </span>
+            </div>
+            {boardReady && nextUp && (
+              <>
+                <button
+                  type="button"
+                  disabled={Boolean(callNextBlocked) || Boolean(nextPending)}
+                  onClick={() => runAction(nextUp, "start")}
+                  aria-describedby={callNextBlocked ? "desk-next-hint" : undefined}
+                  className="app-action mt-3.5 w-full"
+                >
+                  {nextPending === "start" ? "Calling…" : `Call #${formatSerial(nextUp.serialNo)} in`}
+                </button>
+                {callNextBlocked && (
+                  <p id="desk-next-hint" className="app-help mt-2">
+                    {callNextBlocked}
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+
+          <div aria-label="Day summary, press a count to list those patients" role="group" className="app-surface col-span-2 grid grid-cols-4 gap-1 p-1.5 lg:col-span-1 lg:grid-cols-2">
+            {[
+              ["booked", "Waiting", stats.waiting, "bg-[#d9902f]"],
+              ["checked_in", "Arrived", stats.checkedIn, "bg-success"],
+              ["completed", "Seen", stats.completed, "bg-muted"],
+              ["no_show", "Not here", stats.skipped, "bg-danger"],
+            ].map(([key, label, value, tone]) => (
+              <DeskCount
+                key={key}
+                label={label}
+                value={boardReady ? value : "–"}
+                tone={tone}
+                active={statusFilter === key}
+                onClick={() => setStatusFilter(statusFilter === key ? "all" : key)}
+              />
+            ))}
+          </div>
+          <p className="app-help col-span-2 px-1 lg:col-span-1">Arrived and Not here come from your Check in and Not here buttons. Press a count to see those patients.</p>
+        </aside>
+
+        {/* Appointments: search + status filter, then the list */}
+        <section className="app-surface min-w-0 overflow-hidden" aria-labelledby="assistant-list-title">
+          <div className="space-y-3 border-b border-line p-4 sm:p-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="assistant-list-title" className="font-display text-lg font-semibold text-ink">
+                Appointments
+              </h2>
+              <p className="text-sm tabular-nums text-muted">
+                {isFiltered ? `${filteredItems.length} of ${items.length} shown` : `${items.length} ${items.length === 1 ? "appointment" : "appointments"}`}
+              </p>
+            </div>
+
+            <div className="relative">
+              <label htmlFor="assistant-patient-search" className="sr-only">
+                Find a patient
+              </label>
+              <HiOutlineMagnifyingGlass
+                className="w-5 h-5 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchInputRef}
+                id="assistant-patient-search"
+                type="search"
+                autoFocus={isToday && wideScreen}
+                autoComplete="off"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Find a patient by name, phone or serial"
+                className="app-input min-h-[50px]! pl-11! pr-12! text-base!"
+              />
+              {hasQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setQuery("");
+                    searchInputRef.current?.focus();
+                  }}
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-[8px] text-muted hover:text-ink hover:bg-canvas absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors cursor-pointer"
+                >
+                  <HiOutlineXMark className="w-5 h-5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by status">
+              {FILTERS.map(([key, label]) => {
+                const count = statusCounts[key] || 0;
+                if (key !== "all" && count === 0 && statusFilter !== key) return null;
+                const active = statusFilter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setStatusFilter(key)}
+                    className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors cursor-pointer ${
+                      active ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink/80 hover:bg-canvas"
                     }`}
                   >
-                    #{item.serialNo}
-                  </div>
+                    {label}
+                    <span className={`tabular-nums ${active ? "text-white/70" : "text-muted"}`}>{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-                  {/* Details + actions */}
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-base font-semibold text-ink leading-snug break-words">
-                        {patient.fullName || "Patient"}
-                      </span>
-                      {renderStatusBadge(item)}
-                      {item.type === "report_review" && (
-                        <StatusBadge tone="neutral">Report review</StatusBadge>
+          {dayQuery.isLoading ? (
+            <div className="p-4">
+              <LoadingState label="Loading appointments" />
+            </div>
+          ) : dayQuery.isError ? (
+            <div className="p-4">
+              <ErrorState
+                title="Could not load appointments"
+                description={
+                  dayErrorIs404
+                    ? "এই ডাক্তারের লিস্ট আর দেখা যাচ্ছে না।"
+                    : apiErrorMessage(dayQuery.error, "Check your connection and try again.")
+                }
+                onRetry={dayQuery.refetch}
+              />
+            </div>
+          ) : sortedItems.length === 0 ? (
+            <p className="px-5 py-10 text-center text-sm text-muted">No appointments for this day.</p>
+          ) : filteredItems.length === 0 ? (
+            <div className="space-y-3 px-5 py-10 text-center">
+              <p className="text-sm font-semibold text-ink">No matching patients</p>
+              <p className="text-sm text-muted">Check the spelling, phone digits or serial number, or clear the filter.</p>
+              <button type="button" onClick={clearFilters} className="app-action app-action-secondary app-action-sm">
+                Show everyone
+              </button>
+            </div>
+          ) : (
+            <ul className="divide-y divide-line" role="list">
+              {filteredItems.map((item) => {
+                const patient = item.patient || {};
+                const isCancelled = item.status === "cancelled";
+                const isCompleted = item.status === "completed";
+                const isInProgress = item.status === "in_progress";
+                const isWaiting = item.status === "booked" || item.status === "checked_in";
+                const isRowPending = Boolean(pendingRows[item.id]);
+                const isHighlighted = highlightedId === item.id;
+                const pendingAction = pendingRows[item.id] || "";
+
+                const phones = [...new Set((Array.isArray(patient.phones) ? patient.phones : []).filter(Boolean))];
+                const estTime = isWaiting && item.estimatedTime ? formatTime12(item.estimatedTime) : "";
+                const showActions = isToday && !isCancelled && !isCompleted;
+
+                return (
+                  <li
+                    key={item.id}
+                    className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 gap-y-3 px-4 py-4 sm:gap-x-4 sm:px-5 xl:grid-cols-[auto_minmax(0,1fr)_auto] xl:items-center motion-safe:transition-colors motion-safe:duration-300 ${
+                      isHighlighted ? "bg-brand-soft" : isInProgress ? "bg-brand-soft/50" : ""
+                    } ${isCancelled ? "opacity-65" : ""}`}
+                  >
+                    {/* Serial token */}
+                    <span
+                      className={`grid h-14 w-14 place-items-center rounded-xl border font-display text-2xl font-bold tabular-nums ${
+                        TOKEN_STYLE[item.status] || TOKEN_STYLE.booked
+                      }`}
+                      aria-label={`Serial ${formatSerial(item.serialNo)}`}
+                    >
+                      {formatSerial(item.serialNo)}
+                    </span>
+
+                    {/* Who, then contact and timing as labelled facts */}
+                    <div className="min-w-0 self-center">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="break-words font-display text-[17px] font-semibold leading-snug text-ink">
+                          {patient.fullName || "Patient"}
+                        </span>
+                        {renderStatusBadge(item)}
+                        {item.type === "report_review" && <StatusBadge tone="neutral">Report review</StatusBadge>}
+                      </div>
+                      {patient.patientCode && (
+                        <p className="mt-0.5 text-sm tabular-nums text-muted">
+                          <span className="sr-only">Patient ID </span>
+                          {patient.patientCode}
+                        </p>
+                      )}
+
+                      {(patient.age != null || phones.length > 0 || estTime) && (
+                        <dl className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                          {patient.age != null && (
+                            <div className="flex gap-1.5">
+                              <dt className="text-muted">Age</dt>
+                              <dd className="tabular-nums text-ink">{patient.age} y</dd>
+                            </div>
+                          )}
+                          {phones.length > 0 && (
+                            <div className="flex gap-1.5">
+                              <dt className="text-muted">Phone</dt>
+                              <dd className="font-medium tabular-nums text-ink">
+                                {phones.map((ph, i) => (
+                                  <span key={ph}>
+                                    {i > 0 && " / "}
+                                    <a href={`tel:${ph}`} className="hover:text-brand hover:underline">
+                                      {ph}
+                                    </a>
+                                  </span>
+                                ))}
+                              </dd>
+                            </div>
+                          )}
+                          {estTime && (
+                            <div className="flex gap-1.5">
+                              <dt className="text-muted">Expected</dt>
+                              <dd className="tabular-nums text-ink">{estTime}</dd>
+                            </div>
+                          )}
+                        </dl>
                       )}
                     </div>
 
-                    {identityParts.length > 0 && (
-                      <p className="text-[13px] text-muted leading-snug">
-                        {identityParts.join(" · ")}
-                      </p>
-                    )}
-
-                    {(phones.length > 0 || patient.patientCode || estTime) && (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted tabular-nums">
-                        {phones.length > 0 && (
-                          <span className="font-medium text-ink/90">
-                            {phones.join(" / ")}
-                          </span>
-                        )}
-                        {patient.patientCode && (
-                          <span className="font-mono text-xs text-muted">
-                            {patient.patientCode}
-                          </span>
-                        )}
-                        {estTime && <span>Est. {estTime}</span>}
-                      </div>
-                    )}
-
+                    {/* Actions */}
                     {showActions && (
-                      <div className="flex flex-wrap items-center gap-2 pt-2">
+                      <div className="col-span-2 flex flex-wrap items-center gap-1.5 sm:col-span-1 sm:col-start-2 xl:col-start-auto xl:justify-end">
                         {item.status === "booked" && (
                           <>
-                            <button
-                              type="button"
-                              disabled={isRowPending}
-                              onClick={() => runAction(item, "check-in")}
-                              className="app-action min-h-[42px] px-4 py-2 text-sm"
-                            >
-                              {pendingAction === "check-in"
-                                ? "Checking in…"
-                                : "Check in"}
+                            <button type="button" disabled={isRowPending} onClick={() => runAction(item, "check-in")} className="app-action">
+                              {pendingAction === "check-in" ? "Checking in…" : "Check in"}
                             </button>
                             <button
                               type="button"
                               disabled={isRowPending}
                               onClick={() => runAction(item, "start")}
-                              className="app-action app-action-secondary min-h-[42px] px-4 py-2 text-sm"
+                              className="app-action app-action-secondary"
                             >
-                              {pendingAction === "start"
-                                ? "Calling…"
-                                : "Call in"}
+                              {pendingAction === "start" ? "Calling…" : "Call in"}
                             </button>
-                            <button
-                              type="button"
-                              disabled={isRowPending}
-                              onClick={() => runAction(item, "skip")}
-                              className="inline-flex items-center justify-center min-h-[42px] px-3 rounded-[10px] text-sm font-medium text-muted hover:text-ink hover:bg-canvas disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                            >
-                              {pendingAction === "skip"
-                                ? "Saving…"
-                                : "Not here"}
+                            <button type="button" disabled={isRowPending} onClick={() => runAction(item, "skip")} className={ghostAction}>
+                              {pendingAction === "skip" ? "Saving…" : "Not here"}
                             </button>
                           </>
                         )}
 
                         {item.status === "checked_in" && (
                           <>
-                            <button
-                              type="button"
-                              disabled={isRowPending}
-                              onClick={() => runAction(item, "start")}
-                              className="app-action min-h-[42px] px-4 py-2 text-sm"
-                            >
-                              {pendingAction === "start"
-                                ? "Calling…"
-                                : "Call in"}
+                            <button type="button" disabled={isRowPending} onClick={() => runAction(item, "start")} className="app-action">
+                              {pendingAction === "start" ? "Calling…" : "Call in"}
                             </button>
                             <button
                               type="button"
                               disabled={isRowPending}
                               onClick={() => runAction(item, "undo-check-in")}
-                              className="inline-flex items-center justify-center min-h-[42px] px-3 rounded-[10px] text-sm font-medium text-muted hover:text-ink hover:bg-canvas disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              className={ghostAction}
                             >
-                              {pendingAction === "undo-check-in"
-                                ? "Undoing…"
-                                : "Undo check-in"}
+                              {pendingAction === "undo-check-in" ? "Undoing…" : "Undo check-in"}
                             </button>
-                            <button
-                              type="button"
-                              disabled={isRowPending}
-                              onClick={() => runAction(item, "skip")}
-                              className="inline-flex items-center justify-center min-h-[42px] px-3 rounded-[10px] text-sm font-medium text-muted hover:text-ink hover:bg-canvas disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                            >
-                              {pendingAction === "skip"
-                                ? "Saving…"
-                                : "Not here"}
+                            <button type="button" disabled={isRowPending} onClick={() => runAction(item, "skip")} className={ghostAction}>
+                              {pendingAction === "skip" ? "Saving…" : "Not here"}
                             </button>
                           </>
                         )}
@@ -783,46 +842,30 @@ const AssistantHome = () => {
                               type="button"
                               disabled={isRowPending}
                               onClick={() => runAction(item, "return")}
-                              className="app-action app-action-secondary min-h-[42px] px-4 py-2 text-sm"
+                              className="app-action app-action-secondary"
                             >
-                              {pendingAction === "return"
-                                ? "Returning…"
-                                : "Back to waiting"}
+                              {pendingAction === "return" ? "Returning…" : "Back to waiting"}
                             </button>
-                            <button
-                              type="button"
-                              disabled={isRowPending}
-                              onClick={() => runAction(item, "skip")}
-                              className="inline-flex items-center justify-center min-h-[42px] px-3 rounded-[10px] text-sm font-medium text-muted hover:text-ink hover:bg-canvas disabled:opacity-55 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                            >
-                              {pendingAction === "skip"
-                                ? "Saving…"
-                                : "Not here"}
+                            <button type="button" disabled={isRowPending} onClick={() => runAction(item, "skip")} className={ghostAction}>
+                              {pendingAction === "skip" ? "Saving…" : "Not here"}
                             </button>
                           </>
                         )}
 
                         {item.status === "no_show" && (
-                          <button
-                            type="button"
-                            disabled={isRowPending}
-                            onClick={() => runAction(item, "check-in")}
-                            className="app-action min-h-[42px] px-4 py-2 text-sm"
-                          >
-                            {pendingAction === "check-in"
-                              ? "Checking in…"
-                              : "Check in"}
+                          <button type="button" disabled={isRowPending} onClick={() => runAction(item, "check-in")} className="app-action">
+                            {pendingAction === "check-in" ? "Checking in…" : "Check in"}
                           </button>
                         )}
                       </div>
                     )}
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
   );
 };

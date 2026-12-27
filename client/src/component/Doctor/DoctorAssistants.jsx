@@ -1,5 +1,6 @@
-import { useState } from "react";
-import Swal from "sweetalert2";
+import { useContext, useState } from "react";
+import { AuthContext } from "../../Context/AuthContext";
+import Swal from "../../utils/swal";
 import { StatusBadge } from "../UI";
 import {
   useAddAssistant,
@@ -7,21 +8,34 @@ import {
   useRemoveAssistant,
 } from "../Assistant/useAssistant";
 import { apiErrorMessage } from "../../utils/dhakaDate";
+import {
+  isValidPhone,
+  normalizePhone,
+  PHONE_ERROR,
+  PHONE_MAX_LENGTH,
+} from "../../utils/phone";
 
 const MAX_ASSISTANTS = 5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function assistantErrorBangla(err) {
+function assistantErrorMessage(err) {
   const code = err?.response?.data?.error?.code;
-  if (code === "already_added") return "এই ইমেইল আগেই যোগ করা আছে।";
+  if (code === "already_added") return "This email is already added.";
   if (code === "email_in_use")
-    return "এই ইমেইলে আগে থেকেই রোগী/ডাক্তার/অ্যাডমিন অ্যাকাউন্ট আছে। অন্য ইমেইল দিন।";
-  if (code === "assistant_limit") return "সর্বোচ্চ ৫ জন অ্যাসিস্ট্যান্ট যোগ করা যায়।";
-  if (err?.response?.status === 400) return "সঠিক ইমেইল দিন।";
-  return apiErrorMessage(err, "কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।");
+    return "This email is already used by a patient, doctor, or admin account. Use a different email.";
+  if (code === "assistant_limit")
+    return "You can add at most 5 assistants.";
+  if (code === "assistant_doctor_limit")
+    return "This person already assists 3 doctors, the most one assistant can. Ask them to use another email.";
+  if (err?.response?.status === 400)
+    return apiErrorMessage(err, "Please check the assistant details and try again.");
+  return apiErrorMessage(err, "Something went wrong. Please try again.");
 }
 
 const DoctorAssistants = ({ id = "section-assistants" }) => {
+  const { resetPassword } = useContext(AuthContext);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [formError, setFormError] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
@@ -45,25 +59,54 @@ const DoctorAssistants = ({ id = "section-assistants" }) => {
     setSavedMsg("");
     setFormError("");
 
-    const trimmed = email.trim().toLowerCase();
-    if (!EMAIL_RE.test(trimmed)) {
-      setFormError("সঠিক ইমেইল দিন।");
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 100) {
+      setFormError("Enter the assistant's name (2–100 characters).");
       return;
     }
 
-    addMutation.mutate(trimmed, {
-      onSuccess: () => {
-        setEmail("");
-        setFormError("");
-        setSavedMsg(
-          `Added. Ask them to sign up with ${trimmed} and choose Assistant.`,
-        );
+    const normalizedPhone = normalizePhone(phone);
+    if (!isValidPhone(normalizedPhone)) {
+      setFormError(PHONE_ERROR);
+      return;
+    }
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(trimmedEmail)) {
+      setFormError("Enter a valid email address.");
+      return;
+    }
+
+    addMutation.mutate(
+      { email: trimmedEmail, name: trimmedName, phone: normalizedPhone },
+      {
+        onSuccess: async (data) => {
+          setName("");
+          setPhone("");
+          setEmail("");
+          setFormError("");
+          if (!data?.accountCreated) {
+            setSavedMsg(`Added. ${trimmedEmail} already has an assistant account and can sign in now.`);
+            return;
+          }
+          // A new account was made: send the "set your password" email, as the admin page does.
+          try {
+            await resetPassword(trimmedEmail);
+            setSavedMsg(
+              `Added. We emailed ${trimmedEmail} a link to set a password. Then they sign in with that email and password.`,
+            );
+          } catch {
+            setSavedMsg(
+              `Added, but the password email could not be sent. Ask them to use "Forgot password" on the sign-in page with ${trimmedEmail}.`,
+            );
+          }
+        },
+        onError: (err) => {
+          setSavedMsg("");
+          setFormError(assistantErrorMessage(err));
+        },
       },
-      onError: (err) => {
-        setSavedMsg("");
-        setFormError(assistantErrorBangla(err));
-      },
-    });
+    );
   };
 
   const handleRemove = async (assistant) => {
@@ -119,14 +162,62 @@ const DoctorAssistants = ({ id = "section-assistants" }) => {
           className="space-y-4 border-t border-line pt-4"
           noValidate
         >
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="app-field flex-1 min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="app-field min-w-0">
+              <label htmlFor="assistant-name" className="app-label">
+                Name
+              </label>
+              <input
+                id="assistant-name"
+                type="text"
+                required
+                minLength={2}
+                maxLength={100}
+                className="app-input"
+                placeholder="Assistant full name"
+                value={name}
+                disabled={addMutation.isPending}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setFormError("");
+                  setSavedMsg("");
+                }}
+              />
+            </div>
+
+            <div className="app-field min-w-0">
+              <label htmlFor="assistant-phone" className="app-label">
+                Phone
+              </label>
+              <input
+                id="assistant-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                maxLength={PHONE_MAX_LENGTH}
+                aria-invalid={formError === PHONE_ERROR ? "true" : undefined}
+                aria-describedby={formError === PHONE_ERROR ? "assistant-phone-error" : undefined}
+                required
+                className="app-input tabular-nums"
+                placeholder="01712345678"
+                value={phone}
+                disabled={addMutation.isPending}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setFormError("");
+                  setSavedMsg("");
+                }}
+              />
+            </div>
+
+            <div className="app-field min-w-0">
               <label htmlFor="assistant-email" className="app-label">
-                Assistant email
+                Email
               </label>
               <input
                 id="assistant-email"
                 type="email"
+                required
                 className="app-input"
                 placeholder="assistant@example.com"
                 value={email}
@@ -138,7 +229,9 @@ const DoctorAssistants = ({ id = "section-assistants" }) => {
                 }}
               />
             </div>
+          </div>
 
+          <div className="flex justify-end">
             <button
               type="submit"
               disabled={addMutation.isPending}
@@ -149,7 +242,11 @@ const DoctorAssistants = ({ id = "section-assistants" }) => {
           </div>
 
           {formError && (
-            <div role="alert" className="app-notice app-notice-danger">
+            <div
+              id={formError === PHONE_ERROR ? "assistant-phone-error" : undefined}
+              role="alert"
+              className="app-notice app-notice-danger"
+            >
               {formError}
             </div>
           )}
@@ -208,20 +305,21 @@ const DoctorAssistants = ({ id = "section-assistants" }) => {
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-ink break-all">
-                      {assistant.name || assistant.email}
+                    <p className="text-sm font-semibold text-ink break-words">
+                      {assistant.name || "Name not given"}
                     </p>
                     {!assistant.registered && (
                       <StatusBadge tone="warning">
-                        Waiting for sign-up
+                        No account yet
                       </StatusBadge>
                     )}
                   </div>
-                  {assistant.name && (
-                    <p className="text-sm text-muted break-all mt-0.5">
-                      {assistant.email}
-                    </p>
-                  )}
+                  <p className="text-sm text-muted tabular-nums mt-0.5">
+                    {assistant.phone || "—"}
+                  </p>
+                  <p className="text-sm text-muted break-all mt-0.5">
+                    {assistant.email}
+                  </p>
                 </div>
 
                 <button

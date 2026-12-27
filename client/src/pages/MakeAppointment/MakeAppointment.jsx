@@ -17,6 +17,8 @@ import RecordPicker from "./RecordPicker";
 import WizardStepper from "./WizardStepper";
 import { BookingSummarySidebar, MobileBookingBar, formatFee } from "./BookingSummary";
 import ReviewStep from "./ReviewStep";
+import useT from "../../i18n/useT";
+import { formatSerial } from "../../utils/serial";
 
 const NOTES_MAX = 1000;
 const TYPE_LABELS = { consultation: "Consultation", report_review: "Report review" };
@@ -29,18 +31,20 @@ const BOOKING_ERRORS = {
   outside_window: "এই ডাক্তার এত দিন আগে বুকিং নেন না",
   not_working_day: "ডাক্তার এই দিনে বসেন না",
   doctor_on_leave: "ডাক্তার এই দিনে ছুটিতে আছেন",
+  doctor_under_review: "ডাক্তারের প্রোফাইলের পরিবর্তন অনুমোদনের অপেক্ষায়, তাই এখন বুকিং বন্ধ",
   fee_not_set: "এই ধরনের ভিজিটের ফি ডাক্তার এখনো ঠিক করেননি",
   report_review_not_eligible:
     "রিপোর্ট দেখানোর কম ফি শুধু এই ডাক্তারের সাথে গত ১৪ দিনের মধ্যে শেষ হওয়া consultation-এর পরে পাওয়া যায়",
 };
 
-const bookingErrorMessage = (err) => {
+const bookingErrorMessage = (err, t) => {
   const code = err?.response?.data?.error?.code;
   if (code && BOOKING_ERRORS[code]) return BOOKING_ERRORS[code];
-  return apiErrorMessage(err, "Failed to book appointment. Please try again.");
+  return apiErrorMessage(err, t("Failed to book appointment. Please try again."));
 };
 
 const MakeAppointment = () => {
+  const { t } = useT();
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -144,10 +148,16 @@ const MakeAppointment = () => {
   // A report review picked earlier falls back to a consultation if the chosen date no longer allows it.
   const type = chosenType === "report_review" && !reviewOpen ? "consultation" : chosenType;
   const reviewHelp = !reviewBasis?.visit
-    ? "Only for results of a consultation with this doctor in the last 14 days. Book a consultation first."
+    ? t("Only for results of a consultation with this doctor in the last 14 days. Book a consultation first.")
     : reviewOpen
-      ? `For results from your consultation on ${formatDateLabel(reviewBasis.visit.date)}. Open until ${formatDateLabel(reviewUntil)}.`
-      : `Your consultation on ${formatDateLabel(reviewBasis.visit.date)} allows a report review until ${formatDateLabel(reviewUntil)}. Pick a date by then.`;
+      ? t("For results from your consultation on {visitDate}. Open until {untilDate}.", {
+          visitDate: formatDateLabel(reviewBasis.visit.date),
+          untilDate: formatDateLabel(reviewUntil),
+        })
+      : t("Your consultation on {visitDate} allows a report review until {untilDate}. Pick a date by then.", {
+          visitDate: formatDateLabel(reviewBasis.visit.date),
+          untilDate: formatDateLabel(reviewUntil),
+        });
   // A follow-up link can ask for a date past the doctor's booking window.
   const lastBookable = availability.length ? availability[availability.length - 1].date : "";
   const requestedNotOpenYet = Boolean(requestedDate && lastBookable && requestedDate > lastBookable);
@@ -189,7 +199,7 @@ const MakeAppointment = () => {
       queryClient.invalidateQueries({ queryKey: WAITLIST_QUERY_KEY });
     },
     onError: async (err, payload) => {
-      setError(bookingErrorMessage(err));
+      setError(bookingErrorMessage(err, t));
       const code = err?.response?.data?.error?.code;
       if (code === "report_review_not_eligible") {
         queryClient.invalidateQueries({ queryKey: ["reportReviewBasis", id] });
@@ -250,7 +260,7 @@ const MakeAppointment = () => {
     book.mutate(payload);
   };
 
-  if (isLoading) return <LoadingState label="Loading doctor and available dates" />;
+  if (isLoading) return <LoadingState label={t("Loading doctor and available dates")} />;
 
   if (isError || !doctor) {
     const notFound = loadError?.response?.status === 404;
@@ -258,18 +268,18 @@ const MakeAppointment = () => {
       <div className="bg-canvas min-h-screen">
         <div className="app-content max-w-2xl space-y-4">
           <ErrorState
-            title={notFound ? "Doctor not found" : "Doctor details couldn’t be loaded"}
+            title={notFound ? t("Doctor not found") : t("Doctor details couldn’t be loaded")}
             description={
               notFound
-                ? "This doctor is no longer available for booking."
-                : apiErrorMessage(loadError, "Check your connection and try again.")
+                ? t("This doctor is no longer available for booking.")
+                : apiErrorMessage(loadError, t("Check your connection and try again."))
             }
             onRetry={notFound ? undefined : refetch}
           />
           <div>
             <button type="button" onClick={() => navigate(-1)} className="app-action app-action-secondary">
               <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
-              Go back
+              {t("Go back")}
             </button>
           </div>
         </div>
@@ -280,11 +290,16 @@ const MakeAppointment = () => {
   const name = doctorDisplayName(doctor.name);
   const fees = { consultation: doctor.consultationFee, report_review: doctor.reportReviewFee };
   const chosenFee = fees[type];
+  const typeLabel = t(TYPE_LABELS[type]);
 
   const result = book.data;
   if (result) {
     const resultDoctorName = result.doctorName ? doctorDisplayName(result.doctorName) : name;
     const resultForName = isForMember ? result.patient?.fullName || activePatient?.fullName : "";
+    const [withBefore, withAfter] = t("with {name}", { name: "\0" }).split("\0");
+    const [forBefore, forAfter] = resultForName
+      ? t("For {name}", { name: "\0" }).split("\0")
+      : ["", ""];
     return (
       <div className="bg-canvas min-h-screen flex items-center justify-center px-4 py-10">
         <div className="app-surface w-full max-w-md p-6 sm:p-8 text-center space-y-5" role="status" aria-live="polite">
@@ -293,55 +308,61 @@ const MakeAppointment = () => {
           </div>
 
           <div>
-            <h1 className="app-heading text-2xl">Appointment booked</h1>
+            <h1 className="app-heading text-2xl">{t("Appointment booked")}</h1>
             <p className="text-[15px] text-muted mt-1.5">
-              with <span className="font-semibold text-ink">{resultDoctorName}</span>
+              {withBefore}
+              <span className="font-semibold text-ink">{resultDoctorName}</span>
+              {withAfter}
             </p>
             {resultForName && (
               <p className="text-sm font-medium text-muted mt-1">
-                For <span className="font-semibold text-ink">{resultForName}</span>
+                {forBefore}
+                <span className="font-semibold text-ink">{resultForName}</span>
+                {forAfter}
               </p>
             )}
           </div>
 
           <div className="app-panel-soft py-4 px-4">
-            <p className="text-[13px] font-semibold text-navy">Assigned serial</p>
-            <p className="font-display text-4xl font-bold text-brand tabular-nums mt-1" aria-label={`Serial number ${result.serialNo}`}>
-              #{result.serialNo}
+            <p className="text-[13px] font-semibold text-navy">{t("Assigned serial")}</p>
+            <p className="font-display text-4xl font-bold text-brand tabular-nums mt-1" aria-label={t("Serial number {serial}", { serial: result.serialNo })}>
+              {formatSerial(result.serialNo)}
             </p>
           </div>
 
           <dl className="divide-y divide-line border border-line rounded-[12px] bg-canvas/60 px-4 text-sm text-left">
             <div className="py-3 flex justify-between gap-4">
-              <dt className="text-muted">Date</dt>
+              <dt className="text-muted">{t("Date")}</dt>
               <dd className="font-semibold text-ink">{formatDateLabel(result.date)}</dd>
             </div>
             <div className="py-3 flex justify-between gap-4">
-              <dt className="text-muted">Estimated time</dt>
+              <dt className="text-muted">{t("Estimated time")}</dt>
               <dd className="font-semibold text-ink tabular-nums">
-                {result.estimatedTime ? `~${formatTime12(result.estimatedTime) || result.estimatedTime}` : "Time depends on queue"}
+                {result.estimatedTime ? `~${formatTime12(result.estimatedTime) || result.estimatedTime}` : t("Time depends on queue")}
               </dd>
             </div>
             <div className="py-3 flex justify-between gap-4">
-              <dt className="text-muted">Type</dt>
-              <dd className="font-semibold text-ink">{TYPE_LABELS[result.type] || result.type}</dd>
+              <dt className="text-muted">{t("Type")}</dt>
+              <dd className="font-semibold text-ink">{TYPE_LABELS[result.type] ? t(TYPE_LABELS[result.type]) : result.type}</dd>
             </div>
             <div className="py-3 flex justify-between gap-4">
-              <dt className="text-muted">Fee</dt>
-              <dd className="font-semibold text-ink tabular-nums">{formatTaka(result.fee)}</dd>
+              <dt className="text-muted">{t("Fee")}</dt>
+              <dd className="font-semibold text-ink tabular-nums">
+                {result.fee == null || result.fee === "" ? t("Not listed") : formatTaka(result.fee)}
+              </dd>
             </div>
           </dl>
 
           <p className="app-notice text-[13px] font-medium">
-            Please arrive a little before your estimated time.
+            {t("Please arrive a little before your estimated time.")}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <Link to={`/appointment-details/${result.id}`} className="app-action flex-1">
-              View appointment
+              {t("View appointment")}
             </Link>
             <Link to="/appointments" className="app-action app-action-secondary flex-1">
-              My appointments
+              {t("My appointments")}
             </Link>
           </div>
         </div>
@@ -350,6 +371,20 @@ const MakeAppointment = () => {
   }
 
   const canSubmit = Boolean(selectedDate) && !book.isPending;
+  const heldNotice = heldForFirst
+    ? heldUntilTime
+      ? t("This serial is held for {name} until {time}. Book it before then or it goes to the next person.", {
+          name: heldForFirst,
+          time: heldUntilTime,
+        })
+      : t("This serial is held for {name}. Book it before then or it goes to the next person.", {
+          name: heldForFirst,
+        })
+    : heldUntilTime
+      ? t("This serial is held for you until {time}. Book it before then or it goes to the next person.", {
+          time: heldUntilTime,
+        })
+      : t("This serial is held for you. Book it before then or it goes to the next person.");
 
   return (
     <div className="bg-canvas min-h-screen">
@@ -362,13 +397,17 @@ const MakeAppointment = () => {
             className="inline-flex items-center gap-2 min-h-[44px] px-1 text-sm font-semibold text-muted hover:text-brand transition-colors cursor-pointer"
           >
             <HiOutlineArrowLeft className="w-4 h-4" aria-hidden="true" />
-            Back
+            {t("Back")}
           </button>
         </div>
 
         <PageHeader
-          title="Book appointment"
-          description={`Booking with ${name}${doctor.specialty ? ` · ${doctor.specialty}` : ""}.`}
+          title={t("Book appointment")}
+          description={
+            doctor.specialty
+              ? t("Booking with {name} · {specialty}.", { name, specialty: doctor.specialty })
+              : t("Booking with {name}.", { name })
+          }
         />
 
         <WizardStepper
@@ -394,12 +433,12 @@ const MakeAppointment = () => {
                       tabIndex={-1}
                       className="app-section-title focus:outline-none"
                     >
-                      1. Pick a date
+                      {t("1. Pick a date")}
                     </h2>
                     {availability.length > 0 && (
                       <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted">
                         <HiOutlineCalendar className="w-4 h-4 text-brand" aria-hidden="true" />
-                        {availability.length === 1 ? "Today" : `Next ${availability.length} days`}
+                        {availability.length === 1 ? t("Today") : t("Next {n} days", { n: availability.length })}
                       </span>
                     )}
                   </div>
@@ -412,9 +451,15 @@ const MakeAppointment = () => {
                     />
                   )}
 
+                  {doctor?.underReview && (
+                    <p className="app-notice app-notice-warning" role="status">
+                      {t("This doctor is updating their profile. Booking opens again once the hospital approves the changes.")}
+                    </p>
+                  )}
+
                   {requestedNotOpenYet && (
                     <p className="app-notice app-notice-warning" role="status">
-                      Booking for {requestedLabel} hasn&apos;t opened yet.
+                      {t("Booking for {date} hasn't opened yet.", { date: requestedLabel })}
                     </p>
                   )}
 
@@ -457,22 +502,21 @@ const MakeAppointment = () => {
 
                   {error && (
                     <div className="app-notice app-notice-danger" role="alert" aria-live="assertive">
-                      <p className="font-semibold">Booking failed</p>
+                      <p className="font-semibold">{t("Booking failed")}</p>
                       <p className="mt-1">{error}</p>
                     </div>
                   )}
 
                   {activeHeldEntry && (
                     <p className="app-notice" role="status">
-                      This serial is held for {heldForFirst || "you"}
-                      {heldUntilTime ? ` until ${heldUntilTime}` : ""}. Book it before then or it goes to the next person.
+                      {heldNotice}
                     </p>
                   )}
 
                   <MobileBookingBar
                     doctorName={name}
                     selectedDate={activeWaitDate ? "" : selectedDate}
-                    typeLabel={TYPE_LABELS[type]}
+                    typeLabel={typeLabel}
                     fee={chosenFee}
                     patientName={memberPatientName}
                   />
@@ -484,7 +528,7 @@ const MakeAppointment = () => {
                       onClick={() => goToStep(2)}
                       className="app-action w-full sm:w-auto sm:min-w-[160px]"
                     >
-                      Continue
+                      {t("Continue")}
                     </button>
                   </div>
                 </>
@@ -499,10 +543,10 @@ const MakeAppointment = () => {
                       tabIndex={-1}
                       className="app-section-title focus:outline-none"
                     >
-                      2. Appointment type
+                      {t("2. Appointment type")}
                     </h2>
                     <p className="text-sm text-muted mt-1">
-                      Choose whether this is a new consultation or a report follow-up.
+                      {t("Choose whether this is a new consultation or a report follow-up.")}
                     </p>
                   </div>
 
@@ -512,8 +556,8 @@ const MakeAppointment = () => {
                     aria-labelledby="wizard-step-heading"
                   >
                     {[
-                      ["consultation", "Consultation", "Regular consultation with the doctor", true],
-                      ["report_review", "Report review", reviewHelp, reviewOpen],
+                      ["consultation", t("Consultation"), t("Regular consultation with the doctor"), true],
+                      ["report_review", t("Report review"), reviewHelp, reviewOpen],
                     ].map(([value, label, help, allowed]) => {
                       const active = type === value;
                       return (
@@ -545,9 +589,9 @@ const MakeAppointment = () => {
                             </span>
                           </span>
                           <span className="text-right shrink-0">
-                            <span className="block text-[12px] text-muted">Fee</span>
+                            <span className="block text-[12px] text-muted">{t("Fee")}</span>
                             <span className="block text-base font-bold text-ink tabular-nums">
-                              {formatFee(fees[value])}
+                              {fees[value] == null || fees[value] === "" ? t("Not listed") : formatFee(fees[value])}
                             </span>
                           </span>
                         </label>
@@ -558,7 +602,7 @@ const MakeAppointment = () => {
                   <MobileBookingBar
                     doctorName={name}
                     selectedDate={selectedDate}
-                    typeLabel={TYPE_LABELS[type]}
+                    typeLabel={typeLabel}
                     fee={chosenFee}
                     patientName={memberPatientName}
                   />
@@ -569,14 +613,14 @@ const MakeAppointment = () => {
                       onClick={() => goToStep(1)}
                       className="app-action app-action-secondary w-full sm:w-auto sm:min-w-[120px]"
                     >
-                      Back
+                      {t("Back")}
                     </button>
                     <button
                       type="button"
                       onClick={() => goToStep(3)}
                       className="app-action w-full sm:w-auto sm:min-w-[160px]"
                     >
-                      Continue
+                      {t("Continue")}
                     </button>
                   </div>
                 </>
@@ -591,16 +635,16 @@ const MakeAppointment = () => {
                       tabIndex={-1}
                       className="app-section-title focus:outline-none"
                     >
-                      3. Notes &amp; records
+                      {t("3. Notes & records")}
                     </h2>
                     <p className="text-sm text-muted mt-1">
-                      Optional details or lab reports to share with the doctor before your visit.
+                      {t("Optional details or lab reports to share with the doctor before your visit.")}
                     </p>
                   </div>
 
                   <div className="app-field">
                     <label htmlFor="appointment-note" className="app-label">
-                      Additional note <span className="font-normal text-muted ml-1">Optional</span>
+                      {t("Additional note")} <span className="font-normal text-muted ml-1">{t("Optional")}</span>
                     </label>
                     <textarea
                       id="appointment-note"
@@ -608,7 +652,7 @@ const MakeAppointment = () => {
                       maxLength={NOTES_MAX}
                       rows={3}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Describe symptoms or what you'd like to discuss…"
+                      placeholder={t("Describe symptoms or what you'd like to discuss…")}
                       className="app-input"
                     />
                     <p className="app-help tabular-nums">
@@ -627,7 +671,7 @@ const MakeAppointment = () => {
                   <MobileBookingBar
                     doctorName={name}
                     selectedDate={selectedDate}
-                    typeLabel={TYPE_LABELS[type]}
+                    typeLabel={typeLabel}
                     fee={chosenFee}
                     patientName={memberPatientName}
                   />
@@ -638,14 +682,14 @@ const MakeAppointment = () => {
                       onClick={() => goToStep(2)}
                       className="app-action app-action-secondary w-full sm:w-auto sm:min-w-[120px]"
                     >
-                      Back
+                      {t("Back")}
                     </button>
                     <button
                       type="button"
                       onClick={() => goToStep(4)}
                       className="app-action w-full sm:w-auto sm:min-w-[160px]"
                     >
-                      Continue
+                      {t("Continue")}
                     </button>
                   </div>
                 </>
@@ -660,10 +704,10 @@ const MakeAppointment = () => {
                       tabIndex={-1}
                       className="app-section-title focus:outline-none"
                     >
-                      4. Review &amp; confirm
+                      {t("4. Review & confirm")}
                     </h2>
                     <p className="text-sm text-muted mt-1">
-                      Check your appointment details before confirming your serial.
+                      {t("Check your appointment details before confirming your serial.")}
                     </p>
                   </div>
 
@@ -671,7 +715,7 @@ const MakeAppointment = () => {
                     doctor={doctor}
                     selectedDate={selectedDate}
                     selectedDay={selectedDay}
-                    typeLabel={TYPE_LABELS[type]}
+                    typeLabel={typeLabel}
                     fee={chosenFee}
                     notes={notes}
                     recordCount={recordIds.length}
@@ -682,7 +726,7 @@ const MakeAppointment = () => {
 
                   {error && (
                     <div className="app-notice app-notice-danger" role="alert" aria-live="assertive">
-                      <p className="font-semibold">Booking failed</p>
+                      <p className="font-semibold">{t("Booking failed")}</p>
                       <p className="mt-1">{error}</p>
                     </div>
                   )}
@@ -690,7 +734,7 @@ const MakeAppointment = () => {
                   <MobileBookingBar
                     doctorName={name}
                     selectedDate={selectedDate}
-                    typeLabel={TYPE_LABELS[type]}
+                    typeLabel={typeLabel}
                     fee={chosenFee}
                     patientName={memberPatientName}
                   />
@@ -702,7 +746,7 @@ const MakeAppointment = () => {
                       disabled={book.isPending}
                       className="app-action app-action-secondary w-full sm:w-auto sm:min-w-[120px]"
                     >
-                      Back
+                      {t("Back")}
                     </button>
                     <button
                       type="button"
@@ -710,7 +754,7 @@ const MakeAppointment = () => {
                       disabled={!canSubmit}
                       className="app-action w-full sm:w-auto sm:min-w-[200px]"
                     >
-                      {book.isPending ? "Booking…" : "Confirm booking"}
+                      {book.isPending ? t("Booking…") : t("Confirm booking")}
                     </button>
                   </div>
                 </>
@@ -722,7 +766,7 @@ const MakeAppointment = () => {
             doctor={doctor}
             selectedDate={selectedDate}
             selectedDay={selectedDay}
-            typeLabel={TYPE_LABELS[type]}
+            typeLabel={typeLabel}
             fee={chosenFee}
             notes={notes}
             recordCount={recordIds.length}

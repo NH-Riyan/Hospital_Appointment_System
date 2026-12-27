@@ -2,7 +2,7 @@ import type { Request } from "express";
 import type { Db } from "../db/client";
 import { auditLogs } from "../db/schema";
 
-export type AuditTargetType = "doctor" | "user" | "department" | "lab_order" | "record" | "appointment";
+export type AuditTargetType = "doctor" | "user" | "department" | "lab_order" | "lab_test" | "record" | "appointment" | "site_review";
 
 export type AuditEntry = {
   action: string;

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { WEEKDAYS, apiErrorMessage } from "../../utils/dhakaDate";
 import { formatLongDate } from "../../utils/appointmentDisplay";
 import { formatRange12, formatTime12 } from "../../utils/time12";
+import confirmReviewPause from "./confirmReviewPause";
 import {
   WEEKDAY_ORDER,
   formatScheduleSummary,
@@ -52,12 +53,15 @@ const buildRows = (schedules = []) => {
 const DoctorScheduleEditor = ({
   schedules,
   upcomingSchedule = null,
+  pendingSchedules = null,
+  needsReview = false,
+  hasPendingChanges = false,
   id = "section-schedule",
 }) => {
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const [rows, setRows] = useState(() =>
-    buildRows(upcomingSchedule?.schedules ?? schedules),
+    buildRows(pendingSchedules ?? upcomingSchedule?.schedules ?? schedules),
   );
   const [rowErrors, setRowErrors] = useState({});
   const [saveError, setSaveError] = useState("");
@@ -68,8 +72,9 @@ const DoctorScheduleEditor = ({
     mutationFn: async (payload) =>
       (await axiosSecure.put("/doctor/me/schedules", payload)).data,
     onSuccess: (data) => {
+      const waiting = data?.pendingChanges?.schedules ?? null;
       const nextSchedules =
-        data?.upcomingSchedule?.schedules ?? data?.schedules ?? [];
+        waiting ?? data?.upcomingSchedule?.schedules ?? data?.schedules ?? [];
       setRows(buildRows(nextSchedules));
       setRowErrors({});
       setWithdrawError("");
@@ -77,7 +82,11 @@ const DoctorScheduleEditor = ({
       queryClient.invalidateQueries({ queryKey: ["doctorDay"] });
       setSaveError("");
       setSavedMsg(
-        data?.upcomingSchedule?.effectiveFrom
+        waiting
+          ? "Sent for admin review. Patients can't book you until it's approved."
+          : needsReview
+            ? "This matches your current schedule, so nothing waits for review."
+            : data?.upcomingSchedule?.effectiveFrom
           ? `Saved. It starts on ${formatLongDate(data.upcomingSchedule.effectiveFrom)} because patients are booked under your current schedule.`
           : "Weekly schedule saved.",
       );
@@ -141,7 +150,7 @@ const DoctorScheduleEditor = ({
     );
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (saveMutation.isPending || withdrawMutation.isPending) return;
     setSavedMsg("");
@@ -155,6 +164,7 @@ const DoctorScheduleEditor = ({
     }
 
     setRowErrors({});
+    if (!(await confirmReviewPause({ needsReview, alreadyWaiting: hasPendingChanges }))) return;
     saveMutation.mutate(payload);
   };
 
@@ -172,6 +182,18 @@ const DoctorScheduleEditor = ({
           </p>
         </div>
       </div>
+
+      {pendingSchedules && (
+        <div role="status" className="app-notice app-notice-warning space-y-1">
+          <p className="text-sm font-semibold">
+            These hours are waiting for admin approval. Patients see your current hours and can&apos;t
+            book you until an admin approves the change.
+          </p>
+          <p className="text-xs tabular-nums">
+            Current schedule: {summarizeSchedulesList(schedules)}
+          </p>
+        </div>
+      )}
 
       {upcomingSchedule?.effectiveFrom && (
         <div role="status" className="app-notice space-y-2.5">
@@ -381,7 +403,13 @@ const DoctorScheduleEditor = ({
             disabled={isBusy}
             className="app-action shrink-0"
           >
-            {saveMutation.isPending ? "Saving schedule…" : "Save schedule"}
+            {saveMutation.isPending
+              ? needsReview
+                ? "Sending…"
+                : "Saving schedule…"
+              : needsReview
+                ? "Submit for review"
+                : "Save schedule"}
           </button>
         </div>
       </form>

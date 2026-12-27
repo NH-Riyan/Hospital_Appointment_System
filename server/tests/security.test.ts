@@ -3,7 +3,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp, parseOrigins } from "../src/app";
 import { uploadLimiter } from "../src/lib/rateLimit";
-import { auth, fakeStorage, makeAdmin, makeDoctor, makePatient, resetDb, testDeps } from "./helpers";
+import { auth, fakeStorage, makeDoctor, makePatient, makeStaff, resetDb, testDeps } from "./helpers";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
@@ -85,7 +85,7 @@ describe("rate limiting", () => {
     const p1 = await makePatient(db);
     const p2 = await makePatient(db);
     const doc = await makeDoctor(db, { status: "draft" });
-    const adm = await makeAdmin(db);
+    const adm = await makeStaff(db);
 
     const uploadRecord = (uid: string) =>
       request(limitedApp)
@@ -115,7 +115,7 @@ describe("rate limiting", () => {
     expect((await uploadDoc()).status).toBe(201);
     expect((await uploadDoc()).status).toBe(429);
 
-    // Admin records upload route is also protected by uploadLimiter.
+    // Lab staff direct records upload route is also protected by uploadLimiter.
     const uploadAdminRec = () =>
       request(limitedApp)
         .post("/api/admin/records")

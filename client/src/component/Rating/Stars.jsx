@@ -1,5 +1,6 @@
 import { HiOutlineStar, HiStar } from "react-icons/hi2";
 
+import useT from "../../i18n/useT";
 // Star colour: warm amber that passes 3:1 against white for a non-text graphic.
 const STAR_ON = "text-[#c27c0e]";
 const STAR_OFF = "text-[var(--line-strong)]";
@@ -22,10 +23,11 @@ export const StarDisplay = ({ value = 0, size = "w-4 h-4" }) => {
 
 // "★ 4.5 (12 reviews)" or "No reviews yet".
 export const RatingSummary = ({ average, count, className = "" }) => {
+  const { t } = useT();
   if (!count) {
-    return <span className={`text-[13px] text-muted ${className}`}>No reviews yet</span>;
+    return <span className={`text-[13px] text-muted ${className}`}>{t("No reviews yet")}</span>;
   }
-  const label = `${count} ${count === 1 ? "review" : "reviews"}`;
+  const label = count === 1 ? t("1 review") : t("{n} reviews", { n: count });
   return (
     <span
       className={`inline-flex items-center gap-1.5 text-[13px] ${className}`}

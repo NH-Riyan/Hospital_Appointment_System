@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from "react";
-import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import {
+  HiOutlineArrowUpTray,
+  HiOutlineCheck,
   HiOutlineCheckCircle,
-  HiOutlineIdentification,
   HiOutlineMagnifyingGlass,
   HiOutlineXMark,
 } from "react-icons/hi2";
@@ -17,6 +17,29 @@ import { PageHeader } from "../../component/UI";
 import { apiErrorMessage, formatDateLabel } from "../../utils/dhakaDate";
 
 const CODE_RE = /^P-\d{6}$/;
+
+// Step marker: the number, or a tick once the step is done.
+function StepHeading({ id, step, title, done = false, muted = false, children }) {
+  return (
+    <div className="flex items-start gap-4">
+      <span
+        className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-semibold tabular-nums ${
+          done ? "bg-brand text-white" : muted ? "bg-[#eef2f1] text-muted" : "bg-brand-soft text-brand"
+        }`}
+        aria-hidden="true"
+      >
+        {done ? <HiOutlineCheck className="h-[18px] w-[18px]" /> : step}
+      </span>
+      <div className="min-w-0 pt-0.5">
+        <h2 id={id} className="font-display text-[18px] font-semibold text-ink">
+          <span className="sr-only">Step {step}{done ? ", done" : ""}: </span>
+          {title}
+        </h2>
+        <p className="mt-0.5 text-sm text-muted">{children}</p>
+      </div>
+    </div>
+  );
+}
 
 const DirectReportUpload = () => {
   const axiosSecure = useAxiosSecure();
@@ -128,59 +151,55 @@ const DirectReportUpload = () => {
     uploadMutation.mutate(formData);
   };
 
+  const patientReady = Boolean(patient && confirmed);
+  const initials = (patient?.fullName || "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
+
   return (
     <div className="bg-canvas min-h-screen">
-      <div className="app-content space-y-6">
-        <PageHeader
-          title="Direct report upload"
-          description="Look up a patient by code, confirm their name and date of birth, and upload a hospital record."
-          action={
-            <Link to="/reports" className="app-action app-action-secondary">
-              Lab orders
-            </Link>
-          }
-        />
+      <div className="app-content">
+        <div className="mx-auto max-w-6xl space-y-5">
+          <PageHeader
+            title="Upload report"
+            description="Find the patient by code, check it's the right person, then attach the report."
+          />
 
-        {successMsg && (
-          <div
-            role="status"
-            className="app-notice app-notice-success flex items-center gap-2 font-medium max-w-4xl"
-          >
-            <HiOutlineCheckCircle
-              className="w-5 h-5 shrink-0"
-              aria-hidden="true"
-            />
-            <span>{successMsg}</span>
-          </div>
-        )}
+          {successMsg && (
+            <div role="status" className="app-notice app-notice-success flex items-center gap-2 font-medium">
+              <HiOutlineCheckCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+              <span>{successMsg}</span>
+            </div>
+          )}
 
-        {/* Step 1: Lookup & Confirmation */}
-        <section className="app-surface p-5 sm:p-6 space-y-4 max-w-4xl">
-          <h2 className="app-section-title">1. Look up and confirm patient</h2>
-          <form
-            onSubmit={handleLookup}
-            className="flex flex-wrap items-end gap-3"
-            noValidate
-          >
-            <div className="app-field flex-1 min-w-[200px]">
-              <label htmlFor={codeInputId} className="app-label">
-                Patient code
-              </label>
-              <div className="relative">
-                <input
-                  id={codeInputId}
-                  type="text"
-                  placeholder="e.g. P-000123"
-                  maxLength={12}
-                  value={codeInput}
-                  disabled={lookupMutation.isPending || uploadMutation.isPending}
-                  aria-invalid={Boolean(lookupError)}
-                  onChange={(e) => handleCodeChange(e.target.value)}
-                  className="app-input font-mono pr-11"
-                />
-                {codeInput &&
-                  !lookupMutation.isPending &&
-                  !uploadMutation.isPending && (
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+          {/* Step 1 (left): find and confirm the patient */}
+          <section aria-labelledby="step-patient" className="app-surface p-5 sm:p-7">
+            <StepHeading id="step-patient" step={1} done={patientReady} title="Find the patient">
+              Enter the code printed on the patient&apos;s card or slip.
+            </StepHeading>
+
+            <form onSubmit={handleLookup} className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end" noValidate>
+              <div className="app-field flex-1">
+                <label htmlFor={codeInputId} className="app-label">
+                  Patient code
+                </label>
+                <div className="relative">
+                  <input
+                    id={codeInputId}
+                    type="text"
+                    placeholder="P-000123"
+                    maxLength={12}
+                    value={codeInput}
+                    disabled={lookupMutation.isPending || uploadMutation.isPending}
+                    aria-invalid={Boolean(lookupError)}
+                    onChange={(e) => handleCodeChange(e.target.value)}
+                    className="app-input font-mono pr-11 tracking-wide"
+                  />
+                  {codeInput && !lookupMutation.isPending && !uploadMutation.isPending && (
                     <button
                       type="button"
                       onClick={() => handleCodeChange("")}
@@ -190,133 +209,122 @@ const DirectReportUpload = () => {
                       <HiOutlineXMark className="w-[18px] h-[18px]" aria-hidden="true" />
                     </button>
                   )}
-              </div>
-            </div>
-            <button
-              type="submit"
-              disabled={lookupMutation.isPending || uploadMutation.isPending}
-              className={`app-action ${patient ? "app-action-secondary" : ""}`}
-            >
-              <HiOutlineMagnifyingGlass
-                className="w-4 h-4 shrink-0"
-                aria-hidden="true"
-              />
-              {lookupMutation.isPending ? "Looking up…" : "Find patient"}
-            </button>
-          </form>
-
-          {lookupError && (
-            <p role="alert" className="app-error-text">
-              {lookupError}
-            </p>
-          )}
-
-          {patient && (
-            <div className="app-panel-soft p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-ink font-semibold text-sm">
-                  <HiOutlineIdentification
-                    className="w-[18px] h-[18px] text-brand shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>Verify patient details</span>
                 </div>
-                <span className="font-mono text-xs font-semibold bg-surface border border-line text-ink px-2.5 py-1 rounded-[8px] tabular-nums">
-                  {patient.patientCode}
-                </span>
               </div>
-
-              <dl className="grid sm:grid-cols-2 gap-3 text-sm">
-                <div>
-                  <dt className="text-[13px] font-medium text-muted">
-                    Full name
-                  </dt>
-                  <dd className="font-semibold text-ink text-[15px]">
-                    {patient.fullName}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[13px] font-medium text-muted">
-                    Date of birth
-                  </dt>
-                  <dd className="font-semibold text-ink text-[15px] tabular-nums">
-                    {patient.dob
-                      ? `${formatDateLabel(patient.dob)} (${patient.dob})`
-                      : "Not provided"}
-                  </dd>
-                </div>
-              </dl>
-
-              <label
-                htmlFor={confirmId}
-                className="flex items-center gap-3 min-h-[44px] pt-3 border-t border-[rgb(20_125_120/0.16)] text-sm font-semibold text-ink cursor-pointer"
-              >
-                <input
-                  id={confirmId}
-                  type="checkbox"
-                  checked={confirmed}
-                  disabled={uploadMutation.isPending}
-                  onChange={(e) => setConfirmed(e.target.checked)}
-                  className="app-checkbox"
-                />
-                <span>I confirmed this is the correct patient</span>
-              </label>
-            </div>
-          )}
-        </section>
-
-        {/* Step 2: Record upload */}
-        <section className="app-surface p-5 sm:p-6 space-y-5 max-w-4xl">
-          <div>
-            <h2 className="app-section-title">2. Upload report details</h2>
-            <p className="text-sm text-muted mt-0.5">
-              Complete the patient lookup and confirmation checkbox above before uploading.
-            </p>
-          </div>
-
-          <form onSubmit={handleUpload} className="space-y-5" noValidate>
-            <RecordUploadFields
-              category={category}
-              onCategoryChange={(v) => {
-                setCategory(v);
-                setUploadError("");
-              }}
-              title={title}
-              onTitleChange={(v) => {
-                setTitle(v);
-                setUploadError("");
-              }}
-              testDate={testDate}
-              onTestDateChange={(v) => {
-                setTestDate(v);
-                setUploadError("");
-              }}
-              file={file}
-              onFileChange={(f) => {
-                setFile(f);
-                setUploadError("");
-              }}
-              fileInputRef={fileRef}
-              disabled={uploadMutation.isPending || !patient}
-            />
-
-            {uploadError && (
-              <div role="alert" className="app-notice app-notice-danger">
-                {uploadError}
-              </div>
-            )}
-
-            <div className="flex justify-end pt-4 border-t border-line">
               <button
                 type="submit"
-                disabled={!patient || !confirmed || uploadMutation.isPending}
-                className="app-action"
+                disabled={lookupMutation.isPending || uploadMutation.isPending}
+                className={`app-action ${patient ? "app-action-secondary" : ""}`}
               >
-                {uploadMutation.isPending ? "Uploading…" : "Upload record"}
+                <HiOutlineMagnifyingGlass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {lookupMutation.isPending ? "Looking up…" : "Find patient"}
               </button>
-            </div>
-          </form>
-        </section>
+            </form>
+
+            {lookupError && (
+              <p role="alert" className="app-error-text mt-2">
+                {lookupError}
+              </p>
+            )}
+
+            {patient && (
+              <div className="mt-5 overflow-hidden rounded-2xl border border-line">
+                <div className="flex items-center gap-4 bg-[#f7faf9] px-4 py-4 sm:px-5">
+                  <span
+                    className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft font-display text-[17px] font-semibold text-brand"
+                    aria-hidden="true"
+                  >
+                    {initials || "?"}
+                  </span>
+                  <dl className="min-w-0 flex-1">
+                    <dt className="sr-only">Full name</dt>
+                    <dd className="truncate text-[17px] font-semibold text-ink">{patient.fullName}</dd>
+                    <dt className="sr-only">Date of birth</dt>
+                    <dd className="text-[13px] tabular-nums text-muted">
+                      Born {patient.dob ? `${formatDateLabel(patient.dob)} (${patient.dob})` : "— not provided"}
+                    </dd>
+                  </dl>
+                  <span className="shrink-0 rounded-[8px] border border-line bg-surface px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-ink">
+                    {patient.patientCode}
+                  </span>
+                </div>
+
+                <label
+                  htmlFor={confirmId}
+                  className={`flex min-h-[52px] cursor-pointer items-center gap-3 border-t border-line px-4 py-3 text-sm font-semibold transition-colors sm:px-5 ${
+                    confirmed ? "bg-brand-soft text-brand-strong" : "bg-surface text-ink hover:bg-[#f7faf9]"
+                  }`}
+                >
+                  <input
+                    id={confirmId}
+                    type="checkbox"
+                    checked={confirmed}
+                    disabled={uploadMutation.isPending}
+                    onChange={(e) => setConfirmed(e.target.checked)}
+                    className="app-checkbox"
+                  />
+                  <span>I checked the name and date of birth. This is the right patient.</span>
+                </label>
+              </div>
+            )}
+          </section>
+
+          {/* Step 2 (right): the report itself */}
+          <section aria-labelledby="step-report" className="app-surface p-5 sm:p-7">
+            <StepHeading id="step-report" step={2} muted={!patientReady} title="Attach the report">
+              {patientReady
+                ? `This report goes to ${patient.fullName}'s medical records.`
+                : "Find and confirm the patient first."}
+            </StepHeading>
+
+            <form
+              onSubmit={handleUpload}
+              className={`mt-5 space-y-5 transition-opacity duration-200 ${patientReady ? "" : "opacity-60"}`}
+              noValidate
+            >
+              <RecordUploadFields
+                category={category}
+                onCategoryChange={(v) => {
+                  setCategory(v);
+                  setUploadError("");
+                }}
+                title={title}
+                onTitleChange={(v) => {
+                  setTitle(v);
+                  setUploadError("");
+                }}
+                testDate={testDate}
+                onTestDateChange={(v) => {
+                  setTestDate(v);
+                  setUploadError("");
+                }}
+                file={file}
+                onFileChange={(f) => {
+                  setFile(f);
+                  setUploadError("");
+                }}
+                fileInputRef={fileRef}
+                disabled={uploadMutation.isPending || !patientReady}
+              />
+
+              {uploadError && (
+                <div role="alert" className="app-notice app-notice-danger">
+                  {uploadError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={!patientReady || uploadMutation.isPending}
+                className="app-action w-full justify-center"
+              >
+                <HiOutlineArrowUpTray className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {uploadMutation.isPending ? "Uploading…" : "Upload report"}
+              </button>
+            </form>
+          </section>
+          </div>
+        </div>
       </div>
     </div>
   );

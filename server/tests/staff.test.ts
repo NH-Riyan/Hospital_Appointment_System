@@ -43,7 +43,10 @@ describe("admin manages staff", () => {
     expect(res.body).not.toHaveProperty("firebaseUid");
 
     const list = await request(app).get("/api/admin/staff").set(h);
-    expect(list.body).toEqual([expect.objectContaining({ id: res.body.id, email: "rina@lab.test" })]);
+    // The list also holds the admins; the lab staff are the "staff" rows.
+    expect(list.body.filter((m: { role: string }) => m.role === "staff")).toEqual([
+      expect.objectContaining({ id: res.body.id, email: "rina@lab.test" }),
+    ]);
 
     // The staff member signs in with the new account (the fake token's email is <uid>@test.local,
     // the server matches by firebase uid) and is a staff user.

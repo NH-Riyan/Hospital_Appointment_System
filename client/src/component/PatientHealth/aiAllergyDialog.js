@@ -1,4 +1,4 @@
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 
 const RISK_LABEL = { high: "High risk", medium: "Caution", low: "Low risk" };
 const RISK_COLOR = { high: "#873434", medium: "#7a4614", low: "#52686d" };

@@ -38,7 +38,7 @@ Neutral greys use Tailwind `slate-*` sparingly. Do not use `violet`, `purple`, `
 - Numbers in tables, stats, fees, serials and times use tabular numerals (`font-variant-numeric: tabular-nums`, set on `.app-table-wrap td`, `.app-stat dd` and `.tabular-nums`) with semibold weight.
 
 ## Layout & Surfaces
-- Page wrapper: `<div className="bg-canvas min-h-screen"><div className="app-content">` (centred, max `1200px`, responsive side padding `24px` desktop / `16px` mobile). Start the page with `PageHeader` (title, optional description, optional primary action).
+- Page wrapper: `<div className="bg-canvas min-h-screen"><div className="app-content">` (centred, max `1440px` via `--content-max`, responsive side padding `24px` desktop / `16px` mobile). Start the page with `PageHeader` (title, optional description, optional primary action).
 - Top navbar: `64px` (`h-16`) sticky light glass bar (`bg-white/80` + `backdrop-blur-md`), crisp active link pill (`bg-brand-soft text-brand-strong`), `44px` account chip and mobile menu trigger.
 - Cards (`.app-surface`): white `#ffffff`, `14px` radius, `1px solid rgb(16 42 46 / 0.08)` border, layered shadow `0 1px 2px rgb(16 42 46 / 0.05), 0 4px 16px rgb(16 42 46 / 0.06)`, with `p-5` or `p-6` inside. Never nest a white surface inside a white surface.
 - Tinted info panels (`.app-panel-soft`): brand-soft tint (`rgb(20 125 120 / 0.07)` with `1px solid rgb(20 125 120 / 0.16)`, `12px` radius) to group key info such as fees, serials, date blocks and summary panels.

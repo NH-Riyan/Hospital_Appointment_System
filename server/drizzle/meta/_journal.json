@@ -113,6 +113,34 @@
       "when": 1797942730307,
       "tag": "0015_cooing_lord_hawal",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797948311291,
+      "tag": "0016_outstanding_expediter",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797968191694,
+      "tag": "0017_majestic_nemesis",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797968847761,
+      "tag": "0018_true_misty_knight",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797969299695,
+      "tag": "0019_curly_yellowjacket",
+      "breakpoints": true
     }
   ]
 }

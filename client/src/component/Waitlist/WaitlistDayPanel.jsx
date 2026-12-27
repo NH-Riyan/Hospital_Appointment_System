@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import { apiErrorMessage, formatDateLabel } from "../../utils/dhakaDate";
 import { WAITLIST_QUERY_KEY, useJoinWaitlist, useLeaveWaitlist } from "./useWaitlist";
+import useT from "../../i18n/useT";
 
 const WAITLIST_ERRORS = {
   day_not_full: "এই দিনে এখনো সিরিয়াল খালি আছে — সরাসরি বুক করুন",
@@ -16,10 +17,10 @@ const WAITLIST_ERRORS = {
   not_waiting: "এই ওয়েটলিস্ট এন্ট্রি আর সক্রিয় নেই",
 };
 
-const waitlistErrorMessage = (err) => {
+const waitlistErrorMessage = (err, t) => {
   const code = err?.response?.data?.error?.code;
   if (code && WAITLIST_ERRORS[code]) return WAITLIST_ERRORS[code];
-  return apiErrorMessage(err, "Could not update waitlist. Please try again.");
+  return apiErrorMessage(err, t("Could not update waitlist. Please try again."));
 };
 
 const firstNameOf = (fullName) => (fullName || "").trim().split(/\s+/)[0] || "";
@@ -33,6 +34,7 @@ const WaitlistDayPanel = ({
   isForMember = false,
   entries = [],
 }) => {
+  const { t } = useT();
   const queryClient = useQueryClient();
   const join = useJoinWaitlist();
   const leave = useLeaveWaitlist(doctorId);
@@ -75,7 +77,7 @@ const WaitlistDayPanel = ({
     }
     join.mutate(payload, {
       onError: (err) => {
-        setError(waitlistErrorMessage(err));
+        setError(waitlistErrorMessage(err, t));
         refreshAfterConflict(err);
       },
     });
@@ -84,21 +86,23 @@ const WaitlistDayPanel = ({
   const handleLeave = async () => {
     if (!entry || pending) return;
     const result = await Swal.fire({
-      title: `Leave the waitlist for ${dateLabel}?`,
-      text: isForMember && first ? `${first} will lose this spot in line.` : "You will lose your spot in line.",
+      title: t("Leave the waitlist for {date}?", { date: dateLabel }),
+      text: isForMember && first
+        ? t("{name} will lose this spot in line.", { name: first })
+        : t("You will lose your spot in line."),
       icon: "warning",
       showCancelButton: true,
       confirmButtonColor: "#a33d3d",
       cancelButtonColor: "#52686d",
-      confirmButtonText: "Yes, leave",
-      cancelButtonText: "Stay in line",
+      confirmButtonText: t("Yes, leave"),
+      cancelButtonText: t("Stay in line"),
     });
     if (!result.isConfirmed) return;
 
     setError("");
     leave.mutate(entry.id, {
       onError: (err) => {
-        setError(waitlistErrorMessage(err));
+        setError(waitlistErrorMessage(err, t));
         refreshAfterConflict(err);
       },
     });
@@ -107,7 +111,7 @@ const WaitlistDayPanel = ({
   return (
     <div
       className="app-panel-soft p-4 space-y-3"
-      aria-label={`Waitlist for ${doctorName || "doctor"} on ${dateLabel}`}
+      aria-label={t("Waitlist for {doctor} on {date}", { doctor: doctorName || t("Doctor"), date: dateLabel })}
       aria-live="polite"
     >
       {entry?.status === "waiting" ? (
@@ -116,14 +120,14 @@ const WaitlistDayPanel = ({
             <p className="text-[15px] font-semibold text-ink tabular-nums">
               {entry.position != null
                 ? isForMember && first
-                  ? `${first} is #${entry.position} in line`
-                  : `You are #${entry.position} in line`
+                  ? t("{name} is #{pos} in line", { name: first, pos: entry.position })
+                  : t("You are #{pos} in line", { pos: entry.position })
                 : isForMember && first
-                  ? `${first} is on the waitlist`
-                  : "You are on the waitlist"}
+                  ? t("{name} is on the waitlist", { name: first })
+                  : t("You are on the waitlist")}
             </p>
             <p className="text-[13px] text-muted">
-              We will notify you when a serial opens.
+              {t("We will notify you when a serial opens.")}
             </p>
           </div>
           <button
@@ -132,17 +136,17 @@ const WaitlistDayPanel = ({
             onClick={handleLeave}
             className="app-action app-action-sm app-action-secondary shrink-0 w-full sm:w-auto"
           >
-            {leave.isPending ? "Leaving…" : "Leave waitlist"}
+            {leave.isPending ? t("Leaving…") : t("Leave waitlist")}
           </button>
         </div>
       ) : (
         <div className="space-y-3">
           <div className="space-y-1">
             <p className="text-[15px] font-semibold text-ink">
-              All serials are taken on {dateLabel}
+              {t("All serials are taken on {date}", { date: dateLabel })}
             </p>
             <p className="text-[13px] text-muted">
-              Join the waitlist. If someone cancels, the first person in line gets 30 minutes to book the freed serial.
+              {t("Join the waitlist. If someone cancels, the first person in line gets 30 minutes to book the freed serial.")}
             </p>
           </div>
           <div>
@@ -153,10 +157,10 @@ const WaitlistDayPanel = ({
               className="app-action w-full sm:w-auto"
             >
               {join.isPending
-                ? "Joining…"
+                ? t("Joining…")
                 : isForMember && first
-                  ? `Join waitlist for ${first}`
-                  : "Join waitlist"}
+                  ? t("Join waitlist for {name}", { name: first })
+                  : t("Join waitlist")}
             </button>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 import { openRecordFile } from "../../utils/records";

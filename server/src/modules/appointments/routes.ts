@@ -132,13 +132,14 @@ export function appointmentsRouter(deps: AppDeps): Router {
     res.json(await loadAppointments(db, where, [desc(appointments.date), desc(appointments.serialNo)]));
   });
 
-  router.get("/appointments/:id", authenticate(deps), requireRole("patient", "doctor", "admin"), async (req, res) => {
+  // Admins work from lists and counts only; the visit detail (notes, prescription) stays between doctor and patient.
+  router.get("/appointments/:id", authenticate(deps), requireRole("patient", "doctor"), async (req, res) => {
     const id = String(req.params.id);
     if (!isUuid(id)) throw notFound();
     const [dto] = await loadAppointments(db, eq(appointments.id, id), []);
     if (!dto) throw notFound();
     const user = req.user!;
-    let allowed = user.role === "admin";
+    let allowed = false;
     if (user.role === "patient") {
       const [own] = await db
         .select({ id: patients.id })

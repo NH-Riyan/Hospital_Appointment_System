@@ -87,6 +87,9 @@ export function waitlistRouter(deps: AppDeps): Router {
       if (!doctor || doctor.status !== "approved") throw new HttpError(404, "doctor_not_found", "Doctor not found");
       const [doctorUser] = await tx.select({ isActive: users.isActive }).from(users).where(eq(users.id, doctor.userId));
       if (!doctorUser?.isActive) throw new HttpError(404, "doctor_not_found", "Doctor not found");
+      if (doctor.pendingChanges) {
+        throw new HttpError(422, "doctor_under_review", "This doctor's profile changes are waiting for approval, so booking is paused");
+      }
 
       if (!bookingWindow(now, doctor.bookingDays).includes(body.date)) {
         throw new HttpError(422, "outside_window", "Date is outside the booking window");

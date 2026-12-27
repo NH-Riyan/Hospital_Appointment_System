@@ -19,6 +19,8 @@ import UserDetails from "../pages/admin/UserDetails";
 import Staff from "../pages/admin/Staff";
 import DocList from "../pages/admin/DocList";
 import Reports from "../pages/admin/Reports";
+import LabTests from "../pages/admin/LabTests";
+import LabHub from "../pages/admin/LabHub";
 import HistoryDetails from "../component/History/HistoryDetails";
 import Test from "../pages/admin/Test";
 import ReportSubmit from "../pages/admin/ReportSubmit";
@@ -27,10 +29,13 @@ import Departments from "../pages/admin/Departments";
 import DirectReportUpload from "../pages/admin/DirectReportUpload";
 import AppointmentsOverview from "../pages/admin/AppointmentsOverview";
 import AuditLog from "../pages/admin/AuditLog";
+import Analytics from "../pages/admin/Analytics";
 import UserReport from "../pages/UserReport.jsx/UserReport.jsx";
 import RecordsLibrary from "../pages/Records/RecordsLibrary";
+import MedicineHistory from "../pages/Medicines/MedicineHistory";
 import Family from "../pages/Family/Family";
 import Practice from "../pages/Practice/Practice";
+import AssistantProfile from "../pages/Assistant/AssistantProfile";
 import NotFound from "../pages/NotFound";
 
 export const router = createBrowserRouter([
@@ -64,6 +69,16 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: "/assistant/profile",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["assistant"]}>
+              <AssistantProfile></AssistantProfile>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
         path: "/docList",
         element: (
           <PrivateRoutes>
@@ -74,11 +89,31 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: "/lab",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <LabHub></LabHub>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
         path: "/reports",
         element: (
           <PrivateRoutes>
             <RoleRoute roles={["admin", "staff"]}>
               <Reports></Reports>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/lab-tests",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <LabTests></LabTests>
             </RoleRoute>
           </PrivateRoutes>
         ),
@@ -97,7 +132,7 @@ export const router = createBrowserRouter([
         path: "/appointment-details/:id",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["doctor", "patient", "admin"]}>
+            <RoleRoute roles={["doctor", "patient"]}>
               <AppointmentDetails></AppointmentDetails>
             </RoleRoute>
           </PrivateRoutes>
@@ -162,7 +197,7 @@ export const router = createBrowserRouter([
         path: "/admin/direct-upload",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["admin", "staff"]}>
+            <RoleRoute roles={["staff"]}>
               <DirectReportUpload></DirectReportUpload>
             </RoleRoute>
           </PrivateRoutes>
@@ -172,7 +207,7 @@ export const router = createBrowserRouter([
         path: "/admin/report-submit/:id",
         element: (
           <PrivateRoutes>
-            <RoleRoute roles={["admin", "staff"]}>
+            <RoleRoute roles={["staff"]}>
               <ReportSubmit></ReportSubmit>
             </RoleRoute>
           </PrivateRoutes>
@@ -194,6 +229,16 @@ export const router = createBrowserRouter([
           <PrivateRoutes>
             <RoleRoute roles={["admin"]}>
               <AppointmentsOverview></AppointmentsOverview>
+            </RoleRoute>
+          </PrivateRoutes>
+        ),
+      },
+      {
+        path: "/admin/analytics",
+        element: (
+          <PrivateRoutes>
+            <RoleRoute roles={["admin"]}>
+              <Analytics></Analytics>
             </RoleRoute>
           </PrivateRoutes>
         ),
@@ -261,6 +306,14 @@ export const router = createBrowserRouter([
         element: (
           <RoleRoute roles={["patient"]}>
             <RecordsLibrary></RecordsLibrary>
+          </RoleRoute>
+        ),
+      },
+      {
+        path: "medicines",
+        element: (
+          <RoleRoute roles={["patient"]}>
+            <MedicineHistory></MedicineHistory>
           </RoleRoute>
         ),
       },

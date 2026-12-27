@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { AuthContext } from "../../Context/AuthContext";
 import { HiOutlineEye, HiEyeSlash } from "react-icons/hi2";
 import Logo from "../../component/Brand/Logo";
+import useT from "../../i18n/useT";
 
 const loginErrorMessage = (error) => {
   switch (error?.code) {
@@ -35,6 +36,7 @@ const resetErrorMessage = (error) => {
 };
 
 const Login = () => {
+  const { t } = useT();
   const location = useLocation();
   const justRegistered = Boolean(location.state?.registered);
   const {
@@ -121,15 +123,15 @@ const Login = () => {
         </div>
 
         <div className="mb-6">
-          <h1 className="app-heading">Sign in</h1>
+          <h1 className="app-heading">{t("Sign in")}</h1>
           <p className="text-[15px] text-muted mt-1.5">
-            Enter your email and password to access your account.
+            {t("Enter your email and password to access your account.")}
           </p>
         </div>
 
         {justRegistered && (
           <div role="status" className="app-notice app-notice-success mb-5">
-            Account created. Sign in with your new email and password.
+            {t("Account created. Sign in with your new email and password.")}
           </div>
         )}
 
@@ -137,7 +139,7 @@ const Login = () => {
           {/* Email Field */}
           <div className="app-field">
             <label htmlFor="login-email" className="app-label">
-              Email address
+              {t("Email address")}
             </label>
             <input
               id="login-email"
@@ -148,14 +150,14 @@ const Login = () => {
               {...register("email", { required: "Email is required" })}
             />
             {errors.email && (
-              <p className="app-error-text">{errors.email.message}</p>
+              <p className="app-error-text">{t(errors.email.message)}</p>
             )}
           </div>
 
           {/* Password Field */}
           <div className="app-field">
             <label htmlFor="login-password" className="app-label">
-              Password
+              {t("Password")}
             </label>
             <div className="relative">
               <input
@@ -174,7 +176,7 @@ const Login = () => {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? t("Hide password") : t("Show password")}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-[8px] text-muted hover:text-ink hover:bg-canvas transition-colors cursor-pointer"
               >
                 {showPassword ? <HiEyeSlash size={18} /> : <HiOutlineEye size={18} />}
@@ -183,7 +185,7 @@ const Login = () => {
 
             {errors.password && (
               <p className="app-error-text" role="alert">
-                {errors.password.message}
+                {t(errors.password.message)}
               </p>
             )}
           </div>
@@ -196,13 +198,13 @@ const Login = () => {
               disabled={loading || resetting}
               className="app-link inline-flex items-center min-h-[44px] text-sm cursor-pointer bg-transparent border-0 px-1"
             >
-              {resetting ? "Sending reset email…" : "Forgot password?"}
+              {resetting ? t("Sending reset email…") : t("Forgot password?")}
             </button>
           </div>
 
           {authError && (
             <div className="app-notice app-notice-danger" role="alert">
-              {authError}
+              {t(authError)}
             </div>
           )}
 
@@ -215,7 +217,7 @@ const Login = () => {
               }`}
               role={resetNotice.tone === "success" ? "status" : "alert"}
             >
-              {resetNotice.text}
+              {t(resetNotice.text)}
             </div>
           )}
 
@@ -228,19 +230,19 @@ const Login = () => {
             {loading ? (
               <>
                 <span className="loading loading-spinner loading-sm" aria-hidden="true"></span>
-                <span>Signing in…</span>
+                <span>{t("Signing in…")}</span>
               </>
             ) : (
-              "Sign in"
+              t("Sign in")
             )}
           </button>
         </form>
 
         {/* Sign Up Link */}
         <p className="text-center mt-6 text-sm text-muted">
-          Don&apos;t have an account?{" "}
+          {t("Don't have an account?")}{" "}
           <Link to="/auth/register" className="app-link">
-            Create free account
+            {t("Create free account")}
           </Link>
         </p>
       </div>

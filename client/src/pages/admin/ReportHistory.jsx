@@ -6,6 +6,7 @@ import Pagination from "../../component/Admin/Pagination";
 import SearchField from "../../component/Admin/SearchField";
 import { formatOrderDateSummary } from "../../component/Admin/adminTime";
 import OpenRecordButton from "../../component/Records/OpenRecordButton";
+import useMe from "../../component/Hooks/useMe";
 import {
   EmptyState,
   ErrorState,
@@ -18,6 +19,9 @@ import { apiErrorMessage, formatTaka } from "../../utils/dhakaDate";
 const PAGE_LIMIT = 20;
 
 const ReportHistory = () => {
+  const { me } = useMe();
+  // Admins see that a report exists; only staff open lab report files.
+  const isAdmin = me?.role === "admin";
   const axiosSecure = useAxiosSecure();
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
@@ -65,6 +69,14 @@ const ReportHistory = () => {
       return (await axiosSecure.get("/admin/lab-orders", { params })).data;
     },
   });
+
+  // A page past the end (e.g. after narrowing the filter): go back to the last page with results.
+  const matchedTotal = ordersData?.total ?? 0;
+  const itemsOnPage = ordersData?.items?.length ?? 0;
+  useEffect(() => {
+    if (isLoading || isError || page <= 1 || itemsOnPage > 0 || matchedTotal === 0) return;
+    setPage(Math.max(1, Math.ceil(matchedTotal / PAGE_LIMIT)));
+  }, [isLoading, isError, page, itemsOnPage, matchedTotal]);
 
   const completedOrders = useMemo(() => {
     const seen = new Set();
@@ -149,7 +161,7 @@ const ReportHistory = () => {
           />
         ) : (
           <>
-            <div className="hidden md:block app-table-wrap">
+            <div className="hidden lg:block app-table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -202,7 +214,9 @@ const ReportHistory = () => {
                           <StatusBadge tone="success">Completed</StatusBadge>
                         </td>
                         <td className="text-right">
-                          {order.reportRecordId ? (
+                          {order.reportRecordId && isAdmin ? (
+                            <span className="text-xs text-muted">Report uploaded</span>
+                          ) : order.reportRecordId ? (
                             <OpenRecordButton
                               recordId={order.reportRecordId}
                               className="app-action app-action-secondary app-action-sm whitespace-nowrap"
@@ -222,7 +236,7 @@ const ReportHistory = () => {
               </table>
             </div>
 
-            <ul className="md:hidden app-surface divide-y divide-line" role="list">
+            <ul className="lg:hidden app-surface divide-y divide-line" role="list">
               {completedOrders.map((order) => {
                 const completed = formatOrderDateSummary(
                   order.completedAt || order.createdAt,
@@ -262,7 +276,9 @@ const ReportHistory = () => {
                           {formatTaka(order.total)}
                         </span>
                       </div>
-                      {order.reportRecordId ? (
+                      {order.reportRecordId && isAdmin ? (
+                            <span className="text-xs text-muted">Report uploaded</span>
+                          ) : order.reportRecordId ? (
                         <OpenRecordButton
                           recordId={order.reportRecordId}
                           className="app-action app-action-secondary app-action-sm"

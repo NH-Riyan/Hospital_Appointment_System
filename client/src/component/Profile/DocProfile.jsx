@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import {
   HiOutlineCheckCircle,
   HiOutlineExclamationCircle,
@@ -15,6 +15,7 @@ import DoctorLeaves from "../Doctor/DoctorLeaves";
 import DoctorAssistants from "../Doctor/DoctorAssistants";
 import DoctorDocumentsSection from "../Doctor/DoctorDocumentsSection";
 import DegreeSelect, { parseDegrees } from "../Doctor/DegreeSelect";
+import confirmReviewPause from "../Doctor/confirmReviewPause";
 import {
   BMDC_RE,
   formatMissingField as baseFormatMissingField,
@@ -268,6 +269,27 @@ function buildPendingDiffItems(profile, departments) {
       next: pc.bio ? pc.bio : "Empty",
     });
   }
+  const daysLabel = (n) => (n === 1 ? "Today only" : `${n} days`);
+  if (pc.bookingDays !== undefined) {
+    items.push({
+      key: "bookingDays",
+      label: "Advance booking",
+      current: daysLabel(profile.bookingDays),
+      next: daysLabel(pc.bookingDays),
+    });
+  }
+  if (pc.schedules !== undefined) {
+    const workingDays = (list) => {
+      const n = Array.isArray(list) ? list.length : 0;
+      return `${n} working ${n === 1 ? "day" : "days"}`;
+    };
+    items.push({
+      key: "schedules",
+      label: "Weekly schedule",
+      current: workingDays(profile.schedules),
+      next: `${workingDays(pc.schedules)}, new hours`,
+    });
+  }
   return items;
 }
 
@@ -311,6 +333,24 @@ const DocProfile = () => {
   const [submitError, setSubmitError] = useState("");
   const [submitMissing, setSubmitMissing] = useState([]);
   const [activeSection, setActiveSection] = useState("section-status");
+  // While a click-driven scroll runs, the observer would flip the highlight through
+  // every section it passes, so it waits until the jump is over.
+  const navLockUntil = useRef(0);
+  const goToSection = (event, id) => {
+    // A plain #hash link changes the URL, the router treats that as a navigation and
+    // restores the old scroll, so the first click never moved. Scroll here instead.
+    event.preventDefault();
+    const target = document.getElementById(id);
+    if (!target) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // Hold the highlight until the scroll settles (scrollend), with a time cap for
+    // browsers without that event or when the page cannot move at all.
+    navLockUntil.current = Date.now() + 2000;
+    // The observer reports a beat after the scroll stops, so release a little later.
+    window.addEventListener("scrollend", () => { navLockUntil.current = Date.now() + 250; }, { once: true });
+    setActiveSection(id);
+    target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  };
   const submitMissingRef = useRef(submitMissing);
   submitMissingRef.current = submitMissing;
 
@@ -368,7 +408,14 @@ const DocProfile = () => {
         const visible = entries
           .filter((e) => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0) {
+        if (Date.now() < navLockUntil.current) return;
+        // The last sections are too short to reach the watched band, so at the very
+        // bottom of the page the last one wins.
+        const atBottom =
+          window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+        if (atBottom) {
+          setActiveSection(sections[sections.length - 1].id);
+        } else if (visible.length > 0) {
           setActiveSection(visible[0].target.id);
         }
       },
@@ -488,7 +535,7 @@ const DocProfile = () => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (saveProfileMutation.isPending) return;
     setSavedMsg("");
@@ -513,6 +560,8 @@ const DocProfile = () => {
     }
 
     setFieldErrors({});
+    const waiting = Boolean(profile?.pendingChanges && Object.keys(profile.pendingChanges).length > 0);
+    if (!(await confirmReviewPause({ needsReview: profile?.status === "approved", alreadyWaiting: waiting }))) return;
     saveProfileMutation.mutate(payload);
   };
 
@@ -554,7 +603,7 @@ const DocProfile = () => {
                 <a
                   key={item.id}
                   href={`#${item.id}`}
-                  onClick={() => setActiveSection(item.id)}
+                  onClick={(e) => goToSection(e, item.id)}
                   className={`app-section-nav-link ${isActive ? "is-active" : ""}`}
                 >
                   <span>{item.label}</span>
@@ -576,7 +625,7 @@ const DocProfile = () => {
             id="section-status"
             className="app-surface p-5 sm:p-6 space-y-5 scroll-mt-24"
           >
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 className="app-section-title">
@@ -593,6 +642,8 @@ const DocProfile = () => {
               </div>
             </div>
 
+            {/* Approved is already said by the badge; the notice is for states that need action. */}
+            {profile.status !== "approved" && (
             <div role="status" className={banner.noticeClass}>
               <p className="font-semibold text-sm">{banner.message}</p>
               {profile.status === "rejected" && profile.rejectionReason && (
@@ -602,13 +653,14 @@ const DocProfile = () => {
                 </p>
               )}
             </div>
+            )}
 
             {/* Pending Profile Changes / Last Review Note */}
             {hasPendingChanges && (
               <div role="status" className="app-notice app-notice-warning space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <p className="font-semibold text-sm">
-                    Your changes are waiting for admin approval. Patients still see your current profile.
+                    Your changes are waiting for admin approval. Patients still see your current profile, but can&apos;t book you until an admin approves them.
                   </p>
                   <button
                     type="button"
@@ -653,7 +705,7 @@ const DocProfile = () => {
             {canSubmitForReview && (
               <div className="pt-3 border-t border-line">
                 <p className="text-sm">
-                  <a href="#section-checklist" className="app-link">
+                  <a href="#section-checklist" onClick={(e) => goToSection(e, "section-checklist")} className="app-link">
                     Complete the checklist at the bottom of this page, then submit for review.
                   </a>
                 </p>
@@ -874,15 +926,22 @@ const DocProfile = () => {
 
           {/* 3. Weekly Schedule Editor */}
           <DoctorScheduleEditor
+            key={profile.pendingChanges?.schedules ? "pending" : "live"}
             id="section-schedule"
             schedules={profile.schedules}
             upcomingSchedule={profile.upcomingSchedule}
+            pendingSchedules={profile.pendingChanges?.schedules ?? null}
+            needsReview={isApproved}
+            hasPendingChanges={hasPendingChanges}
           />
 
           {/* 3a. Advance booking */}
           <BookingWindowSetting
             id="section-booking-window"
             bookingDays={profile.bookingDays}
+            pendingDays={profile.pendingChanges?.bookingDays ?? null}
+            needsReview={isApproved}
+            hasPendingChanges={hasPendingChanges}
           />
 
           {/* 3b. Days off */}

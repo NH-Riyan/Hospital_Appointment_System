@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { apiErrorMessage } from "../../utils/dhakaDate";
 import { formatLongDate } from "../../utils/appointmentDisplay";

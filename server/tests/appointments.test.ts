@@ -231,7 +231,7 @@ describe("GET /api/appointments/mine", () => {
 });
 
 describe("GET /api/appointments/:id", () => {
-  it("allows owner, the doctor and admin; forbids others; 404 for bad ids", async () => {
+  it("allows owner and the doctor; forbids admin and others; 404 for bad ids", async () => {
     const { doctor, user: dUser } = await makeDoctor(db, { schedules: allDays() });
     const other = await makeDoctor(db);
     const p = await makePatient(db);
@@ -244,7 +244,8 @@ describe("GET /api/appointments/:id", () => {
     expect(ok.status).toBe(200);
     expect(ok.body.id).toBe(id);
     expect((await get(dUser.firebaseUid)).status).toBe(200);
-    expect((await get(admin.user.firebaseUid)).status).toBe(200);
+    // Admins see appointment lists and counts, never the clinical detail of a visit.
+    expect((await get(admin.user.firebaseUid)).status).toBe(403);
     const f1 = await get(stranger.user.firebaseUid);
     expect(f1.status).toBe(403);
     expect(f1.body.error.code).toBe("forbidden");

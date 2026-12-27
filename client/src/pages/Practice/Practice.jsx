@@ -126,16 +126,16 @@ const Practice = () => {
   return (
     <div className="app-content">
       <PageHeader
-        title="My practice"
+        title="Stats"
         description="Your visits, fees and patients by month."
         action={monthSwitcher}
       />
 
       {isLoading ? (
-        <LoadingState label="Loading your practice numbers" />
+        <LoadingState label="Loading your stats" />
       ) : isError ? (
         <ErrorState
-          title="We couldn't load your practice numbers"
+          title="We couldn't load your stats"
           description={apiErrorMessage(error, "Check your connection and try again.")}
           onRetry={() => refetch()}
         />

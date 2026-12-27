@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swal";
 import useAxiosSecure from "../../component/Hooks/useAxiosSecure";
 import useMe from "../../component/Hooks/useMe";
 import SearchField from "../../component/Admin/SearchField";
@@ -35,6 +35,76 @@ const DOCTOR_STATUS_LABEL = {
   rejected: "Rejected",
   suspended: "Suspended",
 };
+
+function userInitials(name = "") {
+  return (
+    name
+      .split(/\s+/)
+      .filter((w) => w && !/^dr\.?$/i.test(w))
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase())
+      .join("") || "?"
+  );
+}
+
+// Same card shape as the doctor cards on the Doctors page.
+function UserCard({ user, isSelf, detail, action }) {
+  return (
+    <li className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-surface shadow-[var(--card-shadow)]">
+      <span
+        className={`h-1 w-full ${user.isActive ? "bg-[#1f6f4a]" : "bg-[#a33d3d]"}`}
+        aria-hidden="true"
+      />
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <div className="flex items-start gap-3.5">
+          <span
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-[12px] bg-[#e8f3f2] text-[17px] font-semibold text-[#0f6662]"
+            aria-hidden="true"
+          >
+            {userInitials(user.name)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-[16px] font-semibold text-ink">
+              {user.name}
+              {isSelf && (
+                <span className="ml-1.5 text-xs font-semibold text-brand-strong">(You)</span>
+              )}
+            </h2>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <StatusBadge tone={ROLE_TONE[user.role] || "neutral"}>
+                {ROLE_LABEL[user.role] || user.role}
+              </StatusBadge>
+              <StatusBadge tone={user.isActive ? "success" : "danger"}>
+                {user.isActive ? "Active" : "Deactivated"}
+              </StatusBadge>
+            </div>
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-1 gap-y-2.5 rounded-[10px] bg-canvas px-3.5 py-3 text-[13px]">
+          <div className="min-w-0">
+            <dt className="text-muted">Email</dt>
+            <dd className="truncate font-medium text-ink" title={user.email || undefined}>
+              {user.email}
+            </dd>
+          </div>
+          {detail && (
+            <div className="min-w-0">
+              <dt className="text-muted">{detail[0]}</dt>
+              <dd className="truncate font-medium text-ink tabular-nums">{detail[1]}</dd>
+            </div>
+          )}
+        </dl>
+
+        {action && (
+          <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-4">
+            {action}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
 
 const UserDetails = () => {
   const axiosSecure = useAxiosSecure();
@@ -156,14 +226,6 @@ const UserDetails = () => {
         <PageHeader
           title="User accounts"
           description="Search users by name, email, or patient code (P-000123) and manage account status."
-          action={
-            <Link
-              to="/admin/direct-upload"
-              className="app-action app-action-secondary"
-            >
-              Direct upload
-            </Link>
-          }
         />
 
         {/* Search */}
@@ -218,133 +280,25 @@ const UserDetails = () => {
           />
         ) : (
           <>
-            <div className="hidden md:block app-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Role</th>
-                    <th>Details</th>
-                    <th>Status</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((u) => {
-                    const isSelf = me?.id && u.id === me.id;
-                    const busy = toggleMutation.isPending && actingId === u.id;
-
-                    return (
-                      <tr key={u.id}>
-                        <td>
-                          <p className="font-semibold text-ink text-sm">
-                            {u.name}
-                            {isSelf && (
-                              <span className="ml-2 text-xs font-semibold text-brand-strong">
-                                (You)
-                              </span>
-                            )}
-                          </p>
-                        </td>
-                        <td>
-                          <span className="text-sm text-ink break-all">
-                            {u.email}
-                          </span>
-                        </td>
-                        <td>
-                          <StatusBadge tone={ROLE_TONE[u.role] || "neutral"}>
-                            {ROLE_LABEL[u.role] || u.role}
-                          </StatusBadge>
-                        </td>
-                        <td>
-                          {u.patientCode ? (
-                            <span className="font-mono text-xs text-muted tabular-nums">
-                              {u.patientCode}
-                            </span>
-                          ) : u.doctorStatus ? (
-                            <span className="text-xs text-muted">
-                              Doctor:{" "}
-                              {DOCTOR_STATUS_LABEL[u.doctorStatus] ||
-                                u.doctorStatus}
-                            </span>
-                          ) : (
-                            <span className="text-xs text-muted">—</span>
-                          )}
-                        </td>
-                        <td>
-                          <StatusBadge tone={u.isActive ? "success" : "danger"}>
-                            {u.isActive ? "Active" : "Deactivated"}
-                          </StatusBadge>
-                        </td>
-                        <td className="text-right">
-                          {!isSelf && (
-                            <button
-                              type="button"
-                              disabled={toggleMutation.isPending}
-                              onClick={() => handleToggle(u)}
-                              className={`app-action app-action-sm whitespace-nowrap ${
-                                u.isActive ? "app-action-danger" : ""
-                              }`}
-                            >
-                              {busy
-                                ? "Updating…"
-                                : u.isActive
-                                  ? "Deactivate"
-                                  : "Activate"}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <ul className="md:hidden app-surface divide-y divide-line" role="list">
+            <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="list">
               {users.map((u) => {
                 const isSelf = me?.id && u.id === me.id;
                 const busy = toggleMutation.isPending && actingId === u.id;
+                const canToggle = !isSelf && !(u.role === "admin" && u.isActive);
+                const detail = u.patientCode
+                  ? ["Patient code", u.patientCode]
+                  : u.doctorStatus
+                    ? ["Doctor status", DOCTOR_STATUS_LABEL[u.doctorStatus] || u.doctorStatus]
+                    : null;
 
                 return (
-                  <li key={u.id} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-ink text-sm truncate">
-                          {u.name}
-                          {isSelf && (
-                            <span className="ml-1.5 text-xs font-semibold text-brand-strong">
-                              (You)
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-xs text-muted break-all">{u.email}</p>
-                      </div>
-                      <StatusBadge tone={u.isActive ? "success" : "danger"}>
-                        {u.isActive ? "Active" : "Deactivated"}
-                      </StatusBadge>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                        <StatusBadge tone={ROLE_TONE[u.role] || "neutral"}>
-                          {ROLE_LABEL[u.role] || u.role}
-                        </StatusBadge>
-                        {u.patientCode ? (
-                          <span className="font-mono tabular-nums">
-                            {u.patientCode}
-                          </span>
-                        ) : u.doctorStatus ? (
-                          <span>
-                            Doctor:{" "}
-                            {DOCTOR_STATUS_LABEL[u.doctorStatus] ||
-                              u.doctorStatus}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {!isSelf && (
+                  <UserCard
+                    key={u.id}
+                    user={u}
+                    isSelf={isSelf}
+                    detail={detail}
+                    action={
+                      canToggle && (
                         <button
                           type="button"
                           disabled={toggleMutation.isPending}
@@ -359,9 +313,9 @@ const UserDetails = () => {
                               ? "Deactivate"
                               : "Activate"}
                         </button>
-                      )}
-                    </div>
-                  </li>
+                      )
+                    }
+                  />
                 );
               })}
             </ul>

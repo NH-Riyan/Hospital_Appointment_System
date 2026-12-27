@@ -104,6 +104,7 @@ describe("public doctors", () => {
       reportReviewFee: 400,
       ratingAverage: null,
       ratingCount: 0,
+      underReview: false,
     });
   });
 

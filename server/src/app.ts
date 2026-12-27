@@ -20,6 +20,7 @@ import { notificationsRouter } from "./modules/notifications/routes";
 import { waitlistRouter } from "./modules/waitlist/routes";
 import { symptomsRouter } from "./modules/symptoms/routes";
 import { assistantsRouter } from "./modules/assistants/routes";
+import { medicinesRouter } from "./modules/medicines/routes";
 import { errorHandler, notFoundHandler } from "./lib/errors";
 import type { JsonChat } from "./lib/ai";
 import type { AccountAdmin } from "./auth/verify";
@@ -98,6 +99,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(waitlistRouter(deps));
   api.use(symptomsRouter(deps));
   api.use(assistantsRouter(deps));
+  api.use(medicinesRouter(deps));
   // Module routers are mounted here by later tasks.
   app.use("/api", api);
 

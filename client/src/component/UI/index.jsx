@@ -1,3 +1,5 @@
+import useT from "../../i18n/useT";
+
 export function PageHeader({ title, description, action }) {
   return (
     <header className="app-page-header">
@@ -19,11 +21,12 @@ export function PageHeader({ title, description, action }) {
   );
 }
 
-export function LoadingState({ label = "Loading" }) {
+export function LoadingState({ label }) {
+  const { t } = useT();
   return (
     <div className="app-state" role="status" aria-live="polite">
       <span className="app-spinner" aria-hidden="true" />
-      <strong>{label}</strong>
+      <strong>{label ?? t("Loading")}</strong>
       <style>{`
         .app-spinner{width:28px;height:28px;border:3px solid #d5e4e2;border-top-color:var(--teal);border-radius:50%;animation:app-spin .8s linear infinite}
         @keyframes app-spin{to{transform:rotate(360deg)}}
@@ -44,17 +47,18 @@ export function EmptyState({ title, description, action }) {
 }
 
 export function ErrorState({
-  title = "We couldn't load this information",
-  description = "Check your connection and try again.",
+  title,
+  description,
   onRetry,
 }) {
+  const { t } = useT();
   return (
     <div className="app-surface app-state" role="alert">
-      <strong>{title}</strong>
-      <span className="max-w-md text-[15px] text-muted">{description}</span>
+      <strong>{title ?? t("We couldn't load this information")}</strong>
+      <span className="max-w-md text-[15px] text-muted">{description ?? t("Check your connection and try again.")}</span>
       {onRetry && (
         <button type="button" className="app-action app-action-secondary mt-2" onClick={onRetry}>
-          Try again
+          {t("Try again")}
         </button>
       )}
     </div>

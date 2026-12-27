@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HiOutlineBell } from "react-icons/hi2";
 import useAxiosSecure from "../Hooks/useAxiosSecure";
 import { formatTimestamp12 } from "../../utils/appointmentDisplay";
+import useT from "../../i18n/useT";
 
 const KEY = ["notifications"];
 
 /** Bell with an unread count; the panel lists the newest notifications and opens their page. */
 const NotificationBell = () => {
+  const { t } = useT();
   const axiosSecure = useAxiosSecure();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -59,7 +61,7 @@ const NotificationBell = () => {
     if (n.link) navigate(n.link);
   };
 
-  const label = unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
+  const label = unread > 0 ? t("Notifications, {n} unread", { n: unread }) : t("Notifications");
 
   return (
     <div className="relative" ref={ref}>
@@ -89,7 +91,7 @@ const NotificationBell = () => {
           className="absolute right-0 mt-2 w-[min(92vw,380px)] rounded-[12px] border border-line bg-white shadow-lg z-50 overflow-hidden"
         >
           <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-line">
-            <h2 className="text-sm font-semibold text-ink">Notifications</h2>
+            <h2 className="text-sm font-semibold text-ink">{t("Notifications")}</h2>
             {unread > 0 && (
               <button
                 type="button"
@@ -97,13 +99,13 @@ const NotificationBell = () => {
                 disabled={markAll.isPending}
                 className="text-[13px] font-semibold text-brand-strong hover:text-brand min-h-[32px]"
               >
-                Mark all as read
+                {t("Mark all as read")}
               </button>
             )}
           </div>
           {items.length === 0 ? (
             <p className="px-4 py-6 text-sm text-muted">
-              Nothing yet. Updates about your visits and lab orders show up here.
+              {t("Nothing yet. Updates about your visits and lab orders show up here.")}
             </p>
           ) : (
             <ul className="max-h-[60vh] overflow-y-auto divide-y divide-line">
@@ -120,7 +122,7 @@ const NotificationBell = () => {
                     />
                     <span className="min-w-0">
                       <span className={`block text-sm break-words ${n.read ? "text-ink" : "font-semibold text-ink"}`}>
-                        {n.read ? "" : <span className="sr-only">Unread: </span>}
+                        {n.read ? "" : <span className="sr-only">{t("Unread:")} </span>}
                         {n.title}
                       </span>
                       {n.body && <span className="block text-[13px] text-muted break-words mt-0.5">{n.body}</span>}

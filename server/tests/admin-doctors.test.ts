@@ -68,7 +68,7 @@ describe("admin doctor verification", () => {
     expect(all.body.items.map((d: { id: string }) => d.id)).toEqual([b.doctor.id, a.doctor.id, c.doctor.id]);
     expect(all.body.items[0]).toEqual({
       id: b.doctor.id, name: b.user.name, email: b.user.email, specialty: "Heart", departmentName: "Cardiology",
-      bmdcRegNo: "A-1", status: "pending", submittedAt: "2026-12-10T00:00:00.000Z",
+      bmdcRegNo: "A-1", status: "pending", submittedAt: "2026-12-10T00:00:00.000Z", photoUrl: null,
     });
     expect(all.body.items[2].submittedAt).toBeNull();
 
