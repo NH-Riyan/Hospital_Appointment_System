@@ -1,88 +1,81 @@
-# Hospital Management System
+# MediCare: Hospital Management System
 
-A hospital appointment platform with three roles: patients, doctors and admins.
+A hospital web app where patients book doctor serials and lab tests, doctors run their daily queue, and the hospital team manages everything from one dashboard. Works on phone, tablet and desktop; patients can switch the interface to Bangla.
 
-- **Patients** search doctors, book a serial within the next 7 days (consultation or report review), attach their medical records, manage their records library and profile, and order lab tests.
-- **Doctors** register, complete their profile and documents, wait for admin approval, and see their patient list for each day.
-- **Admins** approve doctors, see hospital stats, and upload lab reports to a patient's records.
+## Roles
 
-## Project layout
+| Role | What they can do |
+|---|---|
+| **Patient** | Find doctors, book a serial for the next 7 days, add family members and book for them, order lab tests, view prescriptions and lab reports, keep a records library |
+| **Doctor** | Register and wait for admin approval, set the weekly schedule and days off, see the daily patient queue, write prescriptions, order lab tests, see practice stats |
+| **Assistant** | Works for up to 3 doctors; checks patients in, calls the next serial, skips or sends back to waiting |
+| **Lab staff** | Collects lab payments and uploads lab reports to the patient's records |
+| **Admin** | Approves doctors and their profile changes, manages users, staff, departments and the lab test catalog, sees appointments, analytics and the audit log |
 
-```
-client/    React 18 + Vite + Tailwind v4 / daisyUI, Firebase Auth, React Query
-server/    TypeScript, Express 5, PostgreSQL (Drizzle ORM), Firebase Admin, Cloudinary
-scripts/   Root helper scripts
-```
+## Features
 
-## Requirements
+- **Booking:** serial numbers within a doctor's sitting hours, consultation or report review, a waitlist when a day is full, and a notice when the patient's turn is near.
+- **Symptom helper:** suggests a department from symptoms and warns when it looks like an emergency.
+- **Family profiles:** one account books for parents, children or a spouse.
+- **Prescriptions:** medicines with dose and duration, with a check against the patient's allergies, plus lab tests ordered straight from the prescription.
+- **Lab:** order, pay, get the report; paid orders are final.
+- **Reminders and notifications** for visits and follow-ups.
+- **Bangla:** patients can switch the language, digits and dates included.
 
-- Node 24 (20 or later works)
-- A PostgreSQL database (Neon is used in production)
-- A Firebase project (Authentication) with a service account for the server
-- A Cloudinary account for private file storage
+## Security
 
-## Setup
+- Sign-in with Firebase Auth; the server checks the token and the role on every protected route.
+- Admin accounts cannot be created from the app, only with a server script.
+- Medical files are stored privately on Cloudinary and opened through short-lived signed links.
+- Uploads accept only PDF, JPEG and PNG up to 4 MB, and the file's real content is checked, not just its name.
+- Rate limits on the API, sign-up and uploads; security headers with Helmet; CORS limited to the client's address.
+- Input is validated with zod; every sensitive admin, staff and doctor action is written to an audit log.
+
+## Tests
+
+451 automated tests in 44 files cover booking, queue, prescriptions, lab orders and payments, family profiles, roles and permissions, uploads and security. They run against an embedded PostgreSQL, so no setup is needed:
 
 ```bash
-npm run install:all          # installs server and client dependencies
+npm test
+```
+
+## Run it locally
+
+Requirements: Node 20 or later, a PostgreSQL database (such as Neon), a Firebase project and a Cloudinary account.
+
+```bash
+npm run install:all
 cp server/.env.example server/.env
 cp client/.env.example client/.env.local
 ```
 
-Fill in both env files. The server refuses to start and names any missing key.
-
-Then prepare the database:
+Fill in both env files, then prepare the database:
 
 ```bash
 npm run db:migrate --prefix server
 npm run seed:departments --prefix server
 npm run seed:doctors --prefix server
+npm run dev                  # server on port 3000, client on port 5173
 ```
 
-Promote your own account to admin after signing up once in the app:
+### Making the first admin
 
-```bash
-npm run make-admin --prefix server -- you@example.com
-```
+The app has no admin sign-up. To make yourself admin:
 
-## Running
+1. Sign up in the app as a normal user and verify your email.
+2. Run:
 
-| Command | What it does |
-|---|---|
-| `npm run dev` | Starts the server (port 3000) and the client (port 5173) together |
-| `npm run dev:server` / `npm run dev:client` | Starts one of them |
-| `npm test` | Runs the server test suite against an embedded PostgreSQL (no setup needed) |
-| `npm run build` | Builds the server and the client |
-| `npm start` | Starts the built server |
+   ```bash
+   npm run make-admin --prefix server -- you@example.com
+   ```
 
-## Deploying to Vercel
+3. Sign in again. You are now the admin, and you can create lab staff and assistant accounts from the dashboard.
 
-Client and server deploy as two Vercel projects from this one repository.
+## Deploying
 
-1. **Database.** Run migrations against Neon from your machine first: `npm run db:migrate --prefix server`. In Vercel, use Neon's **pooled** connection string (host contains `-pooler`).
-2. **Server project.** Import the repo, set **Root Directory** to `server`, framework preset **Other**. `server/vercel.json` type-checks on build and sends every request to `server/api/index.ts`. Environment variables:
-   - `DATABASE_URL`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
-   - `CLIENT_ORIGIN` = the client's Vercel URL (comma-separate several, e.g. a custom domain too)
-   - `TRUST_PROXY=1`, `RATE_LIMIT=true`, `REQUIRE_EMAIL_VERIFICATION` as wanted
-   - In Project Settings → Functions, pick the region closest to your Neon database.
-3. **Client project.** Import the same repo again, **Root Directory** `client`, preset **Vite**. `client/vercel.json` sends every path to `index.html` so page refreshes work. Environment variables: every `VITE_*` key from `client/.env.example`, with `VITE_API_URL` = the server's Vercel URL (no `/api`).
-4. **Firebase.** Console → Authentication → Settings → Authorized domains: add the client's Vercel domain.
-5. **Check.** Open `https://<server>/api/health` (expects `{"ok":true}`), then sign in on the client.
+Client and server deploy as two Vercel projects from this repository (root directories `client` and `server`). Run the migrations against the database first, set the environment variables from both `.env.example` files, set `CLIENT_ORIGIN` on the server to the client's address, and add the client's domain to Firebase's authorized domains. Uploads are capped at 4 MB on Vercel.
 
-Limits on Vercel: uploads are capped at 4 MB (Vercel accepts at most 4.5 MB per request), and rate limits are counted per running instance, so they are looser than on a single server.
+## Tech stack
 
-## API overview
-
-All routes are under `/api`. Every route needs a Firebase ID token in `Authorization: Bearer <token>`, except health, departments, doctor browsing, the lab test catalog and reading site reviews. Errors look like `{ "error": { "code", "message", "details"? } }`.
-
-- Health: `GET /health`
-- Auth and users: `POST /auth/register`, `GET /me`, `PATCH /me` (profile photo URL, https only)
-- Patients: `GET|PUT /patients/me` (includes `address`)
-- Departments: `GET /departments`, admin `POST /admin/departments`, `PATCH /admin/departments/:id`
-- Doctors (public): `GET /doctors`, `GET /doctors/:id`
-- Doctor self-service: `GET|PUT /doctor/me/profile`, `PUT /doctor/me/schedules`, `POST /doctor/me/documents`, `DELETE /doctor/me/documents/:id`, `POST /doctor/me/submit`
-- Appointments: `POST /appointments`, `GET /appointments/mine`, `GET /appointments/:id`, `POST /appointments/:id/cancel`, `GET /doctor/me/day`, `POST /doctor/appointments/:id/complete`
-- Records: `POST /records`, `GET /records/mine`, `GET /records/:id/url`, `DELETE /records/:id`
-- Lab: `GET /lab-tests` (public), `POST /lab-orders`, `GET /lab-orders/mine`
-- Site reviews: `GET /site-reviews` (public), `GET /site-reviews/mine`, `POST /site-reviews`, `DELETE /site-reviews/:id` (owner or admin)
-- Admin: `GET /admin/stats`, `GET /admin/users`, `PATCH /admin/users/:id`, `GET /admin/appointments`, `GET /admin/doctors`, `GET /admin/doctors/:id`, `GET /admin/doctors/:id/documents/:docId/url`, `POST /admin/doctors/:id/{approve,reject,suspend,reinstate}`, `GET /admin/lab-orders`, `POST /admin/lab-orders/:id/report`, `GET /admin/patients/lookup`, `POST /admin/records`
+- **Client:** React 18, Vite, Tailwind CSS v4 with daisyUI, React Query, Firebase Auth
+- **Server:** TypeScript, Express 5, PostgreSQL with Drizzle ORM, zod, Cloudinary, Vitest
