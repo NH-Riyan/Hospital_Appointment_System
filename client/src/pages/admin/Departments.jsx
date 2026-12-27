@@ -399,9 +399,9 @@ const Departments = () => {
                         </div>
                       </form>
                     ) : (
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-ink text-sm truncate">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 basis-36">
+                          <p className="font-semibold text-ink text-sm break-words">
                             {dept.name}
                           </p>
                           <p className="font-mono text-xs text-muted truncate">

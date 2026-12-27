@@ -237,7 +237,7 @@ const Navbar = () => {
 
         <div className="flex items-center gap-2 shrink-0">
           {showLangSwitch && <div className="hidden lg:inline-flex">{langSwitch}</div>}
-          {!loading && user && me && role !== "admin" && <NotificationBell />}
+          {!loading && user && me && role === "patient" && <NotificationBell />}
           {loading ? (
             <span className="text-xs text-muted" role="status">
               {t("Loading account")}

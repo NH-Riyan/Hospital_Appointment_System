@@ -1062,7 +1062,7 @@ const DocList = () => {
         </section>
 
         {/* Status Tabs with counts */}
-        <div className="app-tabs max-w-full" role="tablist" aria-label="Doctor status filter">
+        <div className="app-tabs max-w-full w-full sm:w-auto grid! grid-cols-2 sm:inline-flex!" role="tablist" aria-label="Doctor status filter">
           {STATUS_TABS.map(([value, label]) => {
             const active = !searching && statusFilter === value;
             return (
@@ -1072,7 +1072,7 @@ const DocList = () => {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(value)}
-                className="app-tab tabular-nums"
+                className="app-tab justify-center whitespace-nowrap tabular-nums"
               >
                 {label}
                 {countsKnown && ` (${statusCounts[value] ?? 0})`}
@@ -1084,7 +1084,7 @@ const DocList = () => {
             role="tab"
             aria-selected={!searching && statusFilter === "changes"}
             onClick={() => setTab("changes")}
-            className="app-tab tabular-nums"
+            className="app-tab justify-center whitespace-nowrap tabular-nums"
           >
             Profile changes
             {!changesLoading && !changesError && ` (${changeRequests.length})`}
@@ -1357,7 +1357,7 @@ const DocList = () => {
                   </div>
                 )}
 
-                <dl className="grid sm:grid-cols-2 gap-3 rounded-[12px] bg-canvas border border-line p-4 text-sm">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-[12px] bg-canvas border border-line p-4 text-sm [&_dd]:break-words">
                   <div>
                     <dt className="text-[13px] font-medium text-muted">
                       Department
@@ -1427,7 +1427,23 @@ const DocList = () => {
                     Weekly schedules
                   </h4>
                   {detail.schedules?.length ? (
-                    <div className="app-table-wrap">
+                    <>
+                    <ul className="sm:hidden divide-y divide-line rounded-[12px] border border-line bg-white" role="list">
+                      {detail.schedules.map((s) => (
+                        <li key={s.weekday} className="px-4 py-3">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="font-semibold text-ink">{WEEKDAYS[s.weekday] ?? s.weekday}</span>
+                            <span className="text-ink whitespace-nowrap text-sm">
+                              {formatRange12(s.startTime, s.endTime) || `${s.startTime} – ${s.endTime}`}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[13px] text-muted tabular-nums">
+                            Up to {s.maxPatients} patients · {s.avgMinutes} min each
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="hidden sm:block app-table-wrap">
                       <table>
                         <thead>
                           <tr>
@@ -1457,6 +1473,7 @@ const DocList = () => {
                         </tbody>
                       </table>
                     </div>
+                    </>
                   ) : (
                     <p className="text-sm text-muted">
                       No weekly schedules configured.

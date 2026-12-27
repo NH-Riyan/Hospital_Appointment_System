@@ -96,7 +96,7 @@ function TodayPanel({ day, approvedDoctors }) {
         })}
       </dl>
 
-      <div className="mt-6 grid grid-cols-2 gap-3">
+      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="flex items-center gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/12" aria-hidden="true">
             <HiOutlineUserGroup className="h-5 w-5" />

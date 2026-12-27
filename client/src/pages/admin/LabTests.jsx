@@ -110,7 +110,7 @@ function buildEditForm(test, isAdmin) {
   } else {
     const priceText = document.createElement("p");
     priceText.className = "text-sm font-medium text-ink tabular-nums";
-    priceText.textContent = `৳${test.price}`;
+    priceText.textContent = `৳${Number(test.price).toLocaleString("en-US")}`;
     priceField.append(priceLabel, priceText);
   }
 
@@ -526,7 +526,7 @@ const LabTests = () => {
                         <span className="text-sm text-ink whitespace-nowrap">{categoryLabel(test.category)}</span>
                       </td>
                       <td>
-                        <span className="text-sm text-ink whitespace-nowrap tabular-nums">৳{test.price}</span>
+                        <span className="text-sm text-ink whitespace-nowrap tabular-nums">৳{Number(test.price).toLocaleString("en-US")}</span>
                       </td>
                       <td>
                         <StatusBadge tone={test.isActive ? "success" : "neutral"}>
@@ -534,7 +534,7 @@ const LabTests = () => {
                         </StatusBadge>
                       </td>
                       <td className="text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-2">{renderActions(test)}</div>
+                        <div className="inline-flex items-center justify-end gap-2 whitespace-nowrap">{renderActions(test)}</div>
                       </td>
                     </tr>
                   ))}
@@ -549,7 +549,7 @@ const LabTests = () => {
                     <div className="min-w-0">
                       <p className="font-semibold text-ink text-sm break-words">{test.name}</p>
                       <p className="text-xs text-muted">
-                        {categoryLabel(test.category)} · <span className="tabular-nums">৳{test.price}</span>
+                        {categoryLabel(test.category)} · <span className="tabular-nums">৳{Number(test.price).toLocaleString("en-US")}</span>
                       </p>
                     </div>
                     <StatusBadge tone={test.isActive ? "success" : "neutral"}>

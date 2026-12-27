@@ -600,7 +600,7 @@ const Staff = () => {
         {!isLoading && !isError && staff.length > 0 && (
           <div className="space-y-4">
             <div
-              className="app-tabs max-w-full"
+              className="app-tabs max-w-full w-full sm:w-auto grid! grid-cols-2 sm:inline-flex!"
               role="tablist"
               aria-label="Account type filter"
             >
@@ -613,7 +613,7 @@ const Staff = () => {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setFilter(value)}
-                    className="app-tab inline-flex items-center gap-2 tabular-nums"
+                    className="app-tab inline-flex items-center justify-center gap-2 whitespace-nowrap tabular-nums"
                   >
                     {label} ({counts[value] ?? 0})
                   </button>
@@ -650,7 +650,7 @@ const Staff = () => {
           <EmptyState title={EMPTY_FILTER_TITLE[filter]} />
         ) : (
           <>
-            <div className="hidden md:block app-table-wrap">
+            <div className="hidden lg:block app-table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -741,7 +741,7 @@ const Staff = () => {
               </table>
             </div>
 
-            <ul className="md:hidden app-surface divide-y divide-line" role="list">
+            <ul className="lg:hidden app-surface divide-y divide-line" role="list">
               {filteredStaff.map((member) => {
                 const busy =
                   toggleMutation.isPending && actingId === member.id;

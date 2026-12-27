@@ -120,7 +120,7 @@ const DoctorAppointmentsModal = ({ doctor, from, to, rangeLabel, onClose }) => {
               <EmptyState title="No appointments" description="This doctor has no appointments in this range." />
             ) : (
               <div className={isFetching ? "opacity-70 transition-opacity" : "transition-opacity"}>
-                <div className="hidden md:block app-table-wrap app-table-filled">
+                <div className="hidden lg:block app-table-wrap app-table-filled">
                   <table>
                     <thead>
                       <tr>
@@ -160,7 +160,7 @@ const DoctorAppointmentsModal = ({ doctor, from, to, rangeLabel, onClose }) => {
                     </tbody>
                   </table>
                 </div>
-                <ul className="md:hidden divide-y divide-line" role="list">
+                <ul className="lg:hidden divide-y divide-line" role="list">
                   {items.map((item) => (
                     <li key={item.id} className="flex items-center gap-3 py-3">
                       <SerialChip serialNo={item.serialNo} />

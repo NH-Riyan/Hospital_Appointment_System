@@ -97,7 +97,7 @@ function RangeBar({ preset, onPresetChange, summary, children }) {
             <p className="font-display text-[17px] font-semibold text-ink tabular-nums">{summary}</p>
           </div>
         </div>
-        <div className="app-tabs max-w-full" role="tablist" aria-label="Appointment date range">
+        <div className="app-tabs max-w-full w-full sm:w-auto grid! grid-cols-2 sm:inline-flex!" role="tablist" aria-label="Appointment date range">
           {PRESETS.map(([value, label]) => (
             <button
               key={value}
@@ -105,7 +105,7 @@ function RangeBar({ preset, onPresetChange, summary, children }) {
               role="tab"
               aria-selected={preset === value}
               onClick={() => onPresetChange(value)}
-              className="app-tab"
+              className="app-tab justify-center whitespace-nowrap"
             >
               {label}
             </button>
@@ -518,7 +518,7 @@ const AppointmentsOverview = () => {
                 />
               ) : (
                 <>
-                  <div className="hidden md:block app-table-wrap app-table-filled">
+                  <div className="hidden lg:block app-table-wrap app-table-filled">
                     <table>
                       <thead>
                         <tr>
@@ -617,7 +617,7 @@ const AppointmentsOverview = () => {
                     </table>
                   </div>
 
-                  <ul className="md:hidden app-surface divide-y divide-line" role="list">
+                  <ul className="lg:hidden app-surface divide-y divide-line" role="list">
                     {history.items.map((item) => {
                       const bookedOn = formatBookedOn(item.createdAt);
                       const cancelledOn = item.cancelledAt ? formatBookedOn(item.cancelledAt) : "";

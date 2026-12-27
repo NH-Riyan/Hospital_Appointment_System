@@ -84,9 +84,9 @@ function Delta({ now, before, upIsGood, period }) {
 
 function StatTile({ label, value, sub, delta }) {
   return (
-    <div className="rounded-2xl border border-line bg-white p-5">
+    <div className="rounded-2xl border border-line bg-white p-4 sm:p-5 min-w-0">
       <p className="text-sm text-muted">{label}</p>
-      <p className="mt-1.5 flex items-baseline gap-2">
+      <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="font-display text-[2rem] font-semibold leading-none text-ink">{value}</span>
         {sub && <span className="text-sm text-muted">{sub}</span>}
       </p>
@@ -98,7 +98,7 @@ function StatTile({ label, value, sub, delta }) {
 // Closely related choices that change one view: a segmented control.
 function Segmented({ label, options, value, onChange }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg bg-canvas p-0.5 ring-1 ring-line">
+    <div role="radiogroup" aria-label={label} className={`${options.length === 4 ? "grid grid-cols-2 sm:inline-flex" : "inline-flex flex-wrap"} max-w-full rounded-lg bg-canvas p-0.5 ring-1 ring-line`}>
       {options.map((o) => {
         const on = o.key === value;
         return (
@@ -108,7 +108,7 @@ function Segmented({ label, options, value, onChange }) {
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.key)}
-            className={`flex min-h-[32px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ${
+            className={`flex min-h-[32px] items-center justify-center gap-1.5 rounded-md px-2.5 sm:px-3 text-[13px] whitespace-nowrap font-medium transition-[background-color,color,box-shadow] duration-150 ${
               on ? "bg-white text-ink shadow-[0_1px_2px_rgb(16_42_46/0.12)]" : "text-muted hover:text-ink"
             }`}
           >
@@ -213,7 +213,7 @@ const Analytics = () => {
         ) : (
           <>
             <div
-              className={`grid gap-4 sm:grid-cols-2 xl:grid-cols-4 transition-opacity duration-200 ${
+              className={`grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4 transition-opacity duration-200 ${
                 isPlaceholderData ? "opacity-50" : ""
               }`}
             >

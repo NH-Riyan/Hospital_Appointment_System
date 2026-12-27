@@ -52,11 +52,23 @@ const ACTION_LABELS = {
   "lab_order.cancel": "Lab order cancelled",
   "record.upload": "Record uploaded",
   "appointment.cancel": "Appointment cancelled",
+  "appointment.check_in": "Patient checked in",
+  "appointment.undo_check_in": "Check-in undone",
+  "appointment.start": "Patient called in",
+  "appointment.return": "Sent back to waiting",
+  "appointment.skip": "Patient skipped",
+  "lab_order.payment": "Lab payment recorded",
+  "lab_test.create": "Lab test added",
+  "lab_test.update": "Lab test edited",
+  "lab_test.enable": "Lab test enabled",
+  "lab_test.disable": "Lab test disabled",
+  "lab_test.delete": "Lab test deleted",
 };
 
 const ROLE_LABELS = {
   admin: "Admin",
   staff: "Staff",
+  assistant: "Assistant",
   doctor: "Doctor",
   patient: "Patient",
 };
@@ -370,7 +382,7 @@ const AuditLog = () => {
             />
           ) : (
             <>
-              <div className="hidden md:block app-table-wrap">
+              <div className="hidden lg:block app-table-wrap">
                 <table className="table-fixed">
                   <colgroup>
                     <col className="w-[170px]" />
@@ -434,7 +446,7 @@ const AuditLog = () => {
                 </table>
               </div>
 
-              <ul className="md:hidden app-surface divide-y divide-line" role="list">
+              <ul className="lg:hidden app-surface divide-y divide-line" role="list">
                 {items.map((item) => {
                   const when = formatOrderDateSummary(item.createdAt);
                   const rel = formatRelativeTimestamp(item.createdAt);
