@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from "express";
-import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../app";
 import { appointments, doctorLeaves, doctorSchedules, doctors, labOrders, patients, users } from "../../db/schema";
@@ -62,9 +62,11 @@ export function adminDashboardRouter(deps: AppDeps, guard: RequestHandler[]): Ro
       .select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`(count(*) filter (where ${users.isActive}))::int`,
+        lab: sql<number>`(count(*) filter (where ${users.role} = 'staff'))::int`,
+        assistants: sql<number>`(count(*) filter (where ${users.role} = 'assistant'))::int`,
       })
       .from(users)
-      .where(eq(users.role, "staff"));
+      .where(inArray(users.role, ["staff", "assistant"]));
     const [a] = await db
       .select({
         appointments: sql<number>`(count(*) filter (where ${appointments.status} <> 'cancelled'))::int`,

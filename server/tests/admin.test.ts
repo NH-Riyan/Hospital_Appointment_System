@@ -60,10 +60,15 @@ describe("GET /api/admin/stats", () => {
     await book(d1.doctor.id, p3.patient.id, p3.user.id, 3, "no_show");
     await book(d1.doctor.id, p1.patient.id, p1.user.id, 4, "cancelled");
     await book(d1.doctor.id, p1.patient.id, p1.user.id, 1, "booked", "2026-12-19");
-    // Staff accounts: two active, one deactivated; all three count toward the total.
+    // Lab staff accounts: two active, one deactivated; all three count toward the total.
     for (const isActive of [true, true, false]) {
       const uid = randomUUID();
       await db.insert(users).values({ firebaseUid: uid, email: `${uid}@test.local`, role: "staff", name: "Staff", isActive });
+    }
+    // One assistant: counted with the staff, and shown in its own breakdown.
+    {
+      const uid = randomUUID();
+      await db.insert(users).values({ firebaseUid: uid, email: `${uid}@test.local`, role: "assistant", name: "Assistant" });
     }
 
     // Lab reports uploaded today in Dhaka time (UTC+6): 00:30 and 09:00 count; 23:00 yesterday does not.
@@ -80,7 +85,7 @@ describe("GET /api/admin/stats", () => {
     expect(res.body).toEqual({
       doctors: { total: 3, approved: 2, pending: 1 },
       patients: { total: 3 },
-      staff: { total: 3, active: 2 },
+      staff: { total: 4, active: 3, lab: 3, assistants: 1 },
       today: { date: TODAY, doctorsAvailable: 0, appointments: 3, completed: 1, cancelled: 1, noShow: 1, labReports: 2 },
     });
   });
@@ -91,7 +96,7 @@ describe("GET /api/admin/stats", () => {
     expect(res.body).toEqual({
       doctors: { total: 0, approved: 0, pending: 0 },
       patients: { total: 0 },
-      staff: { total: 0, active: 0 },
+      staff: { total: 0, active: 0, lab: 0, assistants: 0 },
       today: { date: TODAY, doctorsAvailable: 0, appointments: 0, completed: 0, cancelled: 0, noShow: 0, labReports: 0 },
     });
   });

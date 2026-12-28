@@ -304,7 +304,13 @@ const AdminHome = () => {
     },
     { label: "Pending doctors", value: s?.doctors?.pending ?? 0, sub: "Waiting for review" },
     { label: "Patient accounts", value: s?.patients?.total ?? 0, sub: "Excluding doctors" },
-    { label: "Staff", value: s?.staff?.total ?? 0, sub: s?.staff ? `${s.staff.active} active` : null },
+    {
+      label: "Staff & assistants",
+      value: s?.staff?.total ?? 0,
+      sub: s?.staff
+        ? `${s.staff.lab ?? 0} lab staff, ${s.staff.assistants ?? 0} ${s.staff.assistants === 1 ? "assistant" : "assistants"}`
+        : null,
+    },
   ];
 
   const refreshing = stats.isFetching || changes.isFetching || orders.isFetching;

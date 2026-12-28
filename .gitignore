@@ -17,10 +17,13 @@ coverage/
 
 # AI tooling working files (not part of the app)
 .superpowers/
-docs/superpowers/
+/docs/
 .impeccable/
 .agents/
 .claude/
+/AGENTS.md
+/GEMINI.md
+/client/DESIGN.md
 
 # Logs
 logs/

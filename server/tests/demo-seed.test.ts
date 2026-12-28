@@ -39,7 +39,7 @@ describe("seedDemoDoctors", () => {
       expect(u.firebaseUid).toMatch(/^demo-doctor-\d{2}$/);
       expect(u.email).toMatch(/^dr\.[a-z0-9-]+@demo\.medicare\.test$/);
       expect(u.phone).toMatch(/^017\d{8}$/);
-      expect(u.photoUrl).toMatch(/^https:\/\/randomuser\.me\/api\/portraits\/(men|women)\/\d+\.jpg$/);
+      expect(u.photoUrl).toMatch(/^https:\/\/res\.cloudinary\.com\/.+\/demo-portraits\/dr-[a-z-]+\.jpg$/);
     }
   });
 

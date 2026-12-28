@@ -1,5 +1,5 @@
 /**
- * Creates demo lab orders for the demo patients (made by seed-demo-appointments.ts), to try the lab staff pages.
+ * Creates demo lab orders for the demo patients (made by seed-demo-patients.ts), to try the lab staff pages.
  *
  *   npx tsx scripts/seed-demo-lab-orders.ts             3 waiting for payment, 3 paid, 3 completed (with a PDF report), 3 cancelled
  *   npx tsx scripts/seed-demo-lab-orders.ts --remove    delete every demo patient's lab orders and their reports
@@ -67,7 +67,7 @@ async function main() {
     }
 
     if (demo.length < PLAN.length) {
-      throw new Error(`Need ${PLAN.length} demo patients, found ${demo.length}. Run seed-demo-appointments.ts --count 15 first.`);
+      throw new Error(`Need ${PLAN.length} demo patients, found ${demo.length}. Run seed-demo-patients.ts first.`);
     }
     const [staff] = await db
       .select({ id: users.id })

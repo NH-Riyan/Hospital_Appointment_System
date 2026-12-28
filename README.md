@@ -33,7 +33,7 @@ A hospital web app where patients book doctor serials and lab tests, doctors run
 
 ## Tests
 
-451 automated tests in 44 files cover booking, queue, prescriptions, lab orders and payments, family profiles, roles and permissions, uploads and security. They run against an embedded PostgreSQL, so no setup is needed:
+459 automated tests in 46 files cover booking, queue, prescriptions, lab orders and payments, family profiles, roles and permissions, uploads and security. They run against an embedded PostgreSQL, so no setup is needed:
 
 ```bash
 npm test
@@ -70,6 +70,16 @@ The app has no admin sign-up. To make yourself admin:
    ```
 
 3. Sign in again. You are now the admin, and you can create lab staff and assistant accounts from the dashboard.
+
+### Demo data (optional)
+
+```bash
+npm run seed:patients --prefix server     # 10 demo patients with family, visits and today's queue
+npm run seed:lab-orders --prefix server   # needs a lab staff account first
+npm run demo-login --prefix server -- dr.tariqul-islam@demo.medicare.test
+```
+
+Demo accounts use `@demo.medicare.test` emails, which receive no mail. `demo-login` asks for a password in the terminal and gives that account (or a staff or assistant account you created with a demo email) a working sign-in.
 
 ## Deploying
 
