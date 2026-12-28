@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "tsc --noEmit -p . && mkdir -p public",
+  "buildCommand": "tsc --noEmit -p .",
   "outputDirectory": "public",
   "functions": {
     "api/index.ts": { "maxDuration": 30 }
