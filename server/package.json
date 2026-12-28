@@ -49,6 +49,11 @@
     "typescript": "^7.1.2",
     "vitest": "^3.2.7"
   },
+  "overrides": {
+    "jwks-rsa": {
+      "jose": "4.15.9"
+    }
+  },
   "private": true,
   "engines": {
     "node": ">=20"
